@@ -45,8 +45,10 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // (vorerst ohne R8: das Verkleinern kann die Serialisierung des Jellyfin-SDK brechen – kommt zurück, sobald
+            // es mit eigenen Regeln und Tests abgesichert ist)
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }

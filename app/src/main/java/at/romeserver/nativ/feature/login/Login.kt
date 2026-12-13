@@ -74,14 +74,15 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
         if (st.busy || st.server.isBlank() || st.user.isBlank()) return
         _state.value = st.copy(busy = true, error = null)
         viewModelScope.launch {
-            val url = graph.repo.findServer(st.server)
+            val found = graph.repo.findServer(st.server)
+            val url = found.url
             if (url == null) {
-                _state.value = _state.value.copy(busy = false, error = "Unter dieser Adresse antwortet kein Jellyfin-Server.")
+                _state.value = _state.value.copy(busy = false, error = "Server nicht gefunden.\n" + found.errors.joinToString("\n"))
                 return@launch
             }
             runCatching { graph.repo.login(url, st.user.trim(), st.password) }
                 .onSuccess { graph.sessions.save(it) }
-                .onFailure { _state.value = _state.value.copy(busy = false, error = "Benutzername oder Passwort stimmt nicht.") }
+                .onFailure { _state.value = _state.value.copy(busy = false, error = it.message ?: "Anmeldung fehlgeschlagen") }
         }
     }
 }
@@ -115,11 +116,11 @@ fun LoginContent(
             RsText("Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
             RsText("Adresse deines Jellyfin-Servers und deine Anmeldung", Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2)
             Spacer(Modifier.height(10.dp))
-            RsField(st.server, onServer, "Server-Adresse", KeyboardType.Uri, ImeAction.Next)
+            RsField(st.server, onServer, "Server-Adresse (z. B. 192.168.1.5:8096)", KeyboardType.Uri, ImeAction.Next)
             RsField(st.user, onUser, "Benutzername", KeyboardType.Text, ImeAction.Next)
             RsField(st.password, onPassword, "Passwort", KeyboardType.Password, ImeAction.Done, secret = true, onDone = onSubmit)
             AnimatedVisibility(st.error != null, enter = fadeIn(), exit = fadeOut()) {
-                RsText(st.error.orEmpty(), Rs.type.cardSub, Rs.colors.danger, Modifier.fillMaxWidth().padding(top = 2.dp), maxLines = 2, align = TextAlign.Center)
+                RsText(st.error.orEmpty(), Rs.type.cardSub, Rs.colors.danger, Modifier.fillMaxWidth().padding(top = 2.dp), maxLines = 8, align = TextAlign.Center)
             }
             Spacer(Modifier.height(6.dp))
             RsButton(

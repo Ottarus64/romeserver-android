@@ -124,6 +124,6 @@ class ScreensTest {
     }
 
     @Test fun loginError() = shot("06-anmelden-fehler") {
-        LoginContent(LoginState(server = "romeserver.at", user = "romeo", password = "x", error = "Benutzername oder Passwort stimmt nicht."), {}, {}, {}, {})
+        LoginContent(LoginState(server = "romeserver.at", user = "romeo", password = "x", error = "Server nicht gefunden.\nhttp://192.168.1.5:8096: keine Antwort (Zeitüberschreitung)\nhttp://192.168.1.5: Verbindung abgelehnt / nicht erreichbar\nhttps://192.168.1.5: kein HTTPS"), {}, {}, {}, {})
     }
 }
