@@ -110,9 +110,11 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, caption: String?
         modifier.fillMaxWidth().padding(start = 15.dp, end = 10.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        RsText(title, Rs.type.sectionTitle, c.text, Modifier.weight(1f, fill = false))
-        caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.textDim, Modifier.padding(start = 10.dp, bottom = 3.dp)) }
-        Spacer(Modifier.weight(1f))
+        // Titel bekommt den ganzen Platz bis „Alle“ (nicht nur die Hälfte), die Angabe daneben schrumpft notfalls zuerst
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+            RsText(title, Rs.type.sectionTitle, c.text, Modifier.weight(1f, fill = false))
+            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.textDim, Modifier.padding(start = 10.dp, bottom = 3.dp)) }
+        }
         if (onAll != null) {
             Row(Modifier.clickable(onClick = onAll).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Alle", Rs.type.button.copy(fontSize = 15.sp), c.accentText)
@@ -212,7 +214,8 @@ fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
                 style = TextStyle(
                     fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (width * big).toSp() },
                     fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.07).em, lineHeight = 0.74.em,
-                    color = c.bg, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f),
+                    // nur die Kontur, hell auf dem Grund (wie die Rangliste im Web); das Poster deckt den Rest ab
+                    color = c.text.copy(alpha = 0.5f), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = with(androidx.compose.ui.platform.LocalDensity.current) { 2.dp.toPx() }),
                 ),
                 maxLines = 1,
                 softWrap = false,
