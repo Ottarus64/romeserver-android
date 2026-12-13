@@ -151,7 +151,7 @@ fun MediaRow(title: String, cards: List<MediaCard>, style: RowStyle, onCard: (Me
             items(cards, key = { it.id }) { card ->
                 when (style) {
                     RowStyle.WIDE -> WideCard(card, 244.dp) { onCard(card) }
-                    RowStyle.POSTER -> PosterCard(card, 124.dp) { onCard(card) }
+                    RowStyle.POSTER -> PosterCard(card, 140.dp) { onCard(card) }
                 }
             }
         }
@@ -166,7 +166,7 @@ fun SkeletonRow(style: RowStyle) {
         Box(Modifier.padding(start = 16.dp, bottom = 12.dp).width(140.dp).height(18.dp).clip(RsShapes.small).background(c.surface))
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.WIDE) 12.dp else 10.dp)) {
             repeat(4) {
-                val m = if (style == RowStyle.WIDE) Modifier.width(244.dp).aspectRatio(16f / 9f) else Modifier.width(124.dp).aspectRatio(2f / 3f)
+                val m = if (style == RowStyle.WIDE) Modifier.width(244.dp).aspectRatio(16f / 9f) else Modifier.width(140.dp).aspectRatio(2f / 3f)
                 Box(m.clip(RsShapes.card).background(c.surface))
             }
         }

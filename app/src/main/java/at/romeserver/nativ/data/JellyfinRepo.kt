@@ -267,8 +267,21 @@ class JellyfinRepo(context: Context) {
                     val sn = i.parentIndexNumber; val en = i.indexNumber
                     listOfNotNull(i.seriesName, if (sn != null && en != null) "S$sn:E$en" else null).joinToString(" · ")
                 } else null,
+                trailerUrl = i.remoteTrailers?.firstOrNull { !it.url.isNullOrBlank() }?.url,
             )
         }
+    }
+
+    @Volatile private var userImg: Pair<String, String?>? = null
+
+    /** Profilbild des angemeldeten Benutzers (für den Knopf oben rechts); einmal je Sitzung geholt */
+    suspend fun userImage(s: Session): String? = withContext(Dispatchers.IO) {
+        userImg?.let { (uid, url) -> if (uid == s.userId) return@withContext url }
+        val api = api(s)
+        val tag = runCatching { api.userApi.getCurrentUser().content.primaryImageTag }.getOrNull()
+        val url = tag?.let { api.imageApi.getUserImageUrl(userId = UUID.fromString(s.userId), tag = it) }
+        userImg = s.userId to url
+        url
     }
 
     suspend fun similar(s: Session, id: String): List<MediaCard> = withContext(Dispatchers.IO) {

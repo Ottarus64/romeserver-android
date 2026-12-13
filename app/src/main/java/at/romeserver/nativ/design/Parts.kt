@@ -117,22 +117,28 @@ fun PlayButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, o
 
 /** Text mit „Mehr anzeigen“: gleitet weich auf statt zu springen */
 @Composable
-fun ExpandableText(text: String, modifier: Modifier = Modifier, lines: Int = 4) {
+fun ExpandableText(
+    text: String,
+    modifier: Modifier = Modifier,
+    lines: Int = 4,
+    style: TextStyle = Rs.type.body.copy(color = Rs.colors.text.copy(alpha = 0.9f)),
+    linkStyle: TextStyle = Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold, color = Rs.colors.textDim),
+) {
     var open by rememberSaveable(text) { mutableStateOf(false) }
     var overflow by rememberSaveable(text) { mutableStateOf(false) }
     val c = Rs.colors
     Column(modifier.animateContentSize(tween(260, easing = RsMotion.standard))) {
         BasicText(
             text,
-            style = Rs.type.body.copy(color = c.text.copy(alpha = 0.9f)),
+            style = style,
             maxLines = if (open) Int.MAX_VALUE else lines,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (!open) overflow = it.hasVisualOverflow },
             modifier = Modifier.clickable(enabled = overflow || open) { open = !open },
         )
         if (overflow || open) {
-            RsText(if (open) "Weniger anzeigen" else "Mehr anzeigen", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), c.textDim,
-                Modifier.padding(top = 6.dp).clickable { open = !open })
+            BasicText(if (open) "Weniger anzeigen" else "Mehr anzeigen", style = linkStyle,
+                modifier = Modifier.padding(top = 8.dp).clickable { open = !open })
         }
     }
 }

@@ -83,6 +83,7 @@ data class Detail(
     val seriesId: String? = null,
     /** Folge: „S1:E2“ und Serienname über dem Titel */
     val episodeLabel: String? = null,
+    val trailerUrl: String? = null,
 )
 
 data class Session(

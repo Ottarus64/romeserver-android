@@ -83,7 +83,7 @@ fun MainScaffold(graph: AppGraph) {
             holder.SaveableStateProvider("${sc.tab}/${sc.route.key}/${sc.depth}") {
                 val open: (Route) -> Unit = { nav.push(it) }
                 when (val r = sc.route) {
-                    is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() })
+                    is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() }, home = { nav.home() })
                     is Route.Player -> PlayerRoute(graph, r.id, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
                         Tab.START -> HomeRoute(graph, open)

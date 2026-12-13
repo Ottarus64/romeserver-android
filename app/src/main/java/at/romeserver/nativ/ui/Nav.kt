@@ -39,6 +39,12 @@ class Navigator {
         tab = t
     }
 
+    /** zur Startseite (Romeserver-Zeichen auf Detailseiten) */
+    fun home() {
+        val s = stacks.getValue(tab); while (s.size > 1) s.removeAt(s.lastIndex)
+        tab = Tab.START
+    }
+
     fun push(r: Route) {
         val s = stacks.getValue(tab)
         if (s.last() != r) s.add(r)

@@ -3,6 +3,17 @@ package at.romeserver.nativ.feature.detail
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.res.painterResource
+import at.romeserver.nativ.R
+import at.romeserver.nativ.data.Meta
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -166,10 +177,14 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 }
 
 @Composable
-fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, back: () -> Unit) {
+fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit = {}) {
     val vm: DetailViewModel = viewModel(key = "detail:${route.id}", factory = viewModelFactory { initializer { DetailViewModel(graph, route.id) } })
     val st by vm.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
+    val ctx = LocalContext.current
+    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+        value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
+    }
     DetailContent(
         st, route.title, route.imageUrl,
         onBack = back,
@@ -179,9 +194,22 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onSeason = vm::selectSeason,
         onEpisode = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
+        onHome = home,
+        avatarUrl = avatar,
+        userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(),
+        onTrailer = { url ->
+            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        },
     )
 }
 
+/*
+ * Aufbau wie die Detailseite der bisherigen App (Web-Theme, abgemessen am Pixel 9 Pro XL):
+ * Bild randlos bis gut über die Hälfte, darauf links das Poster (134 × 201 dp, ab der Bildschirmmitte), rechts daneben das Logo
+ * (mittig in der Höhe) und unten neben dem Poster die Infozeile (Jahr, Laufzeit, ★ 9.0, Tomate 100). Darunter die Knöpfe
+ * links ausgerichtet, dann Leitsatz (kursiv) und Beschreibung in großer Schrift, „Mehr anzeigen“ in der Akzentfarbe.
+ * Oben schweben Zurück, das Romeserver-Zeichen (zur Startseite) und rechts das Profilbild.
+ */
 @Composable
 fun DetailContent(
     st: DetailState,
@@ -194,18 +222,23 @@ fun DetailContent(
     onSeason: (Int) -> Unit,
     onEpisode: (EpisodeCard) -> Unit,
     onCard: (MediaCard) -> Unit,
+    onHome: () -> Unit = {},
+    avatarUrl: String? = null,
+    userInitial: String = "",
+    onTrailer: (String) -> Unit = {},
 ) {
     val c = Rs.colors
     val d = st.detail
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val heroH = (LocalConfiguration.current.screenHeightDp.dp * 0.56f).coerceIn(340.dp, 560.dp)
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
     val list = rememberLazyListState()
     val density = LocalDensity.current
+    val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
-            item(key = "hero") { Hero(d, hintTitle, hintImage, heroH) }
+            item(key = "hero") { Hero(d, hintTitle, hintImage, screenH, posterTop) }
             if (d == null) {
                 if (st.error != null) item(key = "err") {
                     RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(16.dp), maxLines = 3)
@@ -213,15 +246,22 @@ fun DetailContent(
                 return@LazyColumn
             }
             item(key = "meta") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    if (d.meta.isNotEmpty()) MetaRow(d.meta, Modifier.padding(top = 14.dp))
-                    Actions(d, onPlay, onPlayed, onLiked, Modifier.padding(top = 18.dp))
-                    d.tagline?.let {
-                        RsText(it, Rs.type.body.copy(fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 20.dp), maxLines = 2)
+                Column(Modifier.fillMaxWidth()) {
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
+                    Column(Modifier.padding(horizontal = 22.dp)) {
+                        d.tagline?.let {
+                            RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                        }
+                        d.overview?.let {
+                            ExpandableText(
+                                it, Modifier.padding(top = if (d.tagline != null) 10.dp else 30.dp), lines = 3,
+                                style = TextStyle(fontSize = 19.sp, lineHeight = 29.sp, color = c.text.copy(alpha = 0.95f)),
+                                linkStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                            )
+                        }
+                        d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
                     }
-                    d.overview?.let { ExpandableText(it, Modifier.padding(top = if (d.tagline != null) 8.dp else 20.dp)) }
-                    d.genres?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 12.dp)) }
-                    Spacer(Modifier.height(26.dp))
+                    Spacer(Modifier.height(30.dp))
                 }
             }
             if (d.kind == Kind.SERIES && d.seasons.isNotEmpty()) {
@@ -246,85 +286,137 @@ fun DetailContent(
             if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliche Titel", st.similar, RowStyle.POSTER, onCard = onCard) }
         }
 
-        // Oben: Zurück-Knopf; beim Scrollen über das Bild hinaus kommt eine ruhige Titelleiste
+        // Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter
         val barAlpha by remember {
             derivedStateOf {
-                val past = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { (heroH - 120.dp).toPx() }
+                val past = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { (posterTop - 80.dp).toPx() }
                 if (past) 1f else 0f
             }
         }
-        val a by animateFloatAsState(barAlpha, tween(180), label = "bar")
-        Box(Modifier.fillMaxWidth().height(top + 56.dp).graphicsLayer { alpha = a }.background(c.bg.copy(alpha = 0.96f)))
-        Row(Modifier.padding(top = top).height(56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.32f * (1f - a) + 0f)).rsPressable(onBack),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
+        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
+        Row(Modifier.fillMaxWidth().padding(top = top + 30.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            TopRound(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
             Spacer(Modifier.width(10.dp))
-            RsText(d?.title ?: hintTitle, Rs.type.button, c.text, Modifier.graphicsLayer { alpha = a })
+            TopRound(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize())
+                else RsText(userInitial, Rs.type.button, c.accentText)
+            }
         }
     }
 }
 
-/** Kopf: großes Bild randlos von oben, unten Poster und Logo (sonst Titel) */
 @Composable
-private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, heroH: Dp) {
+private fun TopRound(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xCC232428)).rsPressable(onClick), contentAlignment = Alignment.Center) { content() }
+}
+
+/** Kopf: Bild randlos von oben, läuft unten in den Hintergrund aus; Poster ab der Bildschirmmitte, daneben Logo und Infozeile */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp, posterTop: Dp) {
     val c = Rs.colors
     val bd = d?.backdropUrl ?: hintImage
-    Box(Modifier.fillMaxWidth().height(heroH + 70.dp)) {
-        Box(Modifier.fillMaxWidth().height(heroH)) {
+    val posterW = 134.dp
+    val posterH = 201.dp
+    val imgH = posterTop + 150.dp
+    Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
+        Box(Modifier.fillMaxWidth().height(imgH)) {
             RsImage(bd, Modifier.fillMaxSize())
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.35f), 0.18f to Color.Transparent, 0.5f to Color.Transparent,
-                        0.8f to c.bg.copy(alpha = 0.75f), 1f to c.bg,
+                        0f to Color.Transparent, 0.62f to Color.Transparent, 0.8f to c.bg.copy(alpha = 0.6f), 0.93f to c.bg.copy(alpha = 0.94f), 1f to c.bg,
                     ),
                 ),
             )
         }
-        Row(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            val poster = d?.posterUrl
-            if (poster != null || d == null) {
-                Box(Modifier.width(112.dp).aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface2)) {
-                    if (poster != null) RsImage(poster, Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.width(16.dp))
+        Row(Modifier.padding(top = posterTop, start = 15.dp, end = 15.dp).fillMaxWidth().height(posterH)) {
+            Box(
+                Modifier.width(posterW).fillMaxHeight()
+                    .shadow(14.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                    .clip(RoundedCornerShape(12.dp)).background(c.surface2),
+            ) {
+                RsImage(d?.posterUrl ?: if (d == null) hintImage else null, Modifier.fillMaxSize())
             }
-            Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
-                d?.episodeLabel?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.textDim, Modifier.padding(bottom = 4.dp)) }
-                val logo = d?.logoUrl
-                if (logo != null && d.kind != Kind.EPISODE) {
-                    AsyncImage(
-                        model = logo, contentDescription = d.title, contentScale = ContentScale.Fit,
-                        alignment = Alignment.BottomStart,
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 92.dp).widthIn(max = 260.dp),
-                    )
-                } else {
-                    RsText(
-                        d?.title ?: hintTitle,
-                        TextStyle(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
-                        c.text, maxLines = 3,
-                    )
+            Spacer(Modifier.width(22.dp))
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    Column {
+                        d?.episodeLabel?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), c.textDim, Modifier.padding(bottom = 4.dp)) }
+                        val logo = d?.logoUrl
+                        if (logo != null && d.kind != Kind.EPISODE) {
+                            AsyncImage(
+                                model = logo, contentDescription = d.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp),
+                            )
+                        } else {
+                            RsText(
+                                d?.title ?: hintTitle,
+                                TextStyle(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+                                c.text, maxLines = 3,
+                            )
+                        }
+                    }
+                }
+                if (d != null && d.meta.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp)) {
+                        d.meta.forEach { m -> DetailMetaItem(m) }
+                    }
                 }
             }
         }
     }
 }
 
+/** Infozeile wie bisher: schlichte Schrift, ★ 9.0 und Tomate 100 (ohne Freigabe „NR“) */
 @Composable
-private fun Actions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, modifier: Modifier) {
+private fun DetailMetaItem(m: Meta) {
+    val st = TextStyle(fontSize = 18.5.sp, lineHeight = 24.sp, color = Color.White.copy(alpha = 0.95f))
+    when (m) {
+        is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
+        is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Star, null, tint = Color(0xFFF5C518), modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(5.dp))
+            BasicText(String.format(java.util.Locale.US, "%.1f", m.value), style = st)
+        }
+        is Meta.Critics -> Row(verticalAlignment = Alignment.CenterVertically) {
+            Tomato(fresh = m.percent >= 60, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.width(6.dp))
+            BasicText("${m.percent}", style = st)
+        }
+        is Meta.Badge -> if (!m.text.equals("NR", true) && !m.text.equals("Not Rated", true)) {
+            BasicText(m.text, style = st.copy(fontSize = 15.sp), modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.16f)).padding(horizontal = 7.dp, vertical = 1.dp))
+        }
+    }
+}
+
+/** Tomate (Rotten Tomatoes): rot mit grünem Stiel; „faul“ als grüner Klecks */
+@Composable
+private fun Tomato(fresh: Boolean, modifier: Modifier) {
+    Canvas(modifier) {
+        val r = size.minDimension
+        if (fresh) {
+            drawCircle(Color(0xFFFA320A), radius = r * 0.42f, center = androidx.compose.ui.geometry.Offset(r * 0.5f, r * 0.56f))
+            drawOval(Color(0xFF00912D), topLeft = androidx.compose.ui.geometry.Offset(r * 0.28f, r * 0.08f), size = androidx.compose.ui.geometry.Size(r * 0.44f, r * 0.2f))
+        } else {
+            drawCircle(Color(0xFF0AC855), radius = r * 0.42f, center = androidx.compose.ui.geometry.Offset(r * 0.5f, r * 0.52f))
+        }
+    }
+}
+
+@Composable
+private fun Actions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit, modifier: Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, onClick = onPlay)
-        Spacer(Modifier.weight(1f))
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", active = d.played, onClick = onPlayed)
-        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", active = d.liked, onClick = onLiked)
+        PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
+        d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Movie, "Trailer", size = 48.dp) { onTrailer(url) } }
+        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
+        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
     }
     d.progress?.let { p ->
-        Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
+        Box(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accent))
         }
     }
