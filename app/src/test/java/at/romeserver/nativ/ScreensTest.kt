@@ -26,7 +26,11 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.test.FakeImageLoaderEngine
-import coil3.test.ColorImage
+import coil3.asImage
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import java.io.File
 import org.junit.Before
 import org.junit.Rule
@@ -53,9 +57,17 @@ class ScreensTest {
     fun images() {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         val engine = FakeImageLoaderEngine.Builder().apply {
-            (0 until 40).forEach { i -> intercept("img://$i", ColorImage(palette[i % palette.size], 400, 600)) }
-        }.default(ColorImage(0xFF333333.toInt(), 10, 10)).build()
+            (0 until 40).forEach { i -> intercept("img://$i", fakeImage(palette[i % palette.size], palette[(i + 3) % palette.size]).asImage()) }
+        }.default(fakeImage(0xFF333333.toInt(), 0xFF222222.toInt()).asImage()).build()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(ctx).components { add(engine) }.build())
+    }
+
+    /** Platzhalter-Bild mit sanftem Verlauf (sieht auf dem Foto eher nach Poster aus als eine flache Fläche) */
+    private fun fakeImage(a: Int, b: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888)
+        val p = Paint().apply { shader = LinearGradient(0f, 0f, 400f, 600f, a, b, Shader.TileMode.CLAMP) }
+        Canvas(bmp).drawRect(0f, 0f, 400f, 600f, p)
+        return bmp
     }
 
     private fun shot(name: String, content: @Composable () -> Unit) {
