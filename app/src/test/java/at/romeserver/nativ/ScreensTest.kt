@@ -11,8 +11,20 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import at.romeserver.nativ.data.HomeSection
+import at.romeserver.nativ.data.CardStyle
+import at.romeserver.nativ.data.JellyfinRepo
+import at.romeserver.nativ.data.LookPrefs
+import at.romeserver.nativ.data.MoodMode
+import at.romeserver.nativ.design.Mood
+import at.romeserver.nativ.design.Palette
+import at.romeserver.nativ.design.RsColors
+import at.romeserver.nativ.feature.library.LibraryContent
+import at.romeserver.nativ.feature.library.LibraryState
+import at.romeserver.nativ.feature.settings.SettingsContent
 import at.romeserver.nativ.data.Detail
 import at.romeserver.nativ.data.EpisodeCard
 import at.romeserver.nativ.data.Kind
@@ -81,10 +93,15 @@ class ScreensTest {
         return bmp
     }
 
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    /** wie in der bisherigen App eingestellt: Stahlblau auf Grau */
+    private val stahl = RsColors.of(Palette.accent("Stahlblau"), Palette.ground("grau"))
+
+    private fun shot(name: String, colors: RsColors = stahl, act: () -> Unit = {}, content: @Composable () -> Unit) {
         rule.setContent {
-            RsTheme { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
+            RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
         }
+        rule.waitForIdle()
+        act()
         rule.waitForIdle()
         Thread.sleep(300)
         rule.mainClock.advanceTimeBy(1_000)
@@ -94,22 +111,26 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun card(i: Int, title: String, sub: String?, progress: Float? = null) =
-        MediaCard(id = "c$i", title = title, subtitle = sub, imageUrl = "img://$i", progress = progress)
+    private fun card(i: Int, title: String, sub: String?, progress: Float? = null, played: Boolean = false, unplayed: Int? = null, playable: Boolean = false) =
+        MediaCard(id = "c$i", title = title, subtitle = sub, imageUrl = "img://$i", progress = progress, played = played, unplayed = unplayed, playable = playable)
 
     private val sections = listOf(
-        HomeSection("resume", "Weiterschauen", true, listOf(
-            card(0, "Breaking Bad", "S1:E2 · Die Katze ist im Sack", 0.35f),
-            card(1, "Vikings", "S1:E3 · Der Zorn der Nordmänner", 0.7f),
-            card(2, "Tenet", "2020", 0.2f),
+        HomeSection("library", "Meine Medien", CardStyle.LIBRARY, listOf(card(30, "Filme", null), card(31, "Serien", null), card(32, "Dokus", null))),
+        HomeSection("resume", "Weiterschauen", CardStyle.WIDE, listOf(
+            card(0, "Breaking Bad", "S1:E2 · Die Katze ist im Sack", 0.35f, playable = true),
+            card(1, "Vikings", "S1:E3 · Der Zorn der Nordmänner", 0.7f, playable = true),
+            card(2, "Tenet", "2020", 0.2f, playable = true),
         )),
-        HomeSection("movies", "Kürzlich hinzugefügte Filme", false, listOf(
-            card(3, "You Can See Everything", "2026"), card(4, "Tenet", "2020"), card(5, "Die Rückkehr der Jedi-Ritter", "1983"),
+        HomeSection("latm", "Kürzlich hinzugefügte Filme", CardStyle.POSTER, listOf(
+            card(3, "You Can See Everything", "2026"), card(4, "Tenet", "2020", played = true), card(5, "Die Rückkehr der Jedi-Ritter", "1983"),
             card(6, "Matrix", "1999"),
+        ), more = "latm"),
+        HomeSection("lats", "Kürzlich hinzugefügte Serien", CardStyle.POSTER, listOf(
+            card(7, "South Park", "1997 – heute", unplayed = 12), card(8, "Severance", "2022 – heute", unplayed = 3), card(9, "Dark", "2017 – 2020", played = true),
         )),
-        HomeSection("series", "Kürzlich hinzugefügte Serien", false, listOf(
-            card(7, "South Park", "1997"), card(8, "Severance", "2022"), card(9, "Dark", "2017"),
-        )),
+        HomeSection("imdb", "Bestenliste", CardStyle.RANK, listOf(
+            card(10, "Die Verurteilten", "1994"), card(11, "Der Pate", "1972"), card(12, "The Dark Knight", "2008"),
+        ), caption = "IMDb Top 250"),
     )
 
     private val spot = listOf(
@@ -120,7 +141,7 @@ class ScreensTest {
 
     private val movie = Detail(
         id = "m1", kind = Kind.MOVIE, title = "You Can See Everything", backdropUrl = "img://20", logoUrl = null, posterUrl = "img://3",
-        meta = listOf(Meta.Text("2026"), Meta.Text("2h 54m"), Meta.Stars(8.7f), Meta.Critics(97), Meta.Badge("12")),
+        meta = listOf(Meta.Text("2026"), Meta.Text("2h 54m"), Meta.Stars(8.7f), Meta.Critics(97)),
         tagline = "Die Wahrheit hat ihren Preis.",
         overview = "34 Tage vor ihrer Inhaftierung lädt die berüchtigte Theranos-Gründerin Elizabeth Holmes ein skeptisches Filmteam ein, " +
             "jeden ihrer Schritte zu begleiten. Was als Rechtfertigung gedacht ist, wird zu einem Porträt über Ehrgeiz, Täuschung und " +
@@ -130,7 +151,7 @@ class ScreensTest {
     )
 
     private val series = movie.copy(
-        id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2 Staffeln"), Meta.Stars(8.7f), Meta.Badge("16")),
+        id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2022 - heute"), Meta.Stars(8.7f)),
         tagline = null, progress = null, liked = false,
         seasons = listOf(SeasonRef("se1", "Staffel 1"), SeasonRef("se2", "Staffel 2")), startSeason = 1,
     )
@@ -147,6 +168,41 @@ class ScreensTest {
 
     @Test fun detailSeries() = shot("08-detail-serie") {
         DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    /** Farbstimmung aus erfundenen Bildpunkten: kühles Blau (wie Attack on Titan) und warmes Gold (wie Kill Bill) */
+    private fun moodOf(vararg rgb: Int): RsColors {
+        val px = rgb.flatMap { c -> List(60) { k -> Mood.Px((c shr 16 and 255) + k % 7 - 3, (c shr 8 and 255) + k % 5 - 2, (c and 255) + k % 3 - 1, 1.0) } }
+        return stahl.withMood(Mood.of(px))
+    }
+
+    @Test fun detailMoodBlue() = shot("14-detail-stimmung-blau", moodOf(0x1E3A5A, 0x2E5A84, 0x0E1620, 0x6A8AA8)) {
+        DetailContent(DetailState(detail = movie.copy(backdropUrl = "img://5"), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun detailMoodGold() = shot("15-detail-stimmung-gold", moodOf(0xC8961E, 0x8A5A10, 0x1A1208, 0xE8C860)) {
+        DetailContent(DetailState(detail = series.copy(backdropUrl = "img://4"), season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun settings() = shot("16-einstellungen") {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {})
+    }
+
+    @Test fun settingsTerrakotta() = shot("17-einstellungen-terrakotta", RsColors.of(Palette.accent("Terrakotta"), Palette.ground("schwarz"))) {
+        SettingsContent(LookPrefs(accent = "Terrakotta", ground = "schwarz", mood = MoodMode.UEBERALL), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {})
+    }
+
+    @Test fun library() = shot("18-bibliothek") {
+        val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0) }
+        LibraryContent("Filme", LibraryState(items = cards, loading = false), {}, {}, {})
+    }
+
+    // weiter unten: Poster-, Serien- und Bestenliste
+    @Test fun homeLower() = shot("19-start-unten", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 100f), 400) }
+    }) {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
     @Test fun detailLoading() = shot("09-detail-laedt") {

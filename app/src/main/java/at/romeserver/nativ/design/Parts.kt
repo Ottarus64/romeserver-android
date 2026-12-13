@@ -26,6 +26,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +105,7 @@ fun PlayButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, o
         modifier
             .height(46.dp)
             .clip(RoundedCornerShape(23.dp))
-            .background(c.accent)
+            .background(c.accentFill)
             .rsPressable(onClick)
             .padding(start = 16.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,5 +181,27 @@ fun PeopleRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) ->
                 }
             }
         }
+    }
+}
+
+/** runder Knopf oben (Zurück, Romeserver-Zeichen) – dunkel, leicht durchscheinend, 42 dp wie bisher */
+@Composable
+fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xB3232428)).rsPressable(onClick), contentAlignment = Alignment.Center) { content() }
+}
+
+/** Profilbild oben rechts mit kleinem Verbindungszeichen (grün = Server erreichbar), wie bisher */
+@Composable
+fun AvatarCircle(url: String?, name: String, onClick: () -> Unit) {
+    val c = Rs.colors
+    Box(Modifier.size(44.dp).rsPressable(onClick)) {
+        Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+            if (url != null) RsImage(url, Modifier.fillMaxSize())
+            else RsText(name.take(1).uppercase().ifEmpty { "?" }, Rs.type.button, c.accentText)
+        }
+        Box(
+            Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Color(0xFF16171A)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Wifi, "Verbunden", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp)) }
     }
 }

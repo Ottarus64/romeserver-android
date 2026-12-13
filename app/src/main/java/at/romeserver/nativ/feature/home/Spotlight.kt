@@ -102,7 +102,7 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
         )
         // Logo/Titel und Angaben: stehen still, blenden beim Wischen über
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 72.dp)
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 76.dp)
                 .graphicsLayer { alpha = max(0f, 1f - abs(off) * 2.2f) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -120,8 +120,8 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
                     Color.White, maxLines = 2, align = TextAlign.Center,
                 )
             }
-            if (cur.meta.isNotEmpty()) MetaRow(cur.meta, Modifier.padding(top = 16.dp), color = Color.White.copy(alpha = 0.94f), center = true, size = 15.5f)
-            cur.genres?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.Medium), Color.White.copy(alpha = 0.75f), Modifier.padding(top = 8.dp), align = TextAlign.Center) }
+            if (cur.meta.isNotEmpty()) MetaRow(cur.meta, Modifier.padding(top = 16.dp), color = Color.White.copy(alpha = 0.94f), center = true, size = 16f)
+            cur.genres?.let { RsText(it, Rs.type.body.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Medium), Color.White.copy(alpha = 0.78f), Modifier.padding(top = 9.dp), align = TextAlign.Center) }
         }
         // Leiste unten: Info links, Punkte in der Mitte, Abspielen rechts (wechselt nicht mit)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
@@ -141,7 +141,7 @@ private fun SpotRound(modifier: Modifier, size: Dp, bg: Color, onClick: () -> Un
 
 @Composable
 private fun SpotPlay(modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.size(48.dp).clip(CircleShape).background(Rs.colors.accent).rsPressable(onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.size(48.dp).clip(CircleShape).background(Rs.colors.accentFill).rsPressable(onClick), contentAlignment = Alignment.Center) {
         Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(30.dp))
     }
 }

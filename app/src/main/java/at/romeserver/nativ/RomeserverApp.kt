@@ -14,6 +14,7 @@ class AppGraph(val app: Application) {
     val sessions = SessionStore(app)
     val repo = JellyfinRepo(app)
     val lang = at.romeserver.nativ.player.LangMemory(app)
+    val look = at.romeserver.nativ.data.Look(app)
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
     /** für Arbeit, die eine Seite überdauern muss (z. B. dem Server „Wiedergabe beendet“ melden, nachdem der Player zu ist) */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)

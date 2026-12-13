@@ -1,0 +1,121 @@
+package at.romeserver.nativ.feature.library
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import at.romeserver.nativ.AppGraph
+import at.romeserver.nativ.data.MediaCard
+import at.romeserver.nativ.design.Chip
+import at.romeserver.nativ.design.HeaderCircle
+import at.romeserver.nativ.design.PosterCard
+import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.RsShapes
+import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.ui.Route
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+data class LibraryState(val items: List<MediaCard> = emptyList(), val loading: Boolean = true, val sort: String = "name")
+
+class LibraryViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
+    private val _state = MutableStateFlow(LibraryState(sort = graph.prefs.getString("rs-lib-sort@$id", "name") ?: "name"))
+    val state: StateFlow<LibraryState> = _state
+
+    init { load() }
+
+    private fun load() {
+        val s = graph.sessions.session.value ?: return
+        viewModelScope.launch {
+            runCatching { graph.repo.library(s, id, _state.value.sort) }
+                .onSuccess { _state.value = _state.value.copy(items = it, loading = false) }
+                .onFailure { _state.value = _state.value.copy(loading = false) }
+        }
+    }
+
+    fun sort(k: String) {
+        if (k == _state.value.sort) return
+        graph.prefs.edit().putString("rs-lib-sort@$id", k).apply()
+        _state.value = _state.value.copy(sort = k)
+        load()
+    }
+}
+
+private val SORTS = listOf("name" to "A–Z", "neu" to "Neu hinzugefügt", "bewertung" to "Bewertung", "jahr" to "Jahr")
+
+@Composable
+fun LibraryRoute(graph: AppGraph, route: Route.Library, open: (Route) -> Unit, back: () -> Unit) {
+    val vm: LibraryViewModel = viewModel(key = "lib:${route.id}", factory = viewModelFactory { initializer { LibraryViewModel(graph, route.id) } })
+    val st by vm.state.collectAsStateWithLifecycle()
+    LibraryContent(route.title, st, vm::sort, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) }, back = back)
+}
+
+/** Bibliothek: alle Titel als Poster-Raster, oben Sortierung (gemerkt je Bibliothek) */
+@Composable
+fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, onCard: (MediaCard) -> Unit, back: () -> Unit) {
+    val c = Rs.colors
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(108.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = top + 16.dp, bottom = bottom + 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        RsText(title, Rs.type.pageTitle, c.text)
+                        if (!st.loading) RsText("${st.items.size} Titel", Rs.type.cardSub, c.textDim)
+                    }
+                }
+                Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SORTS.forEach { (k, l) -> Chip(l, st.sort == k) { onSort(k) } }
+                }
+            }
+        }
+        if (st.loading) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
+        else items(st.items, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
+    }
+}

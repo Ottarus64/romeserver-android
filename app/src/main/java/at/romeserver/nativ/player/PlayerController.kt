@@ -119,6 +119,7 @@ class PlayerController(
     private val session: Session,
     itemId: String,
     private val scope: CoroutineScope,
+    fromStart: Boolean = false,
 ) : TrackHost, Player.Listener {
     private val api: ApiClient = graph.repo.client(session)
     private val userId = UUID.fromString(session.userId)
@@ -211,7 +212,7 @@ class PlayerController(
     override val playerOrNull: Player get() = player
 
     init {
-        scope.launch { load(UUID.fromString(itemId), resume = true) }
+        scope.launch { load(UUID.fromString(itemId), resume = !fromStart) }
     }
 
     /** Eintrag laden und abspielen. resume: an der gemerkten Stelle weiter */

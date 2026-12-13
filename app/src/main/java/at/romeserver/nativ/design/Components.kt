@@ -19,6 +19,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -38,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import at.romeserver.nativ.data.MediaCard
+import at.romeserver.nativ.data.CardStyle as RowStyle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -88,70 +102,162 @@ fun RsImage(url: String?, modifier: Modifier = Modifier) {
     }
 }
 
+/** Reihen-Titel wie im Web: groß und fett, daneben klein und grau eine Angabe, rechts „Alle ›“ in der Akzentfarbe */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, onAll: (() -> Unit)? = null) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null) {
+    val c = Rs.colors
     Row(
-        modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        modifier.fillMaxWidth().padding(start = 15.dp, end = 10.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        RsText(title, Rs.type.sectionTitle, Rs.colors.text, Modifier.weight(1f))
+        RsText(title, Rs.type.sectionTitle, c.text, Modifier.weight(1f, fill = false))
+        caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium), c.textDim, Modifier.padding(start = 10.dp, bottom = 3.dp)) }
+        Spacer(Modifier.weight(1f))
         if (onAll != null) {
-            RsText("Alle ›", Rs.type.cardSub, Rs.colors.textDim, Modifier.clickable(onClick = onAll).padding(6.dp))
+            Row(Modifier.clickable(onClick = onAll).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                RsText("Alle", Rs.type.button.copy(fontSize = 15.sp), c.accentText)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.accentText, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
 
-/** Querformat-Karte (Weiterschauen): Bild 16:9 mit Fortschritt, Titel und Unterzeile mittig darunter */
+/** Gesehen-Haken bzw. Zahl ungesehener Folgen oben rechts (wie Jellyfins Kennzeichen) */
 @Composable
-fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
+private fun Indicator(card: MediaCard, modifier: Modifier) {
+    val c = Rs.colors
+    when {
+        card.played -> Box(modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
+        }
+        card.unplayed != null -> Box(modifier.padding(6.dp).height(22.dp).clip(RoundedCornerShape(11.dp)).background(c.accentFill).padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
+            RsText(card.unplayed.toString(), Rs.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), Color.White)
+        }
+    }
+}
+
+/** Fortschritt unten im Bild: dunkle Spur, gesehen in der Akzentfarbe */
+@Composable
+private fun Progress(p: Float?, modifier: Modifier) {
+    if (p == null || p <= 0f) return
+    Box(modifier.fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.5f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
+    }
+}
+
+private val CardTitle @Composable get() = Rs.type.cardTitle.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+private val CardSub @Composable get() = Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp)
+
+/** Querformat-Karte (Weiter ansehen, Als Nächstes): Bild 16:9 mit Fortschritt und kleinem Abspielknopf, Titel/Unterzeile mittig */
+@Composable
+fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null) {
     val c = Rs.colors
     Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
-            val p = card.progress
-            if (p != null && p > 0f) {
+            Progress(card.progress, Modifier.align(Alignment.BottomStart))
+            if (card.playable && onPlay != null) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp)
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                ) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(c.accent))
-                }
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onPlay),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
         }
-        Spacer(Modifier.height(7.dp))
-        RsText(card.title, Rs.type.cardTitle, c.text, align = TextAlign.Center)
-        card.subtitle?.let { RsText(it, Rs.type.cardSub, c.textDim, align = TextAlign.Center) }
+        Spacer(Modifier.height(9.dp))
+        RsText(card.title, CardTitle, c.text.copy(alpha = 0.86f), align = TextAlign.Center)
+        card.subtitle?.let { RsText(it, CardSub, c.textDim, align = TextAlign.Center) }
     }
 }
 
-/** Hochformat-Poster 2:3 mit Titel und Jahr darunter */
+/** Bibliothek: Bild der Bibliothek (16:9, mit Schriftzug), Name mittig darunter */
+@Composable
+fun LibraryCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) { RsImage(card.imageUrl, Modifier.fillMaxSize()) }
+        Spacer(Modifier.height(9.dp))
+        RsText(card.title, CardTitle.copy(fontSize = 16.sp), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
+    }
+}
+
+/** Hochformat-Poster 2:3, Titel und Jahr mittig darunter */
 @Composable
 fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick)) {
+    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
+            Progress(card.progress, Modifier.align(Alignment.BottomStart))
+            Indicator(card, Modifier.align(Alignment.TopEnd))
         }
-        Spacer(Modifier.height(7.dp))
-        RsText(card.title, Rs.type.cardTitle, c.text)
-        card.subtitle?.let { RsText(it, Rs.type.cardSub, c.textDim) }
+        Spacer(Modifier.height(9.dp))
+        RsText(card.title, CardTitle.copy(fontSize = 15.sp), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
+        card.subtitle?.let { RsText(it, CardSub, c.textDim, align = TextAlign.Center) }
     }
 }
 
-enum class RowStyle { WIDE, POSTER }
+/**
+ * Rangliste (Von Kritikern empfohlen): große umrandete Zahl in einem eigenen Streifen links (gut ein Drittel der Posterbreite),
+ * sie verschwindet zum Teil hinter dem Poster – Poster gleich groß wie in den anderen Reihen.
+ */
+@Composable
+fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
+    val c = Rs.colors
+    val zone = width * 0.36f
+    Column(Modifier.width(width + zone).rsPressable(onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio((width + zone) / (width * 1.5f))) {
+            val big = if (rank >= 10) 0.9f else 1.12f
+            androidx.compose.foundation.text.BasicText(
+                rank.toString(),
+                style = TextStyle(
+                    fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (width * big).toSp() },
+                    fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.07).em, lineHeight = 0.74.em,
+                    color = c.bg, drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 6f),
+                ),
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.align(Alignment.BottomStart).offset(x = -(width * 0.02f), y = width * 0.16f),
+            )
+            Box(Modifier.align(Alignment.BottomEnd).width(width).aspectRatio(2f / 3f).clip(RsShapes.card)) {
+                RsImage(card.imageUrl, Modifier.fillMaxSize())
+                Indicator(card, Modifier.align(Alignment.TopEnd))
+            }
+        }
+        Spacer(Modifier.height(9.dp))
+        Column(Modifier.padding(start = zone).width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+            RsText(card.title, CardTitle.copy(fontSize = 15.sp), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
+            card.subtitle?.let { RsText(it, CardSub, c.textDim, align = TextAlign.Center) }
+        }
+    }
+}
+
+const val POSTER_W = 142
+const val WIDE_W = 240
 
 @Composable
-fun MediaRow(title: String, cards: List<MediaCard>, style: RowStyle, onCard: (MediaCard) -> Unit, onAll: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
-        SectionHeader(title, onAll = onAll)
+fun MediaRow(
+    title: String,
+    cards: List<MediaCard>,
+    style: RowStyle,
+    onCard: (MediaCard) -> Unit,
+    onAll: (() -> Unit)? = null,
+    caption: String? = null,
+    onPlay: ((MediaCard) -> Unit)? = null,
+) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
+        SectionHeader(title, caption = caption, onAll = onAll)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.WIDE) 12.dp else 10.dp),
+            contentPadding = PaddingValues(horizontal = 15.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.RANK) 6.dp else 19.dp),
         ) {
-            items(cards, key = { it.id }) { card ->
-                when (style) {
-                    RowStyle.WIDE -> WideCard(card, 244.dp) { onCard(card) }
-                    RowStyle.POSTER -> PosterCard(card, 140.dp) { onCard(card) }
+            when (style) {
+                RowStyle.RANK -> itemsIndexed(cards, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, POSTER_W.dp) { onCard(card) } }
+                else -> items(cards, key = { it.id }) { card ->
+                    when (style) {
+                        RowStyle.WIDE -> WideCard(card, WIDE_W.dp, { onCard(card) }, onPlay?.let { p -> { p(card) } })
+                        RowStyle.LIBRARY -> LibraryCard(card, WIDE_W.dp) { onCard(card) }
+                        else -> PosterCard(card, POSTER_W.dp) { onCard(card) }
+                    }
                 }
             }
         }
@@ -162,11 +268,11 @@ fun MediaRow(title: String, cards: List<MediaCard>, style: RowStyle, onCard: (Me
 @Composable
 fun SkeletonRow(style: RowStyle) {
     val c = Rs.colors
-    Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
-        Box(Modifier.padding(start = 16.dp, bottom = 12.dp).width(140.dp).height(18.dp).clip(RsShapes.small).background(c.surface))
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.WIDE) 12.dp else 10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
+        Box(Modifier.padding(start = 15.dp, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
+        Row(Modifier.padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             repeat(4) {
-                val m = if (style == RowStyle.WIDE) Modifier.width(244.dp).aspectRatio(16f / 9f) else Modifier.width(140.dp).aspectRatio(2f / 3f)
+                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp).aspectRatio(2f / 3f) else Modifier.width(WIDE_W.dp).aspectRatio(16f / 9f)
                 Box(m.clip(RsShapes.card).background(c.surface))
             }
         }

@@ -28,13 +28,37 @@ data class RsColors(
     val textDim: Color = Color(0xFFA7A9B2),
     val accent: Color = Color(0xFFD97757),
     val accentText: Color = Color(0xFFEBA085),
+    /** gefüllter Akzent (Abspielknöpfe) – etwas tiefer als der Akzent */
+    val accentFill: Color = Color(0xFFBD5D3A),
     val danger: Color = Color(0xFFE5484D),
-)
+) {
+    /** mit einer Titel-Stimmung: Akzente und Knopf-Flächen im Ton des Titels, Grund bleibt ruhig */
+    fun withMood(m: MoodColors?, buttons: Boolean = true): RsColors = if (m == null) this else
+        copy(accent = m.accent, accentText = m.text, accentFill = m.fill, button = if (buttons) m.button else button)
+
+    companion object {
+        fun of(accent: Palette.Accent, ground: Palette.Ground) = RsColors(
+            bg = ground.bg, surface = ground.surface, surface2 = ground.surface2, button = ground.button, border = ground.border, bar = ground.bar,
+            accent = accent.accent, accentText = accent.text, accentFill = accent.fill,
+        )
+    }
+}
+
+/** Farbwechsel weich (Stimmung kommt an, Akzent gewählt): jede Farbe gleitet in gut ¼ s hinüber */
+@Composable
+fun animated(c: RsColors): RsColors {
+    val spec = androidx.compose.animation.core.tween<Color>(320)
+    @Composable fun a(x: Color) = androidx.compose.animation.animateColorAsState(x, spec, label = "c").value
+    return RsColors(
+        bg = a(c.bg), surface = a(c.surface), surface2 = a(c.surface2), button = a(c.button), border = a(c.border), bar = a(c.bar),
+        text = c.text, textDim = c.textDim, accent = a(c.accent), accentText = a(c.accentText), accentFill = a(c.accentFill), danger = c.danger,
+    )
+}
 
 @Immutable
 data class RsType(
     val pageTitle: TextStyle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    val sectionTitle: TextStyle = TextStyle(fontSize = 18.5.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.1).sp),
+    val sectionTitle: TextStyle = TextStyle(fontSize = 21.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
     val cardTitle: TextStyle = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
     val cardSub: TextStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp),
     val body: TextStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),

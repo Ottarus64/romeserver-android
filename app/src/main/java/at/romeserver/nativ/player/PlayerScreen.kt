@@ -82,6 +82,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,11 +136,11 @@ private enum class Panel { EPISODES, INFO }
 
 /** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an, Bild-in-Bild beim Verlassen. */
 @Composable
-fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
+fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, back: () -> Unit) {
     val ctx = LocalContext.current
     val session = graph.sessions.session.value ?: return
     val scope = rememberCoroutineScope()
-    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope) }
+    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope, fromStart) }
     val view = LocalView.current
     val activity = ctx as? ComponentActivity
     var pip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
@@ -182,7 +183,14 @@ fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    PlayerScreen(graph, ctl, pip, back)
+    // Akzent im Player = Farbstimmung des zuletzt geöffneten Titels (die Detailseite, von der man kommt)
+    val look by graph.look.look.collectAsState()
+    val mood by graph.look.global.collectAsState()
+    val base = at.romeserver.nativ.design.Rs.colors
+    val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) base else base.withMood(graph.look.cached(itemId) ?: mood)
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
+        PlayerScreen(graph, ctl, pip, back)
+    }
 }
 
 @Composable
@@ -461,7 +469,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 RsText(msg, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), Color.White)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.accent).rsPressable { ctl.retry() }.padding(horizontal = 22.dp, vertical = 11.dp)) {
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.accentFill).rsPressable { ctl.retry() }.padding(horizontal = 22.dp, vertical = 11.dp)) {
                         RsText("Erneut versuchen", Rs.type.button, Color.White)
                     }
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(back).padding(horizontal = 22.dp, vertical = 11.dp)) {
@@ -746,7 +754,7 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
                         RsImage(e.imageUrl, Modifier.fillMaxSize())
                         e.progress?.let { p ->
                             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.45f))) {
-                                Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accent))
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
                             }
                         }
                         if (now) {
@@ -754,7 +762,7 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
                                 RsText("Läuft", Rs.type.cardSub.copy(fontWeight = FontWeight.Bold), Color.White)
                             }
                         } else if (e.played) {
-                            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Rs.colors.accent), contentAlignment = Alignment.Center) {
+                            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Rs.colors.accentFill), contentAlignment = Alignment.Center) {
                                 Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
                             }
                         }
@@ -808,7 +816,7 @@ private fun NextCard(n: EpisodeEntry, onPlay: () -> Unit, onCancel: () -> Unit) 
                 RsText(n.number, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp))
                 RsText(n.title, Rs.type.button, Color.White, maxLines = 2)
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Rs.colors.accent).rsPressable(onPlay).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Rs.colors.accentFill).rsPressable(onPlay).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         RsText("Jetzt abspielen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
                     }
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onCancel).padding(horizontal = 16.dp, vertical = 8.dp)) {

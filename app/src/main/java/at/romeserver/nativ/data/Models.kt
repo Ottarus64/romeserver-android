@@ -12,14 +12,25 @@ data class MediaCard(
     val progress: Float? = null,
     val played: Boolean = false,
     val kind: Kind = Kind.OTHER,
+    /** Serie: Zahl der ungesehenen Folgen (Kennzeichen oben rechts) */
+    val unplayed: Int? = null,
+    /** kleiner Abspielknopf unten rechts (Querformat-Karten) */
+    val playable: Boolean = false,
 )
+
+/** Kartenform einer Reihe (wie im Web: Bibliothek, Querformat, Poster, Rangliste) */
+enum class CardStyle { WIDE, POSTER, LIBRARY, RANK }
 
 @Immutable
 data class HomeSection(
     val key: String,
     val title: String,
-    val wide: Boolean,
+    val style: CardStyle,
     val cards: List<MediaCard>,
+    /** kleine graue Angabe neben dem Titel („IMDb Top 250“, „Drama · Krimi“) */
+    val caption: String? = null,
+    /** „Alle ›“ rechts (Ziel: merkliste …) */
+    val more: String? = null,
 )
 
 /** Eine Angabe in der Infozeile (Bewertung, Kritiker, Jahr, Freigabe …) */

@@ -8,7 +8,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Theaters
+import at.romeserver.nativ.data.MoodMode
+import at.romeserver.nativ.design.AvatarCircle
+import at.romeserver.nativ.design.HeaderCircle
+import at.romeserver.nativ.design.animated
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
@@ -90,7 +98,7 @@ import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsShapes
 import at.romeserver.nativ.design.RsText
-import at.romeserver.nativ.design.RowStyle
+import at.romeserver.nativ.data.CardStyle as RowStyle
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.ui.Route
 import coil3.compose.AsyncImage
@@ -185,10 +193,29 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val avatar by androidx.compose.runtime.produceState<String?>(null) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
+    // Farbstimmung: Knöpfe und Akzente im Ton des Titels (sofort aus dem Gerät, sonst sobald berechnet – gleitet hinüber)
+    val look by graph.look.look.collectAsStateWithLifecycle()
+    var mood by androidx.compose.runtime.remember(route.id) { androidx.compose.runtime.mutableStateOf(graph.look.cached(route.id)) }
+    androidx.compose.runtime.LaunchedEffect(st.detail?.id, look.mood) {
+        val d = st.detail ?: return@LaunchedEffect
+        if (look.mood == MoodMode.AUS) return@LaunchedEffect
+        val m = graph.look.moodOf(d.id, d.backdropUrl, d.posterUrl)
+        mood = m
+        graph.look.visited(m)
+    }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
     DetailContent(
         st, route.title, route.imageUrl,
         onBack = back,
         onPlay = { open(Route.Player(route.id)) },
+        onFromStart = { open(Route.Player(route.id, fromStart = true)) },
+        onShuffle = {
+            val s = graph.sessions.session.value
+            if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id)?.let { open(Route.Player(it, fromStart = true)) } }
+        },
+        onAvatar = { open(Route.Settings) },
         onPlayed = vm::togglePlayed,
         onLiked = vm::toggleLiked,
         onSeason = vm::selectSeason,
@@ -201,6 +228,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         },
     )
+    }
 }
 
 /*
@@ -226,6 +254,9 @@ fun DetailContent(
     avatarUrl: String? = null,
     userInitial: String = "",
     onTrailer: (String) -> Unit = {},
+    onFromStart: () -> Unit = {},
+    onShuffle: () -> Unit = {},
+    onAvatar: () -> Unit = {},
 ) {
     val c = Rs.colors
     val d = st.detail
@@ -247,7 +278,7 @@ fun DetailContent(
             }
             item(key = "meta") {
                 Column(Modifier.fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
                     Column(Modifier.padding(horizontal = 22.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
@@ -295,15 +326,13 @@ fun DetailContent(
         }
         val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
         Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
-        Row(Modifier.fillMaxWidth().padding(top = top + 30.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            TopRound(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        // wie bisher: knapp unter der Statusleiste
+        Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
             Spacer(Modifier.width(10.dp))
-            TopRound(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
+            HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize())
-                else RsText(userInitial, Rs.type.button, c.accentText)
-            }
+            AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
         }
     }
 }
@@ -374,7 +403,7 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp,
 /** Infozeile wie bisher: schlichte Schrift, ★ 9.0 und Tomate 100 (ohne Freigabe „NR“) */
 @Composable
 private fun DetailMetaItem(m: Meta) {
-    val st = TextStyle(fontSize = 18.5.sp, lineHeight = 24.sp, color = Color.White.copy(alpha = 0.95f))
+    val st = TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.95f))
     when (m) {
         is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
         is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -407,17 +436,29 @@ private fun Tomato(fresh: Boolean, modifier: Modifier) {
     }
 }
 
+/** Knöpfe wie bisher, links ausgerichtet: Abspielen, Trailer, Zufall (Serien), Gesehen, Merkliste, ⋮ – Flächen in der Stimmungsfarbe */
 @Composable
-private fun Actions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit, modifier: Modifier) {
+private fun Actions(
+    d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit,
+    onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier,
+) {
+    var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
-        d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Movie, "Trailer", size = 48.dp) { onTrailer(url) } }
+        d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
+        if (d.kind == Kind.SERIES) CircleButton(Icons.Rounded.Shuffle, "Zufällige Folge", size = 48.dp, onClick = onShuffle)
         CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
+        if (d.progress != null) Box {
+            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
+            androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
+                androidx.compose.material.DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
+            }
+        }
     }
     d.progress?.let { p ->
         Box(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accent))
+            Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
         }
     }
 }

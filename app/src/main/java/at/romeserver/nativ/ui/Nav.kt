@@ -18,9 +18,15 @@ sealed interface Route {
         override val key = "d:$id"
     }
 
-    data class Player(val id: String) : Route {
+    data class Player(val id: String, val fromStart: Boolean = false) : Route {
         override val key = "p:$id"
     }
+
+    data class Library(val id: String, val title: String) : Route {
+        override val key = "l:$id"
+    }
+
+    data object Settings : Route { override val key = "settings" }
 }
 
 /** Ein eigener Verlauf je Bereich (wie in gewohnten Apps): Wechsel zwischen Start und Merkliste behält, wo man war */
