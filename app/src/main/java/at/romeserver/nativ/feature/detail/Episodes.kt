@@ -292,8 +292,9 @@ fun SeasonHead(
         Spacer(Modifier.width(15.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Titel nimmt den Platz, Ansicht und Zufall sitzen am rechten Rand (wie bisher Zufall/Anfragen)
                 Row(
-                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).then(if (many) Modifier.clickable(onClick = onPick) else Modifier).padding(end = 4.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).then(if (many) Modifier.clickable(onClick = onPick) else Modifier).padding(end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BasicText(
@@ -303,7 +304,7 @@ fun SeasonHead(
                     )
                     if (many) Icon(Icons.Rounded.KeyboardArrowDown, "Staffel wählen", tint = c.accentText, modifier = Modifier.size(24.dp))
                 }
-                Spacer(Modifier.weight(0.01f))
+                Spacer(Modifier.width(8.dp))
                 SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
                 Spacer(Modifier.width(8.dp))
                 SmallRound(Icons.Rounded.Shuffle, "Zufällige Folge der Staffel", onShuffle)
