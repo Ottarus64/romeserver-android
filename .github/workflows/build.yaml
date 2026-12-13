@@ -93,12 +93,17 @@ jobs:
         if: steps.key.outputs.ok != '1'
         run: ./gradlew --no-daemon :app:assembleDebug
 
-      - name: Debug-APK hochladen
+      # (ohne Schlüssel: Debug-APK trotzdem als Vorabversion – jede ist anders signiert, vor dem Installieren die alte entfernen)
+      - name: Debug-APK veröffentlichen
         if: steps.key.outputs.ok != '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: romeserver-nativ-debug
-          path: app/build/outputs/apk/debug/*.apk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          cp "$APK" "Romeserver-Nativ-$RS_VERSION-debug.apk"
+          { git log -1 --format='• %s'; echo; echo "Debug-Version ohne festen Schlüssel: vor dem Installieren die vorige Nativ-Version deinstallieren."; } > notes.md
+          gh release create "n-$RS_VERSION" "Romeserver-Nativ-$RS_VERSION-debug.apk" --target "$GITHUB_SHA" \
+            --title "Romeserver Nativ $RS_VERSION (Debug)" --notes-file notes.md --prerelease
 
       - name: Schlüssel entfernen
         if: always()
