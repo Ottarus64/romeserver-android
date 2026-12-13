@@ -1,0 +1,178 @@
+package at.romeserver.nativ.design
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import at.romeserver.nativ.data.Meta
+import at.romeserver.nativ.data.PersonCard
+import java.util.Locale
+
+/** Infozeile: ★ 7,8 · 🍅 92 % · 2020 · FSK 12 – wie im Web (Spotlight und Detailseite) */
+@Composable
+fun MetaRow(meta: List<Meta>, modifier: Modifier = Modifier, color: Color = Rs.colors.text, center: Boolean = false, size: Float = 15f) {
+    val st = TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color)
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(14.dp, if (center) Alignment.CenterHorizontally else Alignment.Start),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        meta.forEach { m ->
+            when (m) {
+                is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Star, null, tint = Color(0xFFF5C518), modifier = Modifier.size((size + 2).dp))
+                    Spacer(Modifier.width(4.dp))
+                    BasicText(String.format(Locale.GERMANY, "%.1f", m.value), style = st)
+                }
+                is Meta.Critics -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size((size - 2).dp).clip(CircleShape).background(if (m.percent >= 60) Color(0xFFFA320A) else Color(0xFF0AC855)))
+                    Spacer(Modifier.width(5.dp))
+                    BasicText("${m.percent} %", style = st)
+                }
+                is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
+                is Meta.Badge -> BasicText(
+                    m.text,
+                    style = st.copy(fontSize = (size - 1.5f).sp),
+                    maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White.copy(alpha = 0.18f)).padding(horizontal = 7.dp, vertical = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+/** Runder Knopf (Gesehen, Merkliste …) – dunkle, leicht durchscheinende Fläche */
+@Composable
+fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 46.dp, active: Boolean = false, onClick: () -> Unit) {
+    val c = Rs.colors
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (active) c.accent.copy(alpha = 0.22f) else c.button)
+            .rsPressable(onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = label, tint = if (active) c.accentText else c.text, modifier = Modifier.size(size * 0.48f))
+    }
+}
+
+/** Großer Abspielen-Knopf in der Akzentfarbe, mit Beschriftung (Abspielen / Fortsetzen) */
+@Composable
+fun PlayButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(
+        modifier
+            .height(46.dp)
+            .clip(RoundedCornerShape(23.dp))
+            .background(c.accent)
+            .rsPressable(onClick)
+            .padding(start = 16.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(6.dp))
+        RsText(text, Rs.type.button, Color.White)
+    }
+}
+
+/** Text mit „Mehr anzeigen“: gleitet weich auf statt zu springen */
+@Composable
+fun ExpandableText(text: String, modifier: Modifier = Modifier, lines: Int = 4) {
+    var open by rememberSaveable(text) { mutableStateOf(false) }
+    var overflow by rememberSaveable(text) { mutableStateOf(false) }
+    val c = Rs.colors
+    Column(modifier.animateContentSize(tween(260, easing = RsMotion.standard))) {
+        BasicText(
+            text,
+            style = Rs.type.body.copy(color = c.text.copy(alpha = 0.9f)),
+            maxLines = if (open) Int.MAX_VALUE else lines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!open) overflow = it.hasVisualOverflow },
+            modifier = Modifier.clickable(enabled = overflow || open) { open = !open },
+        )
+        if (overflow || open) {
+            RsText(if (open) "Weniger anzeigen" else "Mehr anzeigen", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), c.textDim,
+                Modifier.padding(top = 6.dp).clickable { open = !open })
+        }
+    }
+}
+
+/** Auswahl-Chip (Staffeln, Filter) – gewählt in der getönten Akzentfarbe wie die Pille der Leiste */
+@Composable
+fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = Rs.colors
+    Box(
+        modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) c.accent.copy(alpha = 0.17f) else c.surface)
+            .border(1.dp, if (selected) c.accent.copy(alpha = 0.45f) else Color.Transparent, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        RsText(text, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (selected) c.accentText else c.text)
+    }
+}
+
+@Composable
+fun PeopleRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> Unit) {
+    if (people.isEmpty()) return
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+        SectionHeader(title)
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(people, key = { it.id + (it.role ?: "") }) { p ->
+                Column(Modifier.width(88.dp).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(84.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                        if (p.imageUrl != null) RsImage(p.imageUrl, Modifier.fillMaxSize())
+                        else Icon(Icons.Rounded.Person, null, tint = c.textDim, modifier = Modifier.size(38.dp))
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    RsText(p.name, Rs.type.cardTitle, c.text, maxLines = 2, align = TextAlign.Center)
+                    p.role?.let { RsText(it, Rs.type.cardSub, c.textDim, maxLines = 1, align = TextAlign.Center) }
+                }
+            }
+        }
+    }
+}

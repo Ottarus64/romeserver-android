@@ -13,6 +13,17 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.core.app.ApplicationProvider
 import at.romeserver.nativ.data.HomeSection
+import at.romeserver.nativ.data.Detail
+import at.romeserver.nativ.data.EpisodeCard
+import at.romeserver.nativ.data.Kind
+import at.romeserver.nativ.data.Meta
+import at.romeserver.nativ.data.PersonCard
+import at.romeserver.nativ.data.SeasonRef
+import at.romeserver.nativ.data.SpotItem
+import at.romeserver.nativ.feature.detail.DetailContent
+import at.romeserver.nativ.feature.detail.DetailState
+import at.romeserver.nativ.feature.merkliste.MerklisteContent
+import at.romeserver.nativ.feature.merkliste.MerklisteState
 import at.romeserver.nativ.data.MediaCard
 import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsTheme
@@ -101,18 +112,65 @@ class ScreensTest {
         )),
     )
 
+    private val spot = listOf(
+        SpotItem("s1", "Dune: Part Two", "img://12", null, listOf(Meta.Stars(8.2f), Meta.Critics(92), Meta.Text("2024"), Meta.Badge("12")), "Science-Fiction • Abenteuer"),
+        SpotItem("s2", "Severance", "img://13", null, listOf(Meta.Stars(8.7f), Meta.Text("2 Staffeln"), Meta.Badge("16")), "Drama • Mystery"),
+        SpotItem("s3", "Tenet", "img://14", null, emptyList(), null),
+    )
+
+    private val movie = Detail(
+        id = "m1", kind = Kind.MOVIE, title = "You Can See Everything", backdropUrl = "img://20", logoUrl = null, posterUrl = "img://3",
+        meta = listOf(Meta.Text("2026"), Meta.Text("2h 54m"), Meta.Stars(8.7f), Meta.Critics(97), Meta.Badge("12")),
+        tagline = "Die Wahrheit hat ihren Preis.",
+        overview = "34 Tage vor ihrer Inhaftierung lädt die berüchtigte Theranos-Gründerin Elizabeth Holmes ein skeptisches Filmteam ein, " +
+            "jeden ihrer Schritte zu begleiten. Was als Rechtfertigung gedacht ist, wird zu einem Porträt über Ehrgeiz, Täuschung und " +
+            "die Frage, wie viel man sehen kann, wenn man nur hinschaut.",
+        genres = "Dokumentarfilm • Drama", progress = 0.42f, played = false, liked = true,
+        people = listOf(PersonCard("p1", "Elizabeth Holmes", "sie selbst", "img://21"), PersonCard("p2", "Erin Lee Carr", "Regie", null), PersonCard("p3", "Billy Evans", "er selbst", "img://22")),
+    )
+
+    private val series = movie.copy(
+        id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2 Staffeln"), Meta.Stars(8.7f), Meta.Badge("16")),
+        tagline = null, progress = null, liked = false,
+        seasons = listOf(SeasonRef("se1", "Staffel 1"), SeasonRef("se2", "Staffel 2")), startSeason = 1,
+    )
+
+    private val eps = listOf(
+        EpisodeCard("e1", "Hallo, Frau Cobel", "Folge 1", "Mark kehrt zur Arbeit zurück und findet sein Team verändert vor.", "img://23", "56m", null, true),
+        EpisodeCard("e2", "Goodbye, Mrs. Selvig", "Folge 2", "Die Innies planen ihren nächsten Schritt.", "img://24", "49m", 0.6f, false),
+        EpisodeCard("e3", "Who Is Alive?", "Folge 3", null, "img://25", "51m", null, false),
+    )
+
+    @Test fun detailMovie() = shot("07-detail-film") {
+        DetailContent(DetailState(detail = movie, similar = sections[1].cards), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun detailSeries() = shot("08-detail-serie") {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun detailLoading() = shot("09-detail-laedt") {
+        DetailContent(DetailState(), "Tenet", "img://4", {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun merkliste() = shot("10-merkliste") {
+        val cards = (3..14).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}") }
+        MerklisteContent(MerklisteState(items = cards, loading = false), {}, {}, {})
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.MERKLISTE, true, {}) }
+    }
+
     @Test fun home() = shot("01-start") {
-        HomeContent(HomeState(sections = sections, loading = false), "Romeo", {}, {}, {})
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
     @Test fun homeLoading() = shot("02-start-laedt") {
-        HomeContent(HomeState(loading = true), "Romeo", {}, {}, {})
+        HomeContent(HomeState(loading = true), "Romeo", {}, {}, {}, {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
     @Test fun homeError() = shot("03-start-fehler") {
-        HomeContent(HomeState(loading = false, error = "timeout"), "Romeo", {}, {}, {})
+        HomeContent(HomeState(loading = false, error = "timeout"), "Romeo", {}, {}, {}, {})
     }
 
     @Test fun barMerkliste() = shot("04-leiste-merkliste") {

@@ -21,6 +21,18 @@ import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
+import org.jellyfin.sdk.api.client.extensions.playStateApi
+import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.ItemFilter
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.PersonKind
+import org.jellyfin.sdk.model.api.SortOrder
+import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
+import org.jellyfin.sdk.model.api.request.GetItemsRequest
+import org.jellyfin.sdk.model.api.request.GetNextUpRequest
+import org.jellyfin.sdk.model.api.request.GetSeasonsRequest
+import org.jellyfin.sdk.model.api.request.GetSimilarItemsRequest
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.ClientInfo
 import org.jellyfin.sdk.model.api.AuthenticateUserByName
@@ -98,13 +110,25 @@ class JellyfinRepo(context: Context) {
         Session(server = server, token = token, userId = u.id.toString(), userName = u.name ?: user)
     }
 
-    /** Startseite: die Reihen parallel laden; eine fehlende Reihe hält die anderen nicht auf */
-    suspend fun home(s: Session): List<HomeSection> = withContext(Dispatchers.IO) {
+    /** Startseite: Spotlight und Reihen parallel laden; eine fehlende Reihe hält die anderen nicht auf */
+    suspend fun home(s: Session): HomeData = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         coroutineScope {
+            val spot = async { runCatching { spotlight(api, uid) }.getOrDefault(emptyList()) }
             val resume = async { runCatching { api.itemsApi.getResumeItems(userId = uid, limit = 16).content.items.orEmpty() }.getOrDefault(emptyList()) }
             val next = async { runCatching { api.tvShowsApi.getNextUp(userId = uid, limit = 16).content.items.orEmpty() }.getOrDefault(emptyList()) }
+            val liked = async {
+                runCatching {
+                    api.itemsApi.getItems(
+                        GetItemsRequest(
+                            userId = uid, recursive = true, limit = 20, filters = listOf(ItemFilter.LIKES),
+                            includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                            sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING),
+                        ),
+                    ).content.items.orEmpty()
+                }.getOrDefault(emptyList())
+            }
             val movies = async {
                 runCatching { api.userLibraryApi.getLatestMedia(userId = uid, limit = 20, includeItemTypes = listOf(BaseItemKind.MOVIE)).content }
                     .getOrDefault(emptyList())
@@ -113,13 +137,193 @@ class JellyfinRepo(context: Context) {
                 runCatching { api.userLibraryApi.getLatestMedia(userId = uid, limit = 20, includeItemTypes = listOf(BaseItemKind.SERIES)).content }
                     .getOrDefault(emptyList())
             }
-            listOf(
-                HomeSection("resume", "Weiterschauen", wide = true, cards = resume.await().map { wideCard(api, it) }),
-                HomeSection("next", "Nächste Folgen", wide = true, cards = next.await().map { wideCard(api, it) }),
-                HomeSection("movies", "Kürzlich hinzugefügte Filme", wide = false, cards = movies.await().map { posterCard(api, it) }),
-                HomeSection("series", "Kürzlich hinzugefügte Serien", wide = false, cards = series.await().map { posterCard(api, it) }),
-            ).filter { it.cards.isNotEmpty() }
+            HomeData(
+                spotlight = spot.await(),
+                sections = listOf(
+                    HomeSection("resume", "Weiterschauen", wide = true, cards = resume.await().map { wideCard(api, it) }),
+                    HomeSection("next", "Nächste Folgen", wide = true, cards = next.await().map { wideCard(api, it) }),
+                    HomeSection("liked", "Merkliste", wide = false, cards = liked.await().map { posterCard(api, it) }),
+                    HomeSection("movies", "Kürzlich hinzugefügte Filme", wide = false, cards = movies.await().map { posterCard(api, it) }),
+                    HomeSection("series", "Kürzlich hinzugefügte Serien", wide = false, cards = series.await().map { posterCard(api, it) }),
+                ).filter { it.cards.isNotEmpty() },
+            )
         }
+    }
+
+    /**
+     * Spotlight: gut bewertete, noch nicht gesehene Filme und Serien mit großem Bild, zufällig gemischt; mit Logo bevorzugt
+     * (wie im Web). Jedes Öffnen bringt eine neue Auswahl.
+     */
+    private suspend fun spotlight(api: ApiClient, uid: UUID): List<SpotItem> {
+        val its = api.itemsApi.getItems(
+            GetItemsRequest(
+                userId = uid, recursive = true, limit = 24, isPlayed = false, minCommunityRating = 6.5,
+                includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                imageTypes = listOf(ImageType.BACKDROP), sortBy = listOf(ItemSortBy.RANDOM),
+                fields = listOf(ItemFields.GENRES, ItemFields.CHILD_COUNT),
+                enableImageTypes = listOf(ImageType.BACKDROP, ImageType.LOGO, ImageType.PRIMARY), imageTypeLimit = 1,
+            ),
+        ).content.items.orEmpty()
+        val withLogo = its.filter { it.imageTags?.containsKey(ImageType.LOGO) == true }
+        val rest = its.filter { it.imageTags?.containsKey(ImageType.LOGO) != true }
+        return (withLogo + rest).take(7).map { i ->
+            SpotItem(
+                id = i.id.toString(),
+                title = i.name.orEmpty(),
+                backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
+                logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
+                meta = meta(i),
+                genres = i.genres?.take(3)?.joinToString(" • ")?.ifEmpty { null },
+            )
+        }
+    }
+
+    /** Infozeile wie im Web: Bewertung · Kritiker · Jahr · Freigabe bzw. Staffeln */
+    private fun meta(i: BaseItemDto, withRuntime: Boolean = false): List<Meta> = buildList {
+        val series = i.type == BaseItemKind.SERIES
+        if (!series && i.type != BaseItemKind.EPISODE) i.productionYear?.let { add(Meta.Text(it.toString())) }
+        if (series) {
+            val n = i.childCount
+            if (n != null && n > 0) add(Meta.Text(if (n == 1) "1 Staffel" else "$n Staffeln"))
+            else i.productionYear?.let { add(Meta.Text((if (i.status == "Continuing") "seit " else "") + it)) }
+        }
+        if (withRuntime) runtime(i.runTimeTicks)?.let { add(Meta.Text(it)) }
+        i.communityRating?.let { if (it > 0f) add(Meta.Stars(it)) }
+        if (!series) i.criticRating?.let { if (it > 0f) add(Meta.Critics(it.toInt())) }
+        i.officialRating?.let { if (it.isNotBlank()) add(Meta.Badge(it)) }
+    }
+
+    private fun runtime(ticks: Long?): String? {
+        val min = ((ticks ?: return null) / 600_000_000L).toInt()
+        if (min <= 0) return null
+        return if (min >= 60) "${min / 60}h ${min % 60}m" else "${min}m"
+    }
+
+    /** Detailseite: Eintrag, bei Serien Staffeln (+ Staffel der nächsten Folge), Besetzung, ähnliche Titel */
+    suspend fun detail(s: Session, id: String): Detail = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        val iid = UUID.fromString(id)
+        val i = api.userLibraryApi.getItem(itemId = iid, userId = uid).content
+        val kind = kindOf(i)
+        coroutineScope {
+            val seasons = async {
+                if (kind != Kind.SERIES) emptyList() else runCatching {
+                    api.tvShowsApi.getSeasons(GetSeasonsRequest(seriesId = iid, userId = uid)).content.items.orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            val next = async {
+                if (kind != Kind.SERIES) null else runCatching {
+                    api.tvShowsApi.getNextUp(GetNextUpRequest(userId = uid, seriesId = iid, limit = 1)).content.items.orEmpty().firstOrNull()
+                }.getOrNull()
+            }
+            val ss = seasons.await()
+            val nx = next.await()
+            val start = nx?.seasonId?.let { sid -> ss.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 } ?: 0
+            // Bild: eigenes, sonst das der Serie (Folgen)
+            val bdId = if (i.backdropImageTags.isNullOrEmpty()) i.parentBackdropItemId else i.id
+            val bdTag = i.backdropImageTags?.firstOrNull() ?: i.parentBackdropImageTags?.firstOrNull()
+            val logo = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) }
+                ?: run { val lid = i.parentLogoItemId; val lt = i.parentLogoImageTag; if (lid != null && lt != null) img(api, lid, ImageType.LOGO, lt, 640) else null }
+            val poster = if (kind == Kind.EPISODE) {
+                val sid = i.seriesId; val st = i.seriesPrimaryImageTag
+                if (sid != null && st != null) img(api, sid, ImageType.PRIMARY, st, 400) else null
+            } else {
+                i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 400) }
+            }
+            Detail(
+                id = id,
+                kind = kind,
+                title = i.name.orEmpty(),
+                backdropUrl = if (bdId != null && bdTag != null) img(api, bdId, ImageType.BACKDROP, bdTag, 1280) else null,
+                logoUrl = logo,
+                posterUrl = poster,
+                meta = meta(i, withRuntime = kind != Kind.SERIES),
+                tagline = i.taglines?.firstOrNull()?.ifBlank { null },
+                overview = i.overview?.ifBlank { null },
+                genres = i.genres?.take(4)?.joinToString(" • ")?.ifEmpty { null },
+                progress = i.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
+                played = i.userData?.played == true,
+                liked = i.userData?.likes == true,
+                people = i.people.orEmpty()
+                    .filter { it.type == PersonKind.ACTOR || it.type == PersonKind.GUEST_STAR || it.type == PersonKind.DIRECTOR }
+                    .sortedBy { if (it.type == PersonKind.DIRECTOR) 1 else 0 }
+                    .take(24)
+                    .map { p ->
+                        PersonCard(
+                            id = p.id.toString(),
+                            name = p.name.orEmpty(),
+                            role = if (p.type == PersonKind.DIRECTOR) "Regie" else p.role?.ifBlank { null },
+                            imageUrl = p.primaryImageTag?.let { img(api, p.id, ImageType.PRIMARY, it, 240) },
+                        )
+                    },
+                seasons = ss.map { SeasonRef(it.id.toString(), it.name.orEmpty()) },
+                startSeason = start,
+                seriesId = i.seriesId?.toString(),
+                episodeLabel = if (kind == Kind.EPISODE) {
+                    val sn = i.parentIndexNumber; val en = i.indexNumber
+                    listOfNotNull(i.seriesName, if (sn != null && en != null) "S$sn:E$en" else null).joinToString(" · ")
+                } else null,
+            )
+        }
+    }
+
+    suspend fun similar(s: Session, id: String): List<MediaCard> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        runCatching {
+            api.libraryApi.getSimilarItems(GetSimilarItemsRequest(itemId = UUID.fromString(id), userId = UUID.fromString(s.userId), limit = 16))
+                .content.items.orEmpty().map { posterCard(api, it) }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun episodes(s: Session, seriesId: String, seasonId: String): List<EpisodeCard> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.tvShowsApi.getEpisodes(
+            GetEpisodesRequest(
+                seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), seasonId = UUID.fromString(seasonId),
+                fields = listOf(ItemFields.OVERVIEW),
+            ),
+        ).content.items.orEmpty().map { e ->
+            val n = e.indexNumber
+            EpisodeCard(
+                id = e.id.toString(),
+                title = e.name.orEmpty(),
+                label = if (n != null) "Folge $n" else "",
+                overview = e.overview?.ifBlank { null },
+                imageUrl = e.imageTags?.get(ImageType.PRIMARY)?.let { img(api, e.id, ImageType.PRIMARY, it, 480) },
+                runtime = runtime(e.runTimeTicks),
+                progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
+                played = e.userData?.played == true,
+            )
+        }
+    }
+
+    /** Merkliste = Jellyfins „Gefällt mir“ (wie im Web – alles, was dort gemerkt ist, ist auch hier) */
+    suspend fun merkliste(s: Session): List<MediaCard> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.itemsApi.getItems(
+            GetItemsRequest(
+                userId = UUID.fromString(s.userId), recursive = true, limit = 1000, filters = listOf(ItemFilter.LIKES),
+                includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING),
+            ),
+        ).content.items.orEmpty().map { posterCard(api, it) }
+    }
+
+    suspend fun setPlayed(s: Session, id: String, on: Boolean) = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val iid = UUID.fromString(id)
+        val uid = UUID.fromString(s.userId)
+        if (on) api.playStateApi.markPlayedItem(itemId = iid, userId = uid) else api.playStateApi.markUnplayedItem(itemId = iid, userId = uid)
+        Unit
+    }
+
+    suspend fun setLiked(s: Session, id: String, on: Boolean) = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val iid = UUID.fromString(id)
+        val uid = UUID.fromString(s.userId)
+        if (on) api.userLibraryApi.updateUserItemRating(itemId = iid, userId = uid, likes = true) else api.userLibraryApi.deleteUserItemRating(itemId = iid, userId = uid)
+        Unit
     }
 
     private fun img(api: ApiClient, id: UUID, type: ImageType, tag: String, w: Int): String =
@@ -156,6 +360,7 @@ class JellyfinRepo(context: Context) {
             subtitle = sub,
             imageUrl = wideImage(api, i),
             progress = i.userData?.playedPercentage?.let { (it / 100.0).toFloat() },
+            kind = kindOf(i),
         )
     }
 
@@ -164,7 +369,16 @@ class JellyfinRepo(context: Context) {
         title = i.name ?: "",
         subtitle = i.productionYear?.toString(),
         imageUrl = i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 360) },
+        played = i.userData?.played == true,
+        kind = kindOf(i),
     )
+
+    private fun kindOf(i: BaseItemDto) = when (i.type) {
+        BaseItemKind.MOVIE -> Kind.MOVIE
+        BaseItemKind.SERIES -> Kind.SERIES
+        BaseItemKind.EPISODE -> Kind.EPISODE
+        else -> Kind.OTHER
+    }
 
     companion object {
         /**
@@ -189,3 +403,5 @@ class JellyfinRepo(context: Context) {
 class LoginException(message: String) : Exception(message)
 
 data class ServerProbe(val url: String?, val errors: List<String>)
+
+data class HomeData(val spotlight: List<SpotItem>, val sections: List<HomeSection>)
