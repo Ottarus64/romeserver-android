@@ -165,10 +165,36 @@ class ScreensTest {
         Box(Modifier.fillMaxSize()) {
             coil3.compose.AsyncImage(model = "img://20", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             at.romeserver.nativ.player.Controls(
-                at.romeserver.nativ.player.ControlsUi("Severance", "S2:E3 · Who Is Alive?", isPlaying = true, buffering = false, audioCount = 2, subtitleCount = 3, hasNext = true),
+                at.romeserver.nativ.player.ControlsUi("Severance", "S2:E3 · Who Is Alive?", isPlaying = true, buffering = false, audioCount = 2, subtitleCount = 3, hasNext = true,
+                    hasPrevious = true, hasEpisodes = true, hasChapters = true, chapterMarks = listOf(0.12f, 0.31f, 0.55f, 0.83f)),
                 pos = 1_234_000, buf = 1_600_000, dur = 3_060_000, scrub = null, onScrub = {}, onScrubEnd = {}, zoom = false, onZoom = {},
                 onMenu = {}, back = {}, onPlayPause = {}, onBack10 = {}, onFwd10 = {}, onNext = {},
             )
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-xxhdpi")
+    fun playerEpisodes() = shot("12-player-folgen") {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            coil3.compose.AsyncImage(model = "img://21", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            val eps = (1..9).map { n ->
+                at.romeserver.nativ.player.EpisodeEntry("e$n", if (n <= 4) "s1" else "s2", if (n <= 4) "Staffel 1" else "Staffel 2", "S${if (n <= 4) 1 else 2}:E$n",
+                    listOf("Hallo, Frau Cobel", "Goodbye, Mrs. Selvig", "Who Is Alive?", "Woe's Hollow", "Trojan's Horse")[n % 5], "img://${n + 3}", "${45 + n} Min.",
+                    if (n == 6) 0.4f else null, n < 6)
+            }
+            at.romeserver.nativ.player.EpisodesList(eps, "e6") {}
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-xxhdpi")
+    fun playerMenu() = shot("13-player-menue") {
+        Box(Modifier.fillMaxSize()) {
+            coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            at.romeserver.nativ.player.MenuList("Untertitel", listOf(
+                Triple("Aus", false, {}), Triple("Deutsch - SRT", true, {}), Triple("Englisch - PGS", false, {}), Triple("Englisch (SDH) - SRT", false, {}),
+            )) {}
         }
     }
 

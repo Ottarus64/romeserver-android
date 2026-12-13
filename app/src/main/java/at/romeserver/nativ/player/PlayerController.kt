@@ -1,9 +1,12 @@
 package at.romeserver.nativ.player
 
 import android.content.Context
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -13,6 +16,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -25,9 +29,17 @@ import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.BuildConfig
 import at.romeserver.nativ.data.Session
 import at.romeserver.nativ.player.deviceprofile.DeviceProfileBuilder
+import at.romeserver.nativ.player.source.ExternalSubtitleStream
 import at.romeserver.nativ.player.source.JellyfinMediaSource
 import at.romeserver.nativ.player.source.MediaSourceResolver
 import at.romeserver.nativ.player.source.RemoteJellyfinMediaSource
+import coil3.SingletonImageLoader
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.size.Size
+import coil3.toBitmap
 import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -41,7 +53,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import org.jellyfin.sdk.api.client.extensions.mediaSegmentsApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
+import org.jellyfin.sdk.api.client.extensions.trickplayApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.videosApi
@@ -50,6 +64,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.MediaProtocol
+import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStream
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackOrder
@@ -57,21 +72,49 @@ import org.jellyfin.sdk.model.api.PlaybackProgressInfo
 import org.jellyfin.sdk.model.api.PlaybackStartInfo
 import org.jellyfin.sdk.model.api.PlaybackStopInfo
 import org.jellyfin.sdk.model.api.RepeatMode
+import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
+import org.jellyfin.sdk.model.api.TrickplayInfoDto
 import org.jellyfin.sdk.model.api.request.GetEpisodesRequest
 import org.jellyfin.sdk.model.api.request.GetNextUpRequest
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import timber.log.Timber
 
-/** Nächste Folge (für den Knopf und das automatische Weiterspielen) */
-data class NextUp(val id: String, val title: String, val label: String, val imageUrl: String?)
+/** Folge in der Liste des Players (und für weiter/zurück) */
+data class EpisodeEntry(
+    val id: String,
+    val seasonId: String?,
+    val seasonName: String?,
+    val number: String,
+    val title: String,
+    val imageUrl: String?,
+    val runtime: String?,
+    val progress: Float?,
+    val played: Boolean,
+)
+
+/** Abschnitt zum Überspringen (Intro, Rückblick, Vorschau, Werbung, Abspann) */
+data class Segment(val type: MediaSegmentType, val startMs: Long, val endMs: Long) {
+    val label: String get() = when (type) {
+        MediaSegmentType.INTRO -> "Intro überspringen"
+        MediaSegmentType.RECAP -> "Rückblick überspringen"
+        MediaSegmentType.PREVIEW -> "Vorschau überspringen"
+        MediaSegmentType.COMMERCIAL -> "Werbung überspringen"
+        MediaSegmentType.OUTRO -> "Abspann überspringen"
+        else -> "Überspringen"
+    }
+}
+
+data class Chapter(val name: String, val startMs: Long)
+
+data class Quality(val label: String, val bitrate: Int?)
 
 /**
  * Der Player: ExoPlayer mit Jellyfins Medienquellen (Direktwiedergabe, wenn das Handy das Format kann, sonst Umwandlung als HLS),
- * Spuren wie die bisherige App (TrackSelectionHelper), Meldungen an den Server (Start, alle 10 s Fortschritt, Ende → Weiterschauen
- * stimmt überall), nächste Folge. Lebt so lange wie die Player-Seite.
+ * Spuren wie die bisherige App (TrackSelectionHelper) samt gemerkter Sprache je Serie, Meldungen an den Server, Folgenliste mit
+ * weiter/zurück, Abschnitte zum Überspringen, Vorschaubilder beim Spulen (Trickplay), Kapitel und Qualitätswahl.
  */
 class PlayerController(
-    context: Context,
+    private val context: Context,
     private val graph: AppGraph,
     private val session: Session,
     itemId: String,
@@ -85,23 +128,19 @@ class PlayerController(
     val trackSelector = DefaultTrackSelector(context)
     private val tracks = TrackSelectionHelper(this, trackSelector)
 
+    private fun authHeader(): String = AuthorizationHeaderBuilder.buildHeader(
+        clientName = api.clientInfo.name,
+        clientVersion = api.clientInfo.version,
+        deviceId = api.deviceInfo.id,
+        deviceName = api.deviceInfo.name,
+        accessToken = api.accessToken,
+    )
+
     // Anfragen an den eigenen Server bekommen die Anmeldung als Kopfzeile (nicht in der Adresse)
     private val dataSource = ResolvingDataSource.Factory(
         DefaultDataSource.Factory(context, OkHttpDataSource.Factory(OkHttpClient()).setUserAgent("Romeserver/${BuildConfig.VERSION_NAME}")),
     ) { spec ->
-        if (spec.uri.authority == api.baseUrl?.toUri()?.authority) {
-            spec.withRequestHeaders(
-                mapOf(
-                    "Authorization" to AuthorizationHeaderBuilder.buildHeader(
-                        clientName = api.clientInfo.name,
-                        clientVersion = api.clientInfo.version,
-                        deviceId = api.deviceInfo.id,
-                        deviceName = api.deviceInfo.name,
-                        accessToken = api.accessToken,
-                    ),
-                ),
-            )
-        } else spec
+        if (spec.uri.authority == api.baseUrl?.toUri()?.authority) spec.withRequestHeaders(mapOf("Authorization" to authHeader())) else spec
     }
 
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -128,8 +167,6 @@ class PlayerController(
         private set
     var error by mutableStateOf<String?>(null)
         private set
-    var next by mutableStateOf<NextUp?>(null)
-        private set
     var ended by mutableStateOf(false)
         private set
     var isPlaying by mutableStateOf(false)
@@ -141,11 +178,34 @@ class PlayerController(
         private set
     var speed by mutableStateOf(1f)
         private set
+    var videoAspect by mutableStateOf(16f / 9f)
+        private set
+
+    var episodes by mutableStateOf<List<EpisodeEntry>>(emptyList())
+        private set
+    var currentId by mutableStateOf(itemId)
+        private set
+    var segments by mutableStateOf<List<Segment>>(emptyList())
+        private set
+    var chapters by mutableStateOf<List<Chapter>>(emptyList())
+        private set
+    var trick by mutableStateOf<TrickplayInfoDto?>(null)
+        private set
+    /** gewählte Höchst-Datenrate (null = Original); wird gemerkt */
+    var maxBitrate by mutableStateOf<Int?>(graph.prefs.getInt("rs-max-bitrate", 0).takeIf { it > 0 })
+        private set
+
+    val currentIndex: Int get() = episodes.indexOfFirst { it.id == currentId }
+    val next: EpisodeEntry? get() = currentIndex.takeIf { it >= 0 }?.let { episodes.getOrNull(it + 1) }
+    val previous: EpisodeEntry? get() = currentIndex.takeIf { it > 0 }?.let { episodes.getOrNull(it - 1) }
 
     private var currentItem: BaseItemDto? = null
     private var progressJob: Job? = null
     private var triedTranscode = false
+    private var triedReconnect = false
     private var startReported = false
+    private var trickSourceId: UUID? = null
+    private val tiles = LruCache<Int, ImageBitmap>(12)
 
     override val mediaSourceOrNull: JellyfinMediaSource? get() = source
     override val playerOrNull: Player get() = player
@@ -166,53 +226,77 @@ class PlayerController(
         error = null
         ended = false
         buffering = true
-        var item = runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull()
+        val item = runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull()
         // Serie: die nächste Folge (sonst die erste) abspielen
         if (item?.type == BaseItemKind.SERIES) {
+            val sid = item.id
             val ep = runCatching {
                 withContext(Dispatchers.IO) {
-                    api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = item!!.id, limit = 1)).content.items.orEmpty().firstOrNull()
-                        ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = item!!.id, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
+                    api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = sid, limit = 1)).content.items.orEmpty().firstOrNull()
+                        ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
                 }
             }.getOrNull()
             if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return }
             return load(ep.id, resume = true)
         }
         currentItem = item
+        currentId = id.toString()
         if (item != null) {
             title = (if (item.type == BaseItemKind.EPISODE) item.seriesName else item.name).orEmpty()
             subtitle = if (item.type == BaseItemKind.EPISODE) {
                 val s = item.parentIndexNumber; val e = item.indexNumber
                 listOfNotNull(if (s != null && e != null) "S$s:E$e" else null, item.name).joinToString(" · ")
             } else item.productionYear?.toString()
+            chapters = item.chapters.orEmpty().map { Chapter(it.name?.ifBlank { null } ?: "Kapitel", it.startPositionTicks / 10_000L) }
         }
         val start = at ?: if (resume) (item?.userData?.playbackPositionTicks ?: 0L).let { (it / 10_000L).milliseconds } else Duration.ZERO
-        val result = resolver.resolveMediaSource(
+        var src = resolver.resolveMediaSource(
             itemId = id,
             deviceProfile = profile,
+            maxStreamingBitrate = maxBitrate,
             startTime = start,
             audioStreamIndex = audioIndex,
             subtitleStreamIndex = subtitleIndex,
             enableDirectPlay = if (noDirect) false else null,
             enableDirectStream = if (noDirect) false else null,
-        )
-        val src = result.getOrElse {
-            error = when (it) {
-                is PlayerException.NetworkFailure -> "Server nicht erreichbar"
-                else -> "Dieser Titel lässt sich nicht abspielen"
-            }
+        ).getOrElse {
+            error = if (it is PlayerException.NetworkFailure) "Server nicht erreichbar" else "Dieser Titel lässt sich nicht abspielen"
             buffering = false
             return
         }
+        // gemerkte Sprache der Serie (nur, wenn nicht gerade von Hand eine Spur gewählt wurde)
+        if (audioIndex == null && subtitleIndex == null) src = conduct(src, id, start)
         src.startTime = start
         source = src
         startReported = false
+        triedReconnect = false
+        prepareTrickplay(item, src)
         player.setMediaItem(mediaItem(src))
         player.prepare()
         if (start > Duration.ZERO) player.seekTo(start.inWholeMilliseconds)
         player.playWhenReady = true
         Timber.d("Wiedergabe %s über %s", id, src.playMethod)
-        findNext(item)
+        scope.launch { loadSegments(id) }
+        scope.launch { loadEpisodes(item) }
+    }
+
+    /** gemerkte Sprache anwenden: direkt nur umschalten; wird umgewandelt/eingebrannt, den Server mit den Spuren neu fragen */
+    private suspend fun conduct(src: RemoteJellyfinMediaSource, id: UUID, start: Duration): RemoteJellyfinMediaSource {
+        val pick = graph.lang.pick(src.item?.seriesId?.toString(), src.mediaStreams) ?: return src
+        val audio = pick.audio?.let { i -> src.mediaStreams.getOrNull(i) }
+        val sub = pick.sub.takeIf { it >= 0 }?.let { i -> src.mediaStreams.getOrNull(i) }
+        if ((audio == null || audio === src.selectedAudioStream) && sub === src.selectedSubtitleStream) return src
+        val viaServer = src.playMethod == PlayMethod.TRANSCODE || audio?.isExternal == true ||
+            sub?.deliveryMethod == SubtitleDeliveryMethod.ENCODE || src.selectedSubtitleStream?.deliveryMethod == SubtitleDeliveryMethod.ENCODE
+        if (!viaServer) {
+            if (audio != null) src.selectAudioStream(audio)
+            src.selectSubtitleStream(sub)
+            return src
+        }
+        return resolver.resolveMediaSource(
+            itemId = id, mediaSourceId = src.id, deviceProfile = profile, maxStreamingBitrate = maxBitrate, startTime = start,
+            audioStreamIndex = audio?.index ?: src.selectedAudioStreamIndex, subtitleStreamIndex = sub?.index ?: -1,
+        ).getOrNull() ?: src
     }
 
     private fun mediaItem(src: RemoteJellyfinMediaSource): MediaItem {
@@ -230,7 +314,7 @@ class PlayerController(
         }
         val subs = src.externalSubtitleStreams.map { st ->
             MediaItem.SubtitleConfiguration.Builder(api.createUrl(st.deliveryUrl).toUri())
-                .setId("${at.romeserver.nativ.player.source.ExternalSubtitleStream.ID_PREFIX}${st.index}")
+                .setId("${ExternalSubtitleStream.ID_PREFIX}${st.index}")
                 .setLabel(st.displayTitle)
                 .setMimeType(st.mimeType)
                 .setLanguage(st.language)
@@ -239,43 +323,164 @@ class PlayerController(
         return MediaItem.Builder().setMediaId(src.itemId.toString()).setUri(url).setMimeType(mime).setSubtitleConfigurations(subs).build()
     }
 
-    /** Folge: die nächste der Serie suchen (für „Nächste Folge“) */
-    private suspend fun findNext(item: BaseItemDto?) {
-        next = null
-        val sid = item?.seriesId ?: return
-        if (item.type != BaseItemKind.EPISODE) return
-        val list = runCatching {
-            withContext(Dispatchers.IO) {
-                api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, startItemId = item.id, limit = 2)).content.items.orEmpty()
-            }
-        }.getOrDefault(emptyList())
-        val n = list.getOrNull(1) ?: return
-        val s = n.parentIndexNumber; val e = n.indexNumber
-        next = NextUp(
-            id = n.id.toString(),
-            title = n.name.orEmpty(),
-            label = if (s != null && e != null) "S$s:E$e" else "Nächste Folge",
-            imageUrl = n.imageTags?.get(ImageType.PRIMARY)?.let { tag ->
-                api.imageApi.getItemImageUrl(itemId = n.id, imageType = ImageType.PRIMARY, tag = tag, maxWidth = 480)
-            },
-        )
-    }
+    // ---- Folgen ----
 
-    fun playNext() {
-        val n = next ?: return
-        scope.launch {
-            reportStopped()
-            load(UUID.fromString(n.id), resume = false)
+    /** alle Folgen der Serie (einmal je Serie) – für die Liste im Player und weiter/zurück über Staffelgrenzen */
+    private suspend fun loadEpisodes(item: BaseItemDto?) {
+        val sid = item?.seriesId
+        if (item?.type != BaseItemKind.EPISODE || sid == null) { episodes = emptyList(); return }
+        if (episodes.any { it.id == item.id.toString() }) return
+        val list = runCatching {
+            withContext(Dispatchers.IO) { api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId)).content.items.orEmpty() }
+        }.getOrDefault(emptyList())
+        episodes = list.map { e ->
+            val s = e.parentIndexNumber; val n = e.indexNumber
+            EpisodeEntry(
+                id = e.id.toString(),
+                seasonId = e.seasonId?.toString(),
+                seasonName = e.seasonName,
+                number = when {
+                    s == 0 -> "Special"
+                    s != null && n != null -> "S$s:E$n"
+                    n != null -> "Folge $n"
+                    else -> ""
+                },
+                title = e.name.orEmpty(),
+                imageUrl = e.imageTags?.get(ImageType.PRIMARY)?.let { tag -> api.imageApi.getItemImageUrl(itemId = e.id, imageType = ImageType.PRIMARY, tag = tag, maxWidth = 400) },
+                runtime = e.runTimeTicks?.let { t -> (t / 600_000_000L).toInt().takeIf { it > 0 }?.let { "$it Min." } },
+                progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
+                played = e.userData?.played == true,
+            )
         }
     }
+
+    fun playEpisode(id: String, resume: Boolean = true) {
+        scope.launch {
+            reportStopped()
+            triedTranscode = false
+            load(UUID.fromString(id), resume = resume)
+        }
+    }
+
+    fun playNext() { next?.let { playEpisode(it.id, resume = false) } }
+    fun playPrevious() { previous?.let { playEpisode(it.id, resume = false) } }
+
+    // ---- Abschnitte, Vorschaubilder ----
+
+    private suspend fun loadSegments(id: UUID) {
+        segments = runCatching {
+            withContext(Dispatchers.IO) {
+                api.mediaSegmentsApi.getItemSegments(
+                    itemId = id,
+                    includeSegmentTypes = listOf(MediaSegmentType.INTRO, MediaSegmentType.OUTRO, MediaSegmentType.RECAP, MediaSegmentType.PREVIEW, MediaSegmentType.COMMERCIAL),
+                ).content.items.orEmpty()
+            }
+        }.getOrDefault(emptyList()).map { Segment(it.type, it.startTicks / 10_000L, it.endTicks / 10_000L) }.filter { it.endMs - it.startMs >= 3_000 }
+    }
+
+    private fun prepareTrickplay(item: BaseItemDto?, src: RemoteJellyfinMediaSource) {
+        tiles.evictAll()
+        val norm = src.id.replace("-", "").lowercase()
+        trick = item?.trickplay?.entries?.firstOrNull { it.key.replace("-", "").lowercase() == norm }?.value
+            ?.values?.minByOrNull { kotlin.math.abs(it.width - 320) }
+        trickSourceId = runCatching {
+            UUID.fromString(if (norm.length == 32) "${norm.substring(0, 8)}-${norm.substring(8, 12)}-${norm.substring(12, 16)}-${norm.substring(16, 20)}-${norm.substring(20)}" else src.id)
+        }.getOrNull()
+    }
+
+    /** Kachel mit Vorschaubildern laden (zwischengespeichert); null, wenn es keine gibt */
+    suspend fun tile(index: Int): ImageBitmap? {
+        tiles.get(index)?.let { return it }
+        val info = trick ?: return null
+        val sid = trickSourceId ?: return null
+        val url = api.trickplayApi.getTrickplayTileImageUrl(itemId = UUID.fromString(currentId), width = info.width, index = index, mediaSourceId = sid)
+        val req = ImageRequest.Builder(context).data(url)
+            .httpHeaders(NetworkHeaders.Builder().set("Authorization", authHeader()).build())
+            .size(Size.ORIGINAL).allowHardware(false).build()
+        val bmp = runCatching { SingletonImageLoader.get(context).execute(req).image?.toBitmap()?.asImageBitmap() }.getOrNull() ?: return null
+        tiles.put(index, bmp)
+        return bmp
+    }
+
+    // ---- Auswahl ----
 
     fun changeSpeed(v: Float) {
         speed = v
         player.playbackParameters = PlaybackParameters(v)
     }
 
-    fun selectAudio(index: Int) { scope.launch { tracks.selectAudioTrack(index); tracksVersion++ } }
-    fun selectSubtitle(index: Int) { scope.launch { tracks.selectSubtitleTrack(index); tracksVersion++ } }
+    fun selectAudio(index: Int) {
+        scope.launch {
+            val chosen = source?.mediaStreams?.getOrNull(index)
+            tracks.selectAudioTrack(index)
+            graph.lang.learn(currentItem, chosen, source?.selectedSubtitleStream)
+            tracksVersion++
+        }
+    }
+
+    fun selectSubtitle(index: Int) {
+        scope.launch {
+            val chosen = if (index >= 0) source?.mediaStreams?.getOrNull(index) else null
+            tracks.selectSubtitleTrack(index)
+            graph.lang.learn(currentItem, source?.selectedAudioStream, chosen)
+            tracksVersion++
+        }
+    }
+
+    /** Qualität: Höchst-Datenrate setzen (null = Original) und an derselben Stelle neu starten; wird gemerkt */
+    fun changeQuality(bitrate: Int?) {
+        maxBitrate = bitrate
+        graph.prefs.edit().putInt("rs-max-bitrate", bitrate ?: 0).apply()
+        scope.launch { restart(source?.selectedAudioStreamIndex, source?.selectedSubtitleStreamIndex) }
+    }
+
+    fun qualities(): List<Quality> {
+        val v = source?.selectedVideoStream
+        val w = v?.width ?: 1920
+        val h = v?.height ?: 1080
+        val maxW = if (h > 0 && w * 9 < h * 16) h * 16 / 9 else w
+        val maxH = when {
+            maxW >= 3800 -> 2160
+            maxW >= 1900 -> 1080
+            maxW >= 1260 -> 720
+            maxW >= 620 -> 480
+            else -> 360
+        }
+        val all = listOf(
+            2160 to 80_000_000, 1080 to 40_000_000, 1080 to 20_000_000, 1080 to 10_000_000,
+            720 to 8_000_000, 720 to 4_000_000, 480 to 3_000_000, 480 to 1_500_000, 360 to 720_000,
+        )
+        return listOf(Quality("Original", null)) + all.filter { it.first <= maxH }.map { (hh, b) ->
+            Quality("${if (hh == 2160) "4K" else "${hh}p"} · ${if (b >= 1_000_000) "${b / 1_000_000} Mbit/s" else "${b / 1000} kbit/s"}", b)
+        }
+    }
+
+    /** Angaben zur laufenden Wiedergabe (Infofenster) */
+    fun info(): List<Pair<String, String>> {
+        val src = source ?: return emptyList()
+        val v = src.selectedVideoStream
+        val a = src.selectedAudioStream
+        val fmt = player.videoFormat
+        return buildList {
+            add("Wiedergabe" to when (src.playMethod) {
+                PlayMethod.DIRECT_PLAY -> "Direkt"
+                PlayMethod.DIRECT_STREAM -> "Direkt (neu verpackt)"
+                PlayMethod.TRANSCODE -> "Umgewandelt vom Server"
+            })
+            src.sourceInfo.container?.let { add("Format" to it.uppercase()) }
+            v?.let { s ->
+                add("Video" to listOfNotNull(s.codec?.uppercase(), if (s.width != null && s.height != null) "${s.width}×${s.height}" else null,
+                    s.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" }, s.realFrameRate?.let { "%.3g fps".format(it) }).joinToString(" · "))
+            }
+            if (src.playMethod == PlayMethod.TRANSCODE && fmt != null) {
+                add("Gesendet" to listOfNotNull(fmt.sampleMimeType?.substringAfter('/')?.uppercase(), if (fmt.width > 0) "${fmt.width}×${fmt.height}" else null).joinToString(" · "))
+            }
+            a?.let { s -> add("Ton" to listOfNotNull(s.displayTitle, s.codec?.uppercase(), s.channelLayout).distinct().joinToString(" · ")) }
+            add("Untertitel" to (src.selectedSubtitleStream?.displayTitle ?: "Aus"))
+            src.sourceInfo.bitrate?.let { add("Datenrate" to "%.1f Mbit/s".format(it / 1_000_000f)) }
+            maxBitrate?.let { add("Begrenzt auf" to "${it / 1_000_000} Mbit/s") }
+        }
+    }
 
     // Umwandlung/externe Spur: mit der neuen Spur an derselben Stelle neu starten
     override suspend fun restartWithAudio(stream: MediaStream): Boolean = restart(audio = stream.index, sub = source?.selectedSubtitleStreamIndex)
@@ -289,11 +494,22 @@ class PlayerController(
         return true
     }
 
+    fun retry() {
+        val src = source
+        scope.launch {
+            if (src != null) restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) else load(UUID.fromString(currentId), resume = true)
+        }
+    }
+
     // ---- Player-Ereignisse ----
 
     override fun onIsPlayingChanged(playing: Boolean) {
         isPlaying = playing
         scope.launch { reportProgress() }
+    }
+
+    override fun onVideoSizeChanged(size: VideoSize) {
+        if (size.width > 0 && size.height > 0) videoAspect = size.width * size.pixelWidthHeightRatio / size.height
     }
 
     override fun onPlaybackStateChanged(state: Int) {
@@ -318,13 +534,20 @@ class PlayerController(
     override fun onPlayerError(e: PlaybackException) {
         Timber.w(e, "Wiedergabefehler")
         val src = source
+        // Verbindung kurz weg (Netzwechsel): einmal an derselben Stelle neu verbinden
+        val network = e.errorCode in PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED..PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        if (src != null && network && !triedReconnect) {
+            triedReconnect = true
+            scope.launch { delay(1_500); restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) }
+            return
+        }
         // Direktwiedergabe scheitert (Format doch nicht abspielbar): einmal mit Umwandlung durch den Server versuchen
-        if (src != null && src.playMethod != PlayMethod.TRANSCODE && !triedTranscode) {
+        if (src != null && src.playMethod != PlayMethod.TRANSCODE && !triedTranscode && !network) {
             triedTranscode = true
             scope.launch { restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex, noDirect = true) }
             return
         }
-        error = "Wiedergabe fehlgeschlagen (${e.errorCodeName})"
+        error = if (network) "Verbindung zum Server verloren" else "Wiedergabe fehlgeschlagen (${e.errorCodeName})"
         buffering = false
     }
 
@@ -359,8 +582,8 @@ class PlayerController(
     private suspend fun reportProgress() {
         val src = source ?: return
         if (!startReported) return
-        val pos = withContext(Dispatchers.Main) { player.currentPosition }
-        val paused = withContext(Dispatchers.Main) { !player.isPlaying }
+        val pos = player.currentPosition
+        val paused = !player.isPlaying
         runCatching {
             withContext(Dispatchers.IO) {
                 api.playStateApi.reportPlaybackProgress(
@@ -375,20 +598,26 @@ class PlayerController(
         }
     }
 
-    private suspend fun reportStopped(finished: Boolean = false) {
+    private fun reportStopped(finished: Boolean = false) {
         val src = source ?: return
         if (!startReported) return
         startReported = false
         progressJob?.cancel()
-        val pos = withContext(Dispatchers.Main) { player.currentPosition }
-        val dur = withContext(Dispatchers.Main) { player.duration }
-        runCatching {
-            withContext(Dispatchers.IO) {
+        val pos = player.currentPosition
+        val dur = player.duration
+        val id = src.itemId
+        val seen = finished || (dur > 0 && pos > dur * 0.92)
+        // eigene Liste nachziehen (Fortschritt/gesehen), ohne neu zu laden
+        episodes = episodes.map {
+            if (it.id == id.toString()) it.copy(played = it.played || seen, progress = if (seen) null else (pos.toFloat() / dur.coerceAtLeast(1)).takeIf { p -> p > 0.01f }) else it
+        }
+        graph.scope.launch {
+            runCatching {
                 api.playStateApi.reportPlaybackStopped(
-                    PlaybackStopInfo(itemId = src.itemId, positionTicks = pos.milliseconds.inWholeTicks, playSessionId = src.playSessionId, liveStreamId = src.liveStreamId, failed = false),
+                    PlaybackStopInfo(itemId = id, positionTicks = pos.milliseconds.inWholeTicks, playSessionId = src.playSessionId, liveStreamId = src.liveStreamId, failed = false),
                 )
                 // fast ganz gesehen → als gesehen markieren (wie die bisherige App)
-                if (finished || (dur > 0 && pos > dur * 0.92)) api.playStateApi.markPlayedItem(itemId = src.itemId, userId = userId)
+                if (seen) api.playStateApi.markPlayedItem(itemId = id, userId = userId)
             }
         }
     }
@@ -396,19 +625,7 @@ class PlayerController(
     /** Player-Seite geht zu: dem Server das Ende melden (läuft im App-Bereich weiter), alles freigeben */
     fun release() {
         player.pause()
-        val src = source
-        val reported = startReported
-        val pos = player.currentPosition
-        val dur = player.duration
-        progressJob?.cancel()
-        graph.scope.launch {
-            if (src != null && reported) runCatching {
-                api.playStateApi.reportPlaybackStopped(
-                    PlaybackStopInfo(itemId = src.itemId, positionTicks = pos.milliseconds.inWholeTicks, playSessionId = src.playSessionId, liveStreamId = src.liveStreamId, failed = false),
-                )
-                if (dur > 0 && pos > dur * 0.92) api.playStateApi.markPlayedItem(itemId = src.itemId, userId = userId)
-            }
-        }
+        reportStopped()
         mediaSession.release()
         player.removeListener(this)
         player.release()

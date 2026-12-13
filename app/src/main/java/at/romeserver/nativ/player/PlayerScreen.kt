@@ -1,15 +1,21 @@
 package at.romeserver.nativ.player
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.util.Rational
 import android.view.WindowManager
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,12 +23,17 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,9 +43,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,31 +57,43 @@ import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,9 +103,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -98,10 +128,12 @@ import at.romeserver.nativ.design.rsPressable
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import org.jellyfin.sdk.model.api.MediaSegmentType
 
-private enum class Menu { AUDIO, SUBTITLES, SPEED }
+private enum class Menu { AUDIO, SUBTITLES, SPEED, QUALITY, CHAPTERS }
+private enum class Panel { EPISODES, INFO }
 
-/** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an. Beim Verlassen alles wie vorher. */
+/** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an, Bild-in-Bild beim Verlassen. */
 @Composable
 fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
     val ctx = LocalContext.current
@@ -109,7 +141,8 @@ fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope) }
     val view = LocalView.current
-    val activity = ctx as? Activity
+    val activity = ctx as? ComponentActivity
+    var pip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     DisposableEffect(Unit) {
         val win = activity?.window
         val bars = win?.let { WindowCompat.getInsetsController(it, view) }
@@ -117,7 +150,11 @@ fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
         bars?.hide(WindowInsetsCompat.Type.systemBars())
         win?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val pipListener = Consumer<PictureInPictureModeChangedInfo> { pip = it.isInPictureInPictureMode }
+        activity?.addOnPictureInPictureModeChangedListener(pipListener)
         onDispose {
+            activity?.removeOnPictureInPictureModeChangedListener(pipListener)
+            runCatching { activity?.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) }
             ctl.release()
             bars?.show(WindowInsetsCompat.Type.systemBars())
             win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -125,29 +162,50 @@ fun PlayerRoute(graph: AppGraph, itemId: String, back: () -> Unit) {
             activity?.requestedOrientation = activity?.resources?.getInteger(R.integer.rs_ui_orientation) ?: ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
+    // Bild-in-Bild: läuft das Video, geht der Player beim Verlassen der App von selbst in ein kleines Fenster
+    LaunchedEffect(ctl.isPlaying, ctl.videoAspect) {
+        val a = ctl.videoAspect.coerceIn(1f / 2.39f, 2.39f)
+        runCatching {
+            activity?.setPictureInPictureParams(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational((a * 1000).roundToInt(), 1000))
+                    .setAutoEnterEnabled(ctl.isPlaying)
+                    .setSeamlessResizeEnabled(true)
+                    .build(),
+            )
+        }
+    }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
+        // App im Hintergrund (nicht im Bild-in-Bild): anhalten
         val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) ctl.pauseForBackground() }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    BackHandler(onBack = back)
-    PlayerScreen(ctl, back)
+    PlayerScreen(graph, ctl, pip, back)
 }
 
 @Composable
-private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
+private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, back: () -> Unit) {
     val ctx = LocalContext.current
     var controls by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
-    var zoom by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var unlockPeek by remember { mutableIntStateOf(0) }
+    var zoom by remember { mutableStateOf(graph.prefs.getBoolean("rs-zoom", false)) }
     var pos by remember { mutableLongStateOf(0L) }
     var buf by remember { mutableLongStateOf(0L) }
     var dur by remember { mutableLongStateOf(0L) }
     var scrub by remember { mutableStateOf<Long?>(null) }
+    var swipe by remember { mutableStateOf<Pair<Long, Long>?>(null) }      // (Ziel, Abstand) beim Wisch-Spulen
     var seekHint by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // (Richtung, Zähler) für die Doppeltipp-Anzeige
     var level by remember { mutableStateOf<Pair<Boolean, Float>?>(null) } // (Helligkeit?, Wert) beim Wischen
+    var outroDismissed by remember(ctl.currentId) { mutableStateOf(false) }
+
+    BackHandler(enabled = menu != null || panel != null) { menu = null; panel = null }
+    BackHandler(enabled = menu == null && panel == null, onBack = back)
 
     // Zeit regelmäßig ablesen (flüssig genug für die Zeitleiste, ohne den Player zu belasten)
     LaunchedEffect(ctl) {
@@ -155,17 +213,20 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
             pos = ctl.player.currentPosition
             buf = ctl.player.bufferedPosition
             dur = ctl.player.duration.coerceAtLeast(0L)
-            delay(if (controls) 200 else 1000)
+            delay(if (controls || swipe != null) 200 else 500)
         }
     }
     // Steuerung blendet sich beim Abspielen nach 3,5 s aus
-    LaunchedEffect(controls, ctl.isPlaying, poke, menu, scrub) {
-        if (controls && ctl.isPlaying && menu == null && scrub == null) { delay(3_500); controls = false }
+    LaunchedEffect(controls, ctl.isPlaying, poke, menu, panel, scrub) {
+        if (controls && ctl.isPlaying && menu == null && panel == null && scrub == null) { delay(3_500); controls = false }
     }
     LaunchedEffect(seekHint) { if (seekHint != null) { delay(650); seekHint = null } }
+    LaunchedEffect(unlockPeek) { if (unlockPeek > 0) { delay(2_500); unlockPeek = 0 } }
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val activity = ctx as? Activity
+    val segment = ctl.segments.firstOrNull { pos >= it.startMs && pos < it.endMs - 1_000 }
+    val outroNext = segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -184,31 +245,65 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
                     subtitleView?.setBottomPaddingFraction(0.06f)
                 }
             },
-            update = { it.resizeMode = if (zoom) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
+            update = { it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
             modifier = Modifier.fillMaxSize(),
         )
+        if (pip) return@Box   // im kleinen Fenster nur das Bild
 
-        // Gesten: Tippen = Steuerung ein/aus, Doppeltippen links/rechts = 10 s zurück/vor, in der Mitte = Pause,
-        // links wischen = Helligkeit, rechts = Lautstärke, mit zwei Fingern auf-/zuziehen = Bild füllen/ganz zeigen
+        // Gesten: Tippen = Steuerung ein/aus, Doppeltippen links/rechts = 10 s zurück/vor, Mitte = Pause, waagrecht wischen = spulen,
+        // links senkrecht = Helligkeit, rechts = Lautstärke, zwei Finger auf-/zuziehen = Bild füllen/ganz. Gesperrt: nur Entsperren.
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val w = constraints.maxWidth.toFloat()
             val h = constraints.maxHeight.toFloat()
             Box(
                 Modifier.fillMaxSize()
-                    .pointerInput(Unit) {
+                    .pointerInput(locked) {
                         detectTapGestures(
-                            onTap = { if (menu != null) menu = null else { controls = !controls; poke++ } },
-                            onDoubleTap = { o ->
+                            onTap = {
                                 when {
-                                    o.x < w * 0.38f -> { ctl.player.seekBack(); seekHint = -1 to ((seekHint?.second ?: 0) + 1) }
-                                    o.x > w * 0.62f -> { ctl.player.seekForward(); seekHint = 1 to ((seekHint?.second ?: 0) + 1) }
+                                    locked -> unlockPeek++
+                                    menu != null || panel != null -> { menu = null; panel = null }
+                                    else -> { controls = !controls; poke++ }
+                                }
+                            },
+                            onDoubleTap = { o ->
+                                if (locked) { unlockPeek++; return@detectTapGestures }
+                                when {
+                                    o.x < w * 0.38f -> { ctl.player.seekBack(); seekHint = -1 to ((seekHint?.takeIf { it.first < 0 }?.second ?: 0) + 1) }
+                                    o.x > w * 0.62f -> { ctl.player.seekForward(); seekHint = 1 to ((seekHint?.takeIf { it.first > 0 }?.second ?: 0) + 1) }
                                     else -> if (ctl.player.isPlaying) ctl.player.pause() else ctl.player.play()
                                 }
                                 poke++
                             },
                         )
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(locked) {
+                        if (locked) return@pointerInput
+                        var startPos = 0L
+                        var dx = 0f
+                        var edge = false
+                        detectHorizontalDragGestures(
+                            onDragStart = { o ->
+                                edge = o.x < w * 0.06f || o.x > w * 0.94f       // Ränder frei lassen (Zurück-Geste des Systems)
+                                startPos = ctl.player.currentPosition; dx = 0f
+                                if (!edge) swipe = startPos to 0L
+                            },
+                            onDragEnd = { swipe?.let { (t, _) -> ctl.player.seekTo(t) }; swipe = null; poke++ },
+                            onDragCancel = { swipe = null },
+                        ) { ch, d ->
+                            if (edge) return@detectHorizontalDragGestures
+                            ch.consume()
+                            dx += d
+                            // je weiter gewischt, desto schneller (wie bisher): ~90 s pro Bildschirmbreite, weiter außen stärker
+                            val f = dx / w
+                            val delta = (f * 90_000f * (1f + abs(f) * 2.5f)).toLong()
+                            val total = ctl.player.duration.coerceAtLeast(0L)
+                            val target = (startPos + delta).coerceIn(0L, if (total > 0) total else Long.MAX_VALUE)
+                            swipe = target to (target - startPos)
+                        }
+                    }
+                    .pointerInput(locked) {
+                        if (locked) return@pointerInput
                         var left = false
                         var start = 0f
                         detectVerticalDragGestures(
@@ -232,7 +327,8 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
                             }
                         }
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(locked) {
+                        if (locked) return@pointerInput
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             var startD = 0f
@@ -242,8 +338,8 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
                                 if (p.size >= 2) {
                                     val d = (p[0].position - p[1].position).getDistance()
                                     if (startD == 0f) startD = d
-                                    else if (d / startD > 1.15f) zoom = true
-                                    else if (d / startD < 0.87f) zoom = false
+                                    else if (d / startD > 1.15f && !zoom) { zoom = true; graph.prefs.edit().putBoolean("rs-zoom", true).apply() }
+                                    else if (d / startD < 0.87f && zoom) { zoom = false; graph.prefs.edit().putBoolean("rs-zoom", false).apply() }
                                 }
                             } while (ev.changes.any { it.pressed })
                         }
@@ -257,6 +353,17 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
                 Column(Modifier.clip(RoundedCornerShape(40.dp)).background(Color.Black.copy(alpha = 0.4f)).padding(horizontal = 22.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (dir < 0) Icons.Rounded.Replay10 else Icons.Rounded.Forward10, null, tint = Color.White, modifier = Modifier.size(34.dp))
                     RsText("${if (dir < 0) "−" else "+"}${n * 10} s", Rs.type.cardTitle, Color.White)
+                }
+            }
+        }
+        // Wisch-Spulen: Vorschaubild, Zielzeit und Abstand
+        swipe?.let { (target, delta) ->
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                TrickThumb(ctl, target, 240.dp)
+                Row(Modifier.padding(top = 10.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (delta < 0) Icons.Rounded.FastRewind else Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    RsText("${time(target)}  (${if (delta < 0) "−" else "+"}${time(abs(delta))})", Rs.type.button, Color.White)
                 }
             }
         }
@@ -274,36 +381,92 @@ private fun PlayerScreen(ctl: PlayerController, back: () -> Unit) {
             }
         }
 
-        if (ctl.buffering && ctl.error == null) {
+        if (ctl.buffering && ctl.error == null && swipe == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(46.dp), color = Rs.colors.accent, strokeWidth = 3.dp)
         }
 
-        AnimatedVisibility(controls && ctl.error == null, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
+        AnimatedVisibility(controls && !locked && ctl.error == null && swipe == null, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
             val src = ctl.source
             Controls(
-                ControlsUi(ctl.title, ctl.subtitle, ctl.isPlaying, ctl.buffering, src?.audioStreams?.size ?: 0, src?.subtitleStreams?.size ?: 0, ctl.next != null),
+                ControlsUi(
+                    ctl.title, ctl.subtitle, ctl.isPlaying, ctl.buffering, src?.audioStreams?.size ?: 0, src?.subtitleStreams?.size ?: 0,
+                    hasNext = ctl.next != null, hasPrevious = ctl.previous != null, hasEpisodes = ctl.episodes.size > 1, hasChapters = ctl.chapters.size > 1,
+                    chapterMarks = if (dur > 0) ctl.chapters.map { it.startMs.toFloat() / dur }.filter { it > 0.005f && it < 0.995f } else emptyList(),
+                ),
                 pos, buf, dur, scrub, onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.player.seekTo(v); scrub = null; poke++ },
-                zoom = zoom, onZoom = { zoom = !zoom; poke++ }, onMenu = { menu = Menu.entries[it]; poke++ }, back = back,
+                zoom = zoom, onZoom = { zoom = !zoom; graph.prefs.edit().putBoolean("rs-zoom", zoom).apply(); poke++ },
+                onMenu = { menu = Menu.entries[it]; poke++ }, back = back,
                 onPlayPause = {
                     if (ctl.player.isPlaying) ctl.player.pause() else { if (ctl.ended) ctl.player.seekTo(0); ctl.player.play() }
                     poke++
                 },
-                onBack10 = { ctl.player.seekBack(); poke++ }, onFwd10 = { ctl.player.seekForward(); poke++ }, onNext = { ctl.playNext() },
+                onBack10 = { ctl.player.seekBack(); poke++ }, onFwd10 = { ctl.player.seekForward(); poke++ },
+                onNext = { ctl.playNext() }, onPrevious = { ctl.playPrevious() },
+                onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO },
+                onLock = { locked = true; controls = false; unlockPeek++ },
+                scrubPreview = { p, mod -> TrickThumb(ctl, p, 200.dp, mod) },
             )
         }
 
-        menu?.let { m -> MenuCard(ctl, m) { menu = null } }
+        // Abschnitt überspringen (Intro, Rückblick …) – unabhängig von der Steuerung sichtbar
+        val skip = segment?.takeIf { !outroNext && !locked }
+        AnimatedVisibility(skip != null, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            val s = skip ?: return@AnimatedVisibility
+            Row(
+                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
+                    .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
+                    .rsPressable { ctl.player.seekTo(s.endMs) }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                RsText(s.label, Rs.type.button, Color(0xFF16171A))
+            }
+        }
 
-        // Ende einer Folge: nächste Folge mit Countdown
+        // gesperrt: kleiner Knopf zum Entsperren
+        AnimatedVisibility(locked && unlockPeek > 0, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
+            Row(
+                Modifier.padding(top = 26.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = 0.6f))
+                    .rsPressable { locked = false; unlockPeek = 0; controls = true; poke++ }.padding(horizontal = 18.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.LockOpen, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                RsText("Entsperren", Rs.type.button, Color.White)
+            }
+        }
+
+        menu?.let { m -> MenuCard(ctl, m, pos) { menu = null; poke++ } }
+
+        AnimatedVisibility(panel == Panel.EPISODES, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, indication = null) { panel = null })
+        }
+        AnimatedVisibility(
+            panel == Panel.EPISODES, Modifier.align(Alignment.CenterEnd),
+            enter = slideInHorizontally(tween(260)) { it } + fadeIn(tween(200)), exit = slideOutHorizontally(tween(220)) { it } + fadeOut(tween(180)),
+        ) {
+            EpisodesPanel(ctl) { id -> panel = null; ctl.playEpisode(id) }
+        }
+        if (panel == Panel.INFO) InfoCard(ctl) { panel = null }
+
+        // nächste Folge: beim Abspann (wenn bekannt) oder am Ende – mit Countdown
         val nx = ctl.next
-        if (ctl.ended && nx != null) NextCard(nx, onPlay = { ctl.playNext() }, onCancel = back)
+        if (nx != null && (outroNext || ctl.ended)) {
+            NextCard(nx, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+        }
 
         ctl.error?.let { msg ->
             Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 RsText(msg, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), Color.White)
                 Spacer(Modifier.height(16.dp))
-                Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(back).padding(horizontal = 22.dp, vertical = 11.dp)) {
-                    RsText("Zurück", Rs.type.button, Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.accent).rsPressable { ctl.retry() }.padding(horizontal = 22.dp, vertical = 11.dp)) {
+                        RsText("Erneut versuchen", Rs.type.button, Color.White)
+                    }
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(back).padding(horizontal = 22.dp, vertical = 11.dp)) {
+                        RsText("Zurück", Rs.type.button, Color.White)
+                    }
                 }
             }
         }
@@ -326,6 +489,10 @@ data class ControlsUi(
     val audioCount: Int,
     val subtitleCount: Int,
     val hasNext: Boolean,
+    val hasPrevious: Boolean = false,
+    val hasEpisodes: Boolean = false,
+    val hasChapters: Boolean = false,
+    val chapterMarks: List<Float> = emptyList(),
 )
 
 @Composable
@@ -336,10 +503,12 @@ fun Controls(
     zoom: Boolean, onZoom: () -> Unit,
     onMenu: (Int) -> Unit, back: () -> Unit,
     onPlayPause: () -> Unit, onBack10: () -> Unit, onFwd10: () -> Unit, onNext: () -> Unit,
+    onPrevious: () -> Unit = {}, onEpisodes: () -> Unit = {}, onInfo: () -> Unit = {}, onLock: () -> Unit = {},
+    scrubPreview: @Composable (Long, Modifier) -> Unit = { _, _ -> },
 ) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.28f to Color.Transparent, 0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.75f))))
-        // oben: zurück, Titel
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.62f), 0.28f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+        // oben: zurück, Titel; rechts Folgen
         Row(Modifier.align(Alignment.TopStart).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 28.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Round(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", 44, onClick = back)
             Spacer(Modifier.width(14.dp))
@@ -347,28 +516,44 @@ fun Controls(
                 RsText(ui.title, Rs.type.button.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), Color.White)
                 ui.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), Color.White.copy(alpha = 0.75f)) }
             }
+            if (ui.hasEpisodes) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onEpisodes).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.VideoLibrary, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    RsText("Folgen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
+                }
+            }
         }
-        // Mitte: 10 s zurück, Abspielen/Pause, 10 s vor
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Mitte: vorherige Folge, 10 s zurück, Abspielen/Pause, 10 s vor, nächste Folge
+        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 48, bg = false, onClick = onPrevious) }
             Round(Icons.Rounded.Replay10, "10 Sekunden zurück", 56, bg = false, onClick = onBack10)
             if (!ui.buffering) {
                 Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
             } else Spacer(Modifier.size(76.dp))
             Round(Icons.Rounded.Forward10, "10 Sekunden vor", 56, bg = false, onClick = onFwd10)
+            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 48, bg = false, onClick = onNext) }
         }
         // unten: Zeitleiste, Knöpfe
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 14.dp)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 12.dp)) {
             val shown = scrub ?: pos
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RsText(time(shown), Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White, Modifier.width(64.dp))
-                SeekBar(shown, buf, dur, Modifier.weight(1f), onScrub, onScrubEnd)
+                SeekBar(shown, buf, dur, ui.chapterMarks, scrub != null, Modifier.weight(1f), onScrub, onScrubEnd, scrubPreview)
                 RsText("−" + time((dur - shown).coerceAtLeast(0)), Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.8f), Modifier.width(72.dp).padding(start = 10.dp))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (ui.audioCount > 1) Round(Icons.Rounded.Audiotrack, "Tonspur", 44, bg = false) { onMenu(0) }
-                if (ui.subtitleCount > 0) Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(1) }
-                Round(Icons.Rounded.Speed, "Geschwindigkeit", 44, bg = false) { onMenu(2) }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (ui.audioCount > 1) Round(Icons.Rounded.Audiotrack, "Tonspur", 44, bg = false) { onMenu(Menu.AUDIO.ordinal) }
+                if (ui.subtitleCount > 0) Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(Menu.SUBTITLES.ordinal) }
+                Round(Icons.Rounded.Speed, "Geschwindigkeit", 44, bg = false) { onMenu(Menu.SPEED.ordinal) }
+                Round(Icons.Rounded.HighQuality, "Qualität", 44, bg = false) { onMenu(Menu.QUALITY.ordinal) }
+                if (ui.hasChapters) Round(Icons.Rounded.Bookmarks, "Kapitel", 44, bg = false) { onMenu(Menu.CHAPTERS.ordinal) }
                 Round(Icons.Rounded.AspectRatio, if (zoom) "Ganzes Bild" else "Bild füllen", 44, bg = false, active = zoom, onClick = onZoom)
+                Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, bg = false, onClick = onLock)
+                Round(Icons.Outlined.Info, "Infos zur Wiedergabe", 44, bg = false, onClick = onInfo)
                 Spacer(Modifier.weight(1f))
                 if (ui.hasNext) {
                     Row(
@@ -395,10 +580,15 @@ private fun Round(icon: ImageVector, label: String, size: Int, bg: Boolean = tru
     }
 }
 
-/** Zeitleiste: gepuffert hell, gesehen in der Akzentfarbe; ziehen oder tippen spult (beim Ziehen wird der Knopf größer) */
+/**
+ * Zeitleiste: gepuffert hell, gesehen in der Akzentfarbe, Kapitel als kleine Lücken. Ziehen oder tippen spult; beim Ziehen wird
+ * der Knopf größer und darüber steht das Vorschaubild der Stelle.
+ */
 @Composable
-private fun SeekBar(pos: Long, buf: Long, dur: Long, modifier: Modifier, onScrub: (Long) -> Unit, onEnd: (Long) -> Unit) {
-    var drag by remember { mutableStateOf(false) }
+private fun SeekBar(
+    pos: Long, buf: Long, dur: Long, marks: List<Float>, dragging: Boolean, modifier: Modifier,
+    onScrub: (Long) -> Unit, onEnd: (Long) -> Unit, preview: @Composable (Long, Modifier) -> Unit,
+) {
     var last by remember { mutableLongStateOf(0L) }
     val density = LocalDensity.current
     BoxWithConstraints(
@@ -408,9 +598,9 @@ private fun SeekBar(pos: Long, buf: Long, dur: Long, modifier: Modifier, onScrub
             }
             .pointerInput(dur) {
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> drag = true; last = (o.x / size.width * dur).toLong().coerceIn(0, dur); onScrub(last) },
-                    onDragEnd = { drag = false; onEnd(last) },
-                    onDragCancel = { drag = false; onEnd(last) },
+                    onDragStart = { o -> last = (o.x / size.width * dur).toLong().coerceIn(0, dur); onScrub(last) },
+                    onDragEnd = { onEnd(last) },
+                    onDragCancel = { onEnd(last) },
                 ) { ch, _ ->
                     ch.consume()
                     last = (ch.position.x / size.width * dur).toLong().coerceIn(0, dur); onScrub(last)
@@ -421,18 +611,62 @@ private fun SeekBar(pos: Long, buf: Long, dur: Long, modifier: Modifier, onScrub
         val f = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val fb = if (dur > 0) (buf.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val wPx = constraints.maxWidth
-        Box(Modifier.fillMaxWidth().height(if (drag) 6.dp else 4.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(fb).background(Color.White.copy(alpha = 0.35f)))
-            Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(Rs.colors.accent))
+        val acc = Rs.colors.accent
+        Canvas(Modifier.fillMaxWidth().height(if (dragging) 6.dp else 4.dp)) {
+            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2, size.height / 2)
+            drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = r)
+            drawRoundRect(Color.White.copy(alpha = 0.35f), size = Size(size.width * fb, size.height), cornerRadius = r)
+            drawRoundRect(acc, size = Size(size.width * f, size.height), cornerRadius = r)
+            // Kapitel: kleine Lücken in der Leiste
+            marks.forEach { m -> drawRect(Color.Black.copy(alpha = 0.7f), topLeft = Offset(size.width * m - 1.5f, 0f), size = Size(3f, size.height)) }
         }
-        val knob = if (drag) 18.dp else 13.dp
+        val knob = if (dragging) 18.dp else 13.dp
         val x = with(density) { (wPx * f).toDp() - knob / 2 }
         Box(Modifier.offset(x = x).size(knob).clip(CircleShape).background(Color.White))
+        if (dragging && dur > 0) {
+            val thumbW = 200.dp
+            val maxX = with(density) { wPx.toDp() } - thumbW
+            val px = (with(density) { (wPx * f).toDp() } - thumbW / 2).coerceIn(0.dp, maxX.coerceAtLeast(0.dp))
+            preview(pos, Modifier.offset(x = px, y = (-150).dp))
+        }
+    }
+}
+
+/** Vorschaubild einer Stelle (Trickplay-Kachel vom Server, Ausschnitt), darunter Kapitel; ohne Vorschaubilder nichts */
+@Composable
+private fun TrickThumb(ctl: PlayerController, posMs: Long, width: Dp, modifier: Modifier = Modifier) {
+    val info = ctl.trick ?: return
+    val per = (info.tileWidth * info.tileHeight).coerceAtLeast(1)
+    val n = (posMs / info.interval.coerceAtLeast(1)).toInt().coerceIn(0, (info.thumbnailCount - 1).coerceAtLeast(0))
+    val tileIndex = n / per
+    val inTile = n % per
+    val tile by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, ctl.currentId, tileIndex) { value = ctl.tile(tileIndex) }
+    val chapter = ctl.chapters.lastOrNull { it.startMs <= posMs }?.name
+    Column(modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(info.width.toFloat() / info.height.coerceAtLeast(1))
+                .clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.6f)),
+        ) {
+            val img = tile
+            if (img != null) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawImage(
+                        img,
+                        srcOffset = IntOffset((inTile % info.tileWidth) * info.width, (inTile / info.tileWidth) * info.height),
+                        srcSize = IntSize(info.width, info.height),
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    )
+                }
+            }
+        }
+        if (!chapter.isNullOrBlank() && ctl.chapters.size > 1) {
+            RsText(chapter, Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Color.White, Modifier.padding(top = 4.dp))
+        }
     }
 }
 
 @Composable
-private fun MenuCard(ctl: PlayerController, m: Menu, close: () -> Unit) {
+private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Unit) {
     val src = ctl.source
     val version = ctl.tracksVersion   // (gelesen, damit die Auswahl nach einem Spurwechsel neu gezeichnet wird)
     if (version < 0) return
@@ -441,14 +675,25 @@ private fun MenuCard(ctl: PlayerController, m: Menu, close: () -> Unit) {
         Menu.SUBTITLES -> listOf(Triple("Aus", src?.selectedSubtitleStream == null, { ctl.selectSubtitle(-1); close() })) +
             src?.subtitleStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Untertitel ${s.index}", s === src?.selectedSubtitleStream, { ctl.selectSubtitle(s.index); close() }) }
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { v -> Triple(if (v == 1f) "Normal" else "${v.toString().replace('.', ',')}×", abs(ctl.speed - v) < 0.01f, { ctl.changeSpeed(v); close() }) }
+        Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.maxBitrate, { if (q.bitrate != ctl.maxBitrate) ctl.changeQuality(q.bitrate); close() }) }
+        Menu.CHAPTERS -> {
+            val cur = ctl.chapters.indexOfLast { it.startMs <= pos }
+            ctl.chapters.mapIndexed { i, c -> Triple("${time(c.startMs)}   ${c.name}", i == cur, { ctl.player.seekTo(c.startMs); close() }) }
+        }
     }
-    Box(Modifier.fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = close)) {
+    val title = when (m) { Menu.AUDIO -> "Tonspur"; Menu.SUBTITLES -> "Untertitel"; Menu.SPEED -> "Geschwindigkeit"; Menu.QUALITY -> "Qualität"; Menu.CHAPTERS -> "Kapitel" }
+    MenuList(title, items, close)
+}
+
+/** ruhige dunkle Karte mit Auswahl (unten links, über der Zeitleiste) – Antippen daneben schließt */
+@Composable
+fun MenuList(title: String, items: List<Triple<String, Boolean, () -> Unit>>, close: () -> Unit) {
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         Column(
-            Modifier.align(Alignment.BottomStart).padding(start = 28.dp, bottom = 74.dp).width(320.dp).heightIn(max = 300.dp)
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(340.dp).heightIn(max = 300.dp)
                 .clip(RoundedCornerShape(16.dp)).background(Color(0xF2202125)).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         ) {
-            RsText(when (m) { Menu.AUDIO -> "Tonspur"; Menu.SUBTITLES -> "Untertitel"; Menu.SPEED -> "Geschwindigkeit" },
-                Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.6f), Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
+            RsText(title, Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.6f), Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
             items.forEach { (label, sel, act) ->
                 Row(Modifier.fillMaxWidth().clickable(onClick = act).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(22.dp)) { if (sel) Icon(Icons.Rounded.Check, null, tint = Rs.colors.accentText, modifier = Modifier.size(20.dp)) }
@@ -460,21 +705,107 @@ private fun MenuCard(ctl: PlayerController, m: Menu, close: () -> Unit) {
     }
 }
 
-/** Folge zu Ende: nächste Folge kommt nach 8 s von selbst (abbrechen = zurück zur Seite) */
+/** Folgenliste rechts: Staffeln oben, die laufende Folge hervorgehoben und gleich im Blick */
 @Composable
-private fun NextCard(n: NextUp, onPlay: () -> Unit, onCancel: () -> Unit) {
+fun EpisodesPanel(ctl: PlayerController, onPlay: (String) -> Unit) = EpisodesList(ctl.episodes, ctl.currentId, onPlay)
+
+@Composable
+fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) -> Unit) {
+    val cur = eps.firstOrNull { it.id == currentId }
+    val seasons = eps.map { it.seasonId to (it.seasonName ?: "Staffel") }.distinct()
+    var season by remember { mutableStateOf(cur?.seasonId ?: seasons.firstOrNull()?.first) }
+    val shown = eps.filter { it.seasonId == season }
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = shown.indexOfFirst { it.id == currentId }.coerceAtLeast(0))
+    Column(
+        Modifier.fillMaxHeight().width(420.dp).clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)).background(Color(0xF51B1C20))
+            .clickable(remember { MutableInteractionSource() }, indication = null) {}
+            .padding(top = 18.dp),
+    ) {
+        RsText("Folgen", Rs.type.button.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), Color.White, Modifier.padding(horizontal = 20.dp))
+        if (seasons.size > 1) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)) {
+                items(seasons, key = { it.first ?: "x" }) { (id, name) ->
+                    val sel = id == season
+                    Box(
+                        Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(if (sel) Rs.colors.accent.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.08f))
+                            .clickable { season = id }.padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { RsText(name, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (sel) Rs.colors.accentText else Color.White) }
+                }
+            }
+        }
+        LazyColumn(state = list, contentPadding = PaddingValues(vertical = 8.dp)) {
+            items(shown, key = { it.id }) { e ->
+                val now = e.id == currentId
+                Row(
+                    Modifier.fillMaxWidth().background(if (now) Color.White.copy(alpha = 0.07f) else Color.Transparent).clickable { if (!now) onPlay(e.id) }
+                        .padding(horizontal = 20.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f))) {
+                        RsImage(e.imageUrl, Modifier.fillMaxSize())
+                        e.progress?.let { p ->
+                            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.45f))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accent))
+                            }
+                        }
+                        if (now) {
+                            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+                                RsText("Läuft", Rs.type.cardSub.copy(fontWeight = FontWeight.Bold), Color.White)
+                            }
+                        } else if (e.played) {
+                            Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Rs.colors.accent), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        RsText(listOfNotNull(e.number.ifEmpty { null }, e.runtime).joinToString(" · "), Rs.type.cardSub, if (now) Rs.colors.accentText else Color.White.copy(alpha = 0.6f))
+                        RsText(e.title, Rs.type.cardTitle.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), Color.White, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Infos zur Wiedergabe: direkt oder umgewandelt, Formate, Datenrate */
+@Composable
+private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
+    val rows = remember(ctl.source, ctl.tracksVersion, ctl.maxBitrate) { ctl.info() }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, indication = null, onClick = close), contentAlignment = Alignment.Center) {
+        Column(Modifier.width(440.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RsText("Wiedergabe", Rs.type.button.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), Color.White, Modifier.weight(1f))
+                Icon(Icons.Rounded.Close, "Schließen", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp).clickable(onClick = close))
+            }
+            Spacer(Modifier.height(10.dp))
+            rows.forEach { (k, v) ->
+                Row(Modifier.padding(vertical = 5.dp)) {
+                    RsText(k, Rs.type.body, Color.White.copy(alpha = 0.55f), Modifier.width(120.dp))
+                    RsText(v, Rs.type.body, Color.White, Modifier.weight(1f), maxLines = 2)
+                }
+            }
+        }
+    }
+}
+
+/** nächste Folge: kommt nach 8 s von selbst (beim Abspann oder am Ende); Schließen = weiterschauen bzw. zurück */
+@Composable
+private fun NextCard(n: EpisodeEntry, onPlay: () -> Unit, onCancel: () -> Unit) {
     var left by remember(n.id) { mutableIntStateOf(8) }
     LaunchedEffect(n.id) { while (left > 0) { delay(1_000); left-- }; onPlay() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.BottomEnd) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
         Row(
-            Modifier.padding(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(14.dp),
+            Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(176.dp).height(99.dp).clip(RoundedCornerShape(10.dp))) { RsImage(n.imageUrl, Modifier.fillMaxSize()) }
+            Box(Modifier.width(168.dp).height(95.dp).clip(RoundedCornerShape(10.dp))) { RsImage(n.imageUrl, Modifier.fillMaxSize()) }
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.width(220.dp)) {
+            Column(Modifier.width(230.dp)) {
                 RsText("Nächste Folge in $left s", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
-                RsText(n.label, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp))
+                RsText(n.number, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp))
                 RsText(n.title, Rs.type.button, Color.White, maxLines = 2)
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Rs.colors.accent).rsPressable(onPlay).padding(horizontal = 16.dp, vertical = 8.dp)) {
