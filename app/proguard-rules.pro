@@ -1,0 +1,11 @@
+# Jellyfin-SDK (kotlinx.serialization) und Ktor
+-keepattributes *Annotation*, InnerClasses, Signature
+-dontnote kotlinx.serialization.**
+-dontwarn org.slf4j.**
+-dontwarn io.ktor.**
+-keep,includedescriptorclasses class org.jellyfin.sdk.model.**$$serializer { *; }
+-keepclassmembers class org.jellyfin.sdk.model.** { *** Companion; }
+-keepclasseswithmembers class org.jellyfin.sdk.model.** { kotlinx.serialization.KSerializer serializer(...); }
+-keep,includedescriptorclasses class at.romeserver.nativ.**$$serializer { *; }
+-keepclassmembers class at.romeserver.nativ.** { *** Companion; }
+-keepattributes SourceFile,LineNumberTable

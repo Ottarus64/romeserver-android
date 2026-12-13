@@ -1,0 +1,109 @@
+name: Bauen
+
+# Bei jedem Push auf main:
+#  1. Bildschirmfotos aller Bildschirme (Robolectric, ohne Gerät) → Branch „shots“ (zum Ansehen vor dem Testen am Handy)
+#  2. APK bauen; mit Signierschlüssel (Secrets) als Release „n-0.1.x“, sonst als Debug-APK im Lauf
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .tools-versions
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        run: echo "RS_VERSION=0.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Bildschirmfotos
+        id: shots
+        continue-on-error: true
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
+
+      - name: Bildschirmfotos veröffentlichen (Branch shots)
+        if: always()
+        run: |
+          mkdir -p out
+          cp -r build/shots/*.png out/ 2>/dev/null || true
+          ./gradlew --no-daemon -q :app:dependencies --configuration debugUnitTestRuntimeClasspath > deps.txt 2>&1 || true
+          grep -E "robolectric|coil3|jellyfin-core|compose.ui:ui:" deps.txt | sed 's/^[ |+\\-]*//' | sort -u | head -40 > out/versionen.txt || true
+          if [ -d app/build/test-results/testDebugUnitTest ]; then
+            for f in app/build/test-results/testDebugUnitTest/*.xml; do
+              grep -o '<testcase name="[^"]*"\|<failure message="[^"]\{0,400\}' "$f" >> out/tests.txt || true
+            done
+          fi
+          echo "Commit ${GITHUB_SHA::7} · Lauf ${{ github.run_number }} · Tests: ${{ steps.shots.outcome }}" > out/README.md
+          cd out
+          git init -q -b shots
+          git config user.name "romeserver-ci"
+          git config user.email "ci@romeserver.invalid"
+          git add -A
+          git commit -qm "Bildschirmfotos ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" shots
+
+      - name: Signierschlüssel
+        id: key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/rs.jks"
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Kein Signierschlüssel (Secret KEYSTORE_BASE64) – es wird nur eine Debug-APK gebaut"
+          fi
+
+      - name: APK bauen (Release)
+        if: steps.key.outputs.ok == '1'
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/rs.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - name: Release veröffentlichen
+        if: steps.key.outputs.ok == '1'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "Romeserver-Nativ-$RS_VERSION.apk"
+          git log -1 --format='• %s' > notes.md
+          gh release create "n-$RS_VERSION" "Romeserver-Nativ-$RS_VERSION.apk" --target "$GITHUB_SHA" \
+            --title "Romeserver Nativ $RS_VERSION" --notes-file notes.md --prerelease
+
+      - name: APK bauen (Debug)
+        if: steps.key.outputs.ok != '1'
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Debug-APK hochladen
+        if: steps.key.outputs.ok != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: romeserver-nativ-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/rs.jks"
+
+      - name: Tests müssen grün sein
+        if: steps.shots.outcome != 'success'
+        run: exit 1

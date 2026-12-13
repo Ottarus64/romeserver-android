@@ -1,0 +1,70 @@
+[versions]
+# Android (wie in der bisherigen Romeserver-App – dort nachweislich lauffähig)
+android-compileSdk = "37"
+android-minSdk = "31"
+android-targetSdk = "36"
+
+android-plugin = "9.4.1"
+kotlin = "2.4.20"
+
+coroutines = "1.11.0"
+serialization-json = "1.11.0"
+
+androidx-core = "1.19.1"
+androidx-core-splashscreen = "1.2.0"
+androidx-activity = "1.13.0"
+androidx-lifecycle = "2.11.0"
+androiddesugarlibs = "2.1.5"
+
+compose = "1.12.1"
+compose-material-icons = "1.7.8"
+
+jellyfin-sdk = "1.8.12"
+coil = "3.6.3"
+timber = "5.0.1"
+
+# Tests (Bildschirmfotos ohne Gerät: Robolectric rendert Compose echt)
+junit4 = "4.13.2"
+robolectric = "4.+"
+androidx-test-core = "1.7.0"
+
+[libraries]
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlin-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization-json" }
+
+
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "androidx-core" }
+androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "androidx-core-splashscreen" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
+androiddesugarlibs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "androiddesugarlibs" }
+
+compose-runtime = { module = "androidx.compose.runtime:runtime", version.ref = "compose" }
+compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "compose" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling", version.ref = "compose" }
+compose-animation = { module = "androidx.compose.animation:animation", version.ref = "compose" }
+compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
+compose-material = { module = "androidx.compose.material:material", version.ref = "compose" }
+compose-material-icons = { module = "androidx.compose.material:material-icons-extended", version.ref = "compose-material-icons" }
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
+
+jellyfin-sdk = { module = "org.jellyfin.sdk:jellyfin-core", version.ref = "jellyfin-sdk" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
+timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
+
+junit4 = { module = "junit:junit", version.ref = "junit4" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidx-test-core" }
+
+[bundles]
+compose = ["compose-runtime", "compose-ui", "compose-ui-tooling-preview", "compose-animation", "compose-foundation", "compose-material", "compose-material-icons"]
+
+[plugins]
+android-app = { id = "com.android.application", version.ref = "android-plugin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

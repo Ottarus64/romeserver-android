@@ -1,0 +1,10 @@
+# Arbeitsregeln für dieses Repository
+
+- Mit dem Besitzer auf Deutsch kommunizieren; Kommentare im Code auf Deutsch, kurz und mit dem Warum.
+- Qualität: ruhiger Apple/Material-Look wie die bisherige Romeserver-App, schnell, kein Flackern, nichts springt. Details selbst entscheiden und prüfen.
+- Maßstab für Aussehen und Verhalten ist die bisherige App (Repo `Ottarus64/jellyfin-android`, Branch `romeserver`, plus Web-Theme romeserver-extras).
+- Bildschirme als zustandslose `…Content`-Composables bauen, damit sie in `ScreensTest` ohne Server fotografiert werden können; jeder neue Bildschirm bekommt dort ein Foto.
+- Nach jedem Push: Lauf „Bauen“ abwarten, Branch `shots` holen und die Fotos ansehen, bevor etwas als fertig gilt.
+- Keine API-Schlüssel im Code. Signierschlüssel nie ins Repository, nur GitHub Secrets.
+- Versionen neuer Bibliotheken nur festschreiben, wenn sie in CI nachweislich auflösen (siehe `shots/versionen.txt`).
+- Commits enden mit den Zeilen `Co-Authored-By:` und `Claude-Session:` wie in den bisherigen Commits.

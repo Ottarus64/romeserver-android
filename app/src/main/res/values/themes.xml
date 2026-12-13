@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rs_bg">#18191C</color>
+
+    <style name="Theme.Romeserver" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rs_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+
+    <!-- Startbild des Systems: ruhiger dunkler Grund mit dem Romeserver-Zeichen -->
+    <style name="Theme.Romeserver.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/rs_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Romeserver</item>
+    </style>
+</resources>
