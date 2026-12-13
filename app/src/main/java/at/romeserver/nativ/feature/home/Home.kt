@@ -78,10 +78,19 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = _state.value.sections.isEmpty(), error = null)
             runCatching { graph.repo.home(s) }
-                .onSuccess { _state.value = HomeState(spotlight = it.spotlight, sections = it.sections, loading = false) }
+                .onSuccess {
+                    loadedAt = System.currentTimeMillis()
+                    // Spotlight beim stillen Auffrischen behalten (sonst wechselt das Bild unter dem Finger)
+                    val spot = _state.value.spotlight.ifEmpty { it.spotlight }
+                    _state.value = HomeState(spotlight = spot, sections = it.sections, loading = false)
+                }
                 .onFailure { _state.value = _state.value.copy(loading = false, error = it.message ?: "Server nicht erreichbar") }
         }
     }
+
+    private var loadedAt = 0L
+
+    fun refreshIfOld() { if (System.currentTimeMillis() - loadedAt > 1_500) load() }
 
     fun logout() = graph.sessions.clear()
 }
@@ -90,11 +99,14 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 fun HomeRoute(graph: AppGraph, open: (Route) -> Unit) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
+    // beim Zurückkommen (z. B. aus dem Player) still auffrischen – Weiterschauen stimmt dann sofort
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
     val name = graph.sessions.session.value?.userName.orEmpty()
     HomeContent(
         st, name,
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
         onSpot = { open(Route.Detail(it.id, it.title, it.backdropUrl)) },
+        onSpotPlay = { open(Route.Player(it.id)) },
         onRetry = vm::load, onLogout = vm::logout,
     )
 }
@@ -107,6 +119,7 @@ fun HomeContent(
     onSpot: (SpotItem) -> Unit,
     onRetry: () -> Unit,
     onLogout: () -> Unit,
+    onSpotPlay: (SpotItem) -> Unit = onSpot,
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -120,7 +133,7 @@ fun HomeContent(
             contentPadding = PaddingValues(top = if (spot || st.loading) 0.dp else top + 64.dp, bottom = bottom + BarSpace + 12.dp),
         ) {
             if (spot) item(key = "spot") {
-                Spotlight(st.spotlight, (screenH * 0.68f).coerceAtLeast(470.dp), onOpen = onSpot, onPlay = onSpot, modifier = Modifier.padding(bottom = 18.dp))
+                Spotlight(st.spotlight, (screenH * 0.68f).coerceAtLeast(470.dp), onOpen = onSpot, onPlay = onSpotPlay, modifier = Modifier.padding(bottom = 18.dp))
             }
             when {
                 st.loading -> {

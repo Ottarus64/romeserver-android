@@ -39,6 +39,7 @@ import at.romeserver.nativ.feature.detail.DetailRoute
 import at.romeserver.nativ.feature.home.HomeRoute
 import at.romeserver.nativ.feature.login.LoginRoute
 import at.romeserver.nativ.feature.merkliste.MerklisteRoute
+import at.romeserver.nativ.player.PlayerRoute
 
 @Composable
 fun RomeserverRoot(graph: AppGraph) {
@@ -83,6 +84,7 @@ fun MainScaffold(graph: AppGraph) {
                 val open: (Route) -> Unit = { nav.push(it) }
                 when (val r = sc.route) {
                     is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() })
+                    is Route.Player -> PlayerRoute(graph, r.id, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
                         Tab.START -> HomeRoute(graph, open)
                         Tab.MERKLISTE -> MerklisteRoute(graph, open)

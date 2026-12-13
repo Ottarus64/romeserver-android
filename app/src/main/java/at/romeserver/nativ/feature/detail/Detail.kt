@@ -1,6 +1,5 @@
 package at.romeserver.nativ.feature.detail
 
-import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -102,11 +101,25 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 
     init { load() }
 
+    private var loadedAt = 0L
+
+    /** beim Zurückkommen (z. B. aus dem Player): Fortschritt/Gesehen still auffrischen */
+    fun refreshIfOld() {
+        if (loadedAt == 0L || System.currentTimeMillis() - loadedAt < 1_500) return
+        val s = graph.sessions.session.value ?: return
+        viewModelScope.launch {
+            runCatching { graph.repo.detail(s, id) }.onSuccess { d -> loadedAt = System.currentTimeMillis(); _state.value = _state.value.copy(detail = d) }
+            val sid = _state.value.detail?.seasons?.getOrNull(_state.value.season)?.id ?: return@launch
+            runCatching { graph.repo.episodes(s, id, sid) }.onSuccess { eps -> _state.value = _state.value.copy(episodes = _state.value.episodes + (sid to eps)) }
+        }
+    }
+
     private fun load() {
         val s = graph.sessions.session.value ?: return
         viewModelScope.launch {
             runCatching { graph.repo.detail(s, id) }
                 .onSuccess { d ->
+                    loadedAt = System.currentTimeMillis()
                     _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
                     d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
                 }
@@ -156,11 +169,11 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, back: () -> Unit) {
     val vm: DetailViewModel = viewModel(key = "detail:${route.id}", factory = viewModelFactory { initializer { DetailViewModel(graph, route.id) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    val ctx = LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
     DetailContent(
         st, route.title, route.imageUrl,
         onBack = back,
-        onPlay = { Toast.makeText(ctx, "Der Player kommt im nächsten Schritt", Toast.LENGTH_SHORT).show() },
+        onPlay = { open(Route.Player(route.id)) },
         onPlayed = vm::togglePlayed,
         onLiked = vm::toggleLiked,
         onSeason = vm::selectSeason,

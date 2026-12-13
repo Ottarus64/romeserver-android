@@ -49,6 +49,9 @@ class JellyfinRepo(context: Context) {
 
     private var cached: Pair<Session, ApiClient>? = null
 
+    /** für den Player (braucht den ganzen Client: Medienquellen, Adressen, Meldungen an den Server) */
+    fun client(s: Session): ApiClient = api(s)
+
     private fun api(s: Session): ApiClient {
         cached?.let { (cs, c) -> if (cs == s) return c }
         return jellyfin.createApi(baseUrl = s.server, accessToken = s.token).also { cached = s to it }

@@ -10,9 +10,11 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 
 /** Einfacher App-Graph ohne DI-Rahmenwerk – wenige, langlebige Bausteine */
-class AppGraph(app: Application) {
+class AppGraph(val app: Application) {
     val sessions = SessionStore(app)
     val repo = JellyfinRepo(app)
+    /** für Arbeit, die eine Seite überdauern muss (z. B. dem Server „Wiedergabe beendet“ melden, nachdem der Player zu ist) */
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

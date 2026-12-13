@@ -21,6 +21,7 @@ compose-material-icons = "1.7.8"
 
 jellyfin-sdk = "1.8.12"
 coil = "3.6.3"
+androidx-media3 = "1.11.1"
 timber = "5.0.1"
 slf4j-timber = "0.0.4"
 
@@ -56,6 +57,11 @@ jellyfin-sdk = { module = "org.jellyfin.sdk:jellyfin-core", version.ref = "jelly
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "androidx-media3" }
+media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "androidx-media3" }
+media3-ui = { module = "androidx.media3:media3-ui", version.ref = "androidx-media3" }
+media3-session = { module = "androidx.media3:media3-session", version.ref = "androidx-media3" }
+media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "androidx-media3" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 # Jellyfin-SDK/Ktor protokollieren über SLF4J – ohne eine Umsetzung fehlt LoggerFactory zur Laufzeit (Absturz bei der Anmeldung)
 slf4j-timber = { module = "io.github.unveloper:slf4j-timber", version.ref = "slf4j-timber" }
