@@ -88,9 +88,10 @@ fun RsText(
 
 /** Bild mit ruhigem Platzhalter (Fläche in Kartenfarbe), weich eingeblendet */
 @Composable
-fun RsImage(url: String?, modifier: Modifier = Modifier) {
+fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true) {
     val c = Rs.colors
-    Box(modifier.background(c.surface2)) {
+    // ground = false: durchsichtig (Bild über einer Vorschau – kein grauer Blitz, bis es geladen ist)
+    Box(if (ground) modifier.background(c.surface2) else modifier) {
         if (url != null) {
             AsyncImage(
                 model = ImageRequest.Builder(LocalPlatformContext.current).data(url).crossfade(180).build(),
@@ -246,6 +247,8 @@ fun MediaRow(
     onAll: (() -> Unit)? = null,
     caption: String? = null,
     onPlay: ((MediaCard) -> Unit)? = null,
+    /** Postergröße: Start 142 dp, Detailseiten 160 dp (wie bisher) */
+    cardWidth: Dp = POSTER_W.dp,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
@@ -259,7 +262,7 @@ fun MediaRow(
                     when (style) {
                         RowStyle.WIDE -> WideCard(card, WIDE_W.dp, { onCard(card) }, onPlay?.let { p -> { p(card) } })
                         RowStyle.LIBRARY -> LibraryCard(card, WIDE_W.dp) { onCard(card) }
-                        else -> PosterCard(card, POSTER_W.dp) { onCard(card) }
+                        else -> PosterCard(card, cardWidth) { onCard(card) }
                     }
                 }
             }

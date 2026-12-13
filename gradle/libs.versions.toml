@@ -22,6 +22,8 @@ compose-material-icons = "1.7.8"
 jellyfin-sdk = "1.8.12"
 coil = "3.6.3"
 androidx-media3 = "1.11.1"
+# FFmpeg-Tondecoder von Jellyfin (DTS, TrueHD, AC-3 … auf Handys ohne eigenen Decoder) – in der bisherigen App mit Media3 1.11.1 im Einsatz
+jellyfin-media3-ffmpeg = "1.9.0+1"
 timber = "5.0.1"
 slf4j-timber = "0.0.4"
 
@@ -62,6 +64,7 @@ media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", versio
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "androidx-media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "androidx-media3" }
 media3-datasource-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "androidx-media3" }
+media3-ffmpeg-decoder = { module = "org.jellyfin.media3:media3-ffmpeg-decoder", version.ref = "jellyfin-media3-ffmpeg" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
 # Jellyfin-SDK/Ktor protokollieren über SLF4J – ohne eine Umsetzung fehlt LoggerFactory zur Laufzeit (Absturz bei der Anmeldung)
 slf4j-timber = { module = "io.github.unveloper:slf4j-timber", version.ref = "slf4j-timber" }

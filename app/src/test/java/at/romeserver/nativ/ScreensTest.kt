@@ -15,6 +15,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import at.romeserver.nativ.data.HomeSection
+import at.romeserver.nativ.data.EpisodeInfo
+import at.romeserver.nativ.data.ExtLink
+import at.romeserver.nativ.data.TrackChoice
+import at.romeserver.nativ.feature.detail.EpView
+import at.romeserver.nativ.feature.episode.EpisodeContent
+import at.romeserver.nativ.feature.episode.EpisodeState
 import at.romeserver.nativ.data.CardStyle
 import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.data.LookPrefs
@@ -153,13 +159,33 @@ class ScreensTest {
     private val series = movie.copy(
         id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2022 - heute"), Meta.Stars(8.7f)),
         tagline = null, progress = null, liked = false,
-        seasons = listOf(SeasonRef("se1", "Staffel 1"), SeasonRef("se2", "Staffel 2")), startSeason = 1,
+        seasons = listOf(
+            SeasonRef("se1", "Staffel 1", "img://26", unplayed = 0, played = true, year = 2022, rating = 8.6f, count = 9),
+            SeasonRef("se2", "Staffel 2", "img://27", unplayed = 7, year = 2025, rating = 8.7f, count = 10,
+                overview = "Mark und seine Kollegen stellen sich den Folgen ihres Aufstands – drinnen wie draußen.",
+                imdbUrl = "https://www.imdb.com/title/tt11280740/episodes/?season=2"),
+        ),
+        startSeason = 1,
+        airTime = "Läuft freitags um 09:00",
+        links = listOf(ExtLink("IMDb", "x"), ExtLink("TVDB", "x"), ExtLink("TMDB", "x"), ExtLink("Trakt", "x")),
     )
 
     private val eps = listOf(
-        EpisodeCard("e1", "Hallo, Frau Cobel", "Folge 1", "Mark kehrt zur Arbeit zurück und findet sein Team verändert vor.", "img://23", "56m", null, true),
-        EpisodeCard("e2", "Goodbye, Mrs. Selvig", "Folge 2", "Die Innies planen ihren nächsten Schritt.", "img://24", "49m", 0.6f, false),
-        EpisodeCard("e3", "Who Is Alive?", "Folge 3", null, "img://25", "51m", null, false),
+        EpisodeCard("e1", "Hallo, Frau Cobel", "Folge 1", "Mark kehrt zur Arbeit zurück und findet sein Team verändert vor.", "img://23", "56m", null, true, rating = 8.4f, index = 1, minutes = 56, seasonId = "se2"),
+        EpisodeCard("e2", "Goodbye, Mrs. Selvig", "Folge 2", "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft.", "img://24", "49m", 0.6f, false, rating = 8.1f, index = 2, minutes = 49, seasonId = "se2"),
+        EpisodeCard("e3", "Who Is Alive?", "Folge 3", null, "img://25", "51m", null, false, index = 3, minutes = 51, seasonId = "se2"),
+    )
+
+    private val episode = movie.copy(
+        id = "e2", kind = Kind.EPISODE, title = "Goodbye, Mrs. Selvig", progress = 0.6f, played = false, liked = false, tagline = null,
+        overview = "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft. Mark trifft eine Entscheidung, die alles verändert.",
+        ep = EpisodeInfo(
+            seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S02E02", still = "img://24", clock = "49:12",
+            date = "24.01.2025", minutes = 49, rating = 8.1f, quality = "4K", positionMs = 1_800_000, runtimeMs = 2_952_000,
+            tech = listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "18,4 Mbps", "UT", "6,1 GB"),
+            audio = listOf(TrackChoice(1, "Deutsch - Dolby Digital+ - 5.1 - Standard"), TrackChoice(2, "Englisch - Dolby Digital+ - 5.1")),
+            subs = listOf(TrackChoice(3, "Deutsch - SRT"), TrackChoice(4, "Englisch - SRT")), audioDefault = 1, subDefault = -1,
+        ),
     )
 
     @Test fun detailMovie() = shot("07-detail-film") {
@@ -203,6 +229,34 @@ class ScreensTest {
     }) {
         HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
+    }
+
+    @Test fun detailSeriesList() = shot("20-detail-serie-liste") {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), view = EpView.LISTE), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun detailSeriesLower() = shot("21-detail-serie-folgen", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 500) }
+    }) {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun seasonSheet() = shot("22-staffelwahl") {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {}, seasonSheet = true)
+    }
+
+    @Test fun episodePage() = shot("23-folge", moodOf(0x1E3A5A, 0x2E5A84, 0x0E1620, 0x6A8AA8)) {
+        EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun episodePageLower() = shot("24-folge-unten", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 500) }
+    }) {
+        EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun episodeLoading() = shot("25-folge-laedt") {
+        EpisodeContent(EpisodeState(), "Goodbye, Mrs. Selvig", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
     }
 
     @Test fun detailLoading() = shot("09-detail-laedt") {

@@ -136,11 +136,11 @@ private enum class Panel { EPISODES, INFO }
 
 /** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an, Bild-in-Bild beim Verlassen. */
 @Composable
-fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, back: () -> Unit) {
+fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, audio: Int? = null, sub: Int? = null, back: () -> Unit) {
     val ctx = LocalContext.current
     val session = graph.sessions.session.value ?: return
     val scope = rememberCoroutineScope()
-    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope, fromStart) }
+    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope, fromStart, audio, sub) }
     val view = LocalView.current
     val activity = ctx as? ComponentActivity
     var pip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }

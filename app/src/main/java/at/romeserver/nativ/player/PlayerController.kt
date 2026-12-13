@@ -51,6 +51,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.mediaSegmentsApi
@@ -113,6 +116,18 @@ data class Quality(val label: String, val bitrate: Int?)
  * Spuren wie die bisherige App (TrackSelectionHelper) samt gemerkter Sprache je Serie, Meldungen an den Server, Folgenliste mit
  * weiter/zurück, Abschnitte zum Überspringen, Vorschaubilder beim Spulen (Trickplay), Kapitel und Qualitätswahl.
  */
+/**
+ * Eine gemeinsame Verbindung für alle Wiedergaben: Verbindungen zum Server bleiben offen (keine neue Verschlüsselung je Folge,
+ * schnellerer Start beim Weiterschalten); großzügige Wartezeit beim Lesen, weil der Server beim Umwandeln erst anlaufen muss.
+ */
+private val http: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+}
+
 class PlayerController(
     private val context: Context,
     private val graph: AppGraph,
@@ -120,6 +135,9 @@ class PlayerController(
     itemId: String,
     private val scope: CoroutineScope,
     fromStart: Boolean = false,
+    /** auf der Folgenseite gewählte Spuren (Index im Medium; Untertitel -1 = aus) */
+    startAudio: Int? = null,
+    startSub: Int? = null,
 ) : TrackHost, Player.Listener {
     private val api: ApiClient = graph.repo.client(session)
     private val userId = UUID.fromString(session.userId)
@@ -139,16 +157,26 @@ class PlayerController(
 
     // Anfragen an den eigenen Server bekommen die Anmeldung als Kopfzeile (nicht in der Adresse)
     private val dataSource = ResolvingDataSource.Factory(
-        DefaultDataSource.Factory(context, OkHttpDataSource.Factory(OkHttpClient()).setUserAgent("Romeserver/${BuildConfig.VERSION_NAME}")),
+        DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http).setUserAgent("Romeserver/${BuildConfig.VERSION_NAME}")),
     ) { spec ->
         if (spec.uri.authority == api.baseUrl?.toUri()?.authority) spec.withRequestHeaders(mapOf("Authorization" to authHeader())) else spec
     }
 
-    val player: ExoPlayer = ExoPlayer.Builder(context)
+    /*
+     * Decoder: Bildspur über MediaCodec (Dolby Vision Profil 7 als HEVC/HDR10, sonst schwarzes Bild), Ton zusätzlich über
+     * Jellyfins FFmpeg-Decoder – DTS, TrueHD, AC-3/E-AC-3 laufen so auch auf Handys ohne eigenen Decoder direkt, statt
+     * stumm zu bleiben oder umgewandelt werden zu müssen. Scheitert ein Decoder schon beim Start, nimmt ExoPlayer den nächsten.
+     */
+    private val renderers = DolbyVision.RenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+
+    val player: ExoPlayer = ExoPlayer.Builder(context, renderers)
         .setTrackSelector(trackSelector)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-        // großzügiger Puffer: übers Heimnetz/Tailscale lieber etwas mehr vorladen als stocken
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_500, 3_000).build())
+        // Puffer: schnell loslegen (1,5 s), nach einem Hänger aber lieber 4 s sammeln, damit es nicht gleich wieder stockt;
+        // übers Heimnetz/Tailscale bis 2 min vorladen
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_500, 4_000).build())
         .setSeekBackIncrementMs(SEEK_MS)
         .setSeekForwardIncrementMs(SEEK_MS)
         .setHandleAudioBecomingNoisy(true)
@@ -212,7 +240,7 @@ class PlayerController(
     override val playerOrNull: Player get() = player
 
     init {
-        scope.launch { load(UUID.fromString(itemId), resume = !fromStart) }
+        scope.launch { load(UUID.fromString(itemId), resume = !fromStart, audioIndex = startAudio, subtitleIndex = startSub, learn = startAudio != null || startSub != null) }
     }
 
     /** Eintrag laden und abspielen. resume: an der gemerkten Stelle weiter */
@@ -223,10 +251,20 @@ class PlayerController(
         audioIndex: Int? = null,
         subtitleIndex: Int? = null,
         noDirect: Boolean = false,
-    ) {
+        learn: Boolean = false,
+    ): Unit = coroutineScope {
         error = null
         ended = false
         buffering = true
+        // Eintrag und Abspiel-Infos gleichzeitig holen (spart beim Start eine ganze Runde zum Server); bei einer Serie
+        // wird die vorab gestellte Anfrage einfach verworfen
+        val early = async {
+            resolver.resolveMediaSource(
+                itemId = id, deviceProfile = profile, maxStreamingBitrate = maxBitrate, startTime = at ?: Duration.ZERO,
+                audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex,
+                enableDirectPlay = if (noDirect) false else null, enableDirectStream = if (noDirect) false else null,
+            )
+        }
         val item = runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull()
         // Serie: die nächste Folge (sonst die erste) abspielen
         if (item?.type == BaseItemKind.SERIES) {
@@ -237,8 +275,9 @@ class PlayerController(
                         ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
                 }
             }.getOrNull()
-            if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return }
-            return load(ep.id, resume = true)
+            early.cancel()
+            if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return@coroutineScope }
+            return@coroutineScope load(ep.id, resume = true)
         }
         currentItem = item
         currentId = id.toString()
@@ -251,7 +290,10 @@ class PlayerController(
             chapters = item.chapters.orEmpty().map { Chapter(it.name?.ifBlank { null } ?: "Kapitel", it.startPositionTicks / 10_000L) }
         }
         val start = at ?: if (resume) (item?.userData?.playbackPositionTicks ?: 0L).let { (it / 10_000L).milliseconds } else Duration.ZERO
-        var src = resolver.resolveMediaSource(
+        // Die Startzeit geht nur bei Umwandlung in die Anfrage ein; die vorab gestellte gilt, solange sie zur Stelle passt
+        // (direkt abgespielt wird ohnehin gesprungen)
+        val pre = early.await().getOrNull()?.takeIf { it.playMethod != PlayMethod.TRANSCODE || start == (at ?: Duration.ZERO) }
+        var src = pre ?: resolver.resolveMediaSource(
             itemId = id,
             deviceProfile = profile,
             maxStreamingBitrate = maxBitrate,
@@ -263,10 +305,12 @@ class PlayerController(
         ).getOrElse {
             error = if (it is PlayerException.NetworkFailure) "Server nicht erreichbar" else "Dieser Titel lässt sich nicht abspielen"
             buffering = false
-            return
+            return@coroutineScope
         }
         // gemerkte Sprache der Serie (nur, wenn nicht gerade von Hand eine Spur gewählt wurde)
         if (audioIndex == null && subtitleIndex == null) src = conduct(src, id, start)
+        // auf der Folgenseite gewählt → für die Serie merken (wie eine Wahl im Player)
+        if (learn) graph.lang.learn(item, src.selectedAudioStream, src.selectedSubtitleStream)
         src.startTime = start
         source = src
         startReported = false
@@ -279,6 +323,7 @@ class PlayerController(
         Timber.d("Wiedergabe %s über %s", id, src.playMethod)
         scope.launch { loadSegments(id) }
         scope.launch { loadEpisodes(item) }
+        Unit
     }
 
     /** gemerkte Sprache anwenden: direkt nur umschalten; wird umgewandelt/eingebrannt, den Server mit den Spuren neu fragen */

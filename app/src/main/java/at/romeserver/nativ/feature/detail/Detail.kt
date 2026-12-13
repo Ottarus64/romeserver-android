@@ -112,13 +112,21 @@ data class DetailState(
     val season: Int = 0,
     val episodes: Map<String, List<EpisodeCard>> = emptyMap(),
     val similar: List<MediaCard> = emptyList(),
+    /** Folgen als Reihe (wie bisher) oder Liste – gemerkt */
+    val view: EpView = EpView.REIHE,
 )
 
 class DetailViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
-    private val _state = MutableStateFlow(DetailState())
+    private val _state = MutableStateFlow(DetailState(view = if (graph.prefs.getString("rs-ep-view", "reihe") == "liste") EpView.LISTE else EpView.REIHE))
     val state: StateFlow<DetailState> = _state
 
     init { load() }
+
+    fun toggleView() {
+        val v = if (_state.value.view == EpView.REIHE) EpView.LISTE else EpView.REIHE
+        _state.value = _state.value.copy(view = v)
+        graph.prefs.edit().putString("rs-ep-view", if (v == EpView.LISTE) "liste" else "reihe").apply()
+    }
 
     private var loadedAt = 0L
 
@@ -127,7 +135,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         if (loadedAt == 0L || System.currentTimeMillis() - loadedAt < 1_500) return
         val s = graph.sessions.session.value ?: return
         viewModelScope.launch {
-            runCatching { graph.repo.detail(s, id) }.onSuccess { d -> loadedAt = System.currentTimeMillis(); _state.value = _state.value.copy(detail = d) }
+            runCatching { graph.repo.detail(s, id, graph.lang) }.onSuccess { d -> loadedAt = System.currentTimeMillis(); _state.value = _state.value.copy(detail = d) }
             val sid = _state.value.detail?.seasons?.getOrNull(_state.value.season)?.id ?: return@launch
             runCatching { graph.repo.episodes(s, id, sid) }.onSuccess { eps -> _state.value = _state.value.copy(episodes = _state.value.episodes + (sid to eps)) }
         }
@@ -136,7 +144,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
     private fun load() {
         val s = graph.sessions.session.value ?: return
         viewModelScope.launch {
-            runCatching { graph.repo.detail(s, id) }
+            runCatching { graph.repo.detail(s, id, graph.lang) }
                 .onSuccess { d ->
                     loadedAt = System.currentTimeMillis()
                     _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
@@ -219,7 +227,11 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onPlayed = vm::togglePlayed,
         onLiked = vm::toggleLiked,
         onSeason = vm::selectSeason,
-        onEpisode = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
+        onEpisode = { open(Route.Episode(it.id, it.title, it.imageUrl, seriesHint = route.id)) },
+        onEpisodePlay = { open(Route.Player(it.id)) },
+        onView = vm::toggleView,
+        onLink = { url -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
+        onSeasonShuffle = { eps -> eps.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) } },
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
         onHome = home,
         avatarUrl = avatar,
@@ -257,9 +269,15 @@ fun DetailContent(
     onFromStart: () -> Unit = {},
     onShuffle: () -> Unit = {},
     onAvatar: () -> Unit = {},
+    onEpisodePlay: (EpisodeCard) -> Unit = onEpisode,
+    onView: () -> Unit = {},
+    onLink: (String) -> Unit = {},
+    onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
+    seasonSheet: Boolean = false,
 ) {
     val c = Rs.colors
     val d = st.detail
+    var sheet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(seasonSheet) }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = LocalConfiguration.current.screenHeightDp.dp
@@ -283,38 +301,48 @@ fun DetailContent(
                         d.tagline?.let {
                             RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
                         }
+                        // Beschreibung wie bisher: 4 Zeilen, „Mehr anzeigen“ klein in der Akzentfarbe (abgemessen: 17,75 sp / 27 sp)
                         d.overview?.let {
                             ExpandableText(
-                                it, Modifier.padding(top = if (d.tagline != null) 10.dp else 30.dp), lines = 3,
-                                style = TextStyle(fontSize = 19.sp, lineHeight = 29.sp, color = c.text.copy(alpha = 0.95f)),
-                                linkStyle = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                it, Modifier.padding(top = if (d.tagline != null) 10.dp else 54.dp), lines = 4,
+                                style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
-                        d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
+                        if (d.kind != Kind.SERIES) d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
+                        d.airTime?.let { RsText(it, TextStyle(fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
+                        LinkChips(d.links, onLink, Modifier.padding(top = if (d.airTime != null) 6.dp else 20.dp))
                     }
-                    Spacer(Modifier.height(30.dp))
+                    Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
                 }
             }
             if (d.kind == Kind.SERIES && d.seasons.isNotEmpty()) {
-                item(key = "seasons") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(bottom = 14.dp),
-                    ) {
-                        itemsIndexed(d.seasons, key = { _, s -> s.id }) { i, s -> Chip(s.name, i == st.season) { onSeason(i) } }
+                val season = d.seasons.getOrNull(st.season) ?: d.seasons.first()
+                val eps = st.episodes[season.id]
+                item(key = "seasonhead") {
+                    Column {
+                        Box(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                        Spacer(Modifier.height(22.dp))
+                        SeasonHead(
+                            season, many = d.seasons.size > 1, episodes = eps?.size, view = st.view,
+                            onPick = { sheet = true }, onView = onView, onShuffle = { eps?.let(onSeasonShuffle) }, onLink = onLink,
+                        )
+                        Spacer(Modifier.height(18.dp))
                     }
                 }
-                val eps = d.seasons.getOrNull(st.season)?.let { st.episodes[it.id] }
-                if (eps == null) {
+                if (st.view == EpView.REIHE) {
+                    item(key = "shelf:${season.id}") {
+                        if (eps == null) EpisodeShelfSkeleton() else EpisodeShelf(eps, startIndex(eps), null, onEpisode, onEpisodePlay)
+                    }
+                } else if (eps == null) {
                     items(3, key = { "eps$it" }) { EpisodeSkeleton() }
                 } else {
-                    items(eps, key = { it.id }) { e -> EpisodeRow(e) { onEpisode(e) } }
+                    items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }) }
                 }
-                item(key = "sp") { Spacer(Modifier.height(22.dp)) }
+                item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
-            item(key = "people") { PeopleRow("Besetzung", d.people) {} }
-            if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliche Titel", st.similar, RowStyle.POSTER, onCard = onCard) }
+            item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people) {} }
+            if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
         }
 
         // Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter
@@ -333,6 +361,10 @@ fun DetailContent(
             HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.weight(1f))
             AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
+        }
+        if (d != null && d.seasons.size > 1) {
+            androidx.activity.compose.BackHandler(enabled = sheet) { sheet = false }
+            SeasonSheet(sheet, d.seasons, st.season, onPick = { onSeason(it); sheet = false }, onDismiss = { sheet = false })
         }
     }
 }
@@ -403,16 +435,17 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp,
 /** Infozeile wie bisher: schlichte Schrift, ★ 9.0 und Tomate 100 (ohne Freigabe „NR“) */
 @Composable
 private fun DetailMetaItem(m: Meta) {
-    val st = TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, color = Color.White.copy(alpha = 0.95f))
+    // abgemessen an der bisherigen App: etwas kleiner und minimal gedämpft, goldener runder Stern
+    val st = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
     when (m) {
         is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
         is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Star, null, tint = Color(0xFFF5C518), modifier = Modifier.size(19.dp))
+            Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(5.dp))
             BasicText(String.format(java.util.Locale.US, "%.1f", m.value), style = st)
         }
         is Meta.Critics -> Row(verticalAlignment = Alignment.CenterVertically) {
-            Tomato(fresh = m.percent >= 60, modifier = Modifier.size(19.dp))
+            Tomato(fresh = m.percent >= 60, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             BasicText("${m.percent}", style = st)
         }

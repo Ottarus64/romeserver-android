@@ -58,7 +58,55 @@ enum class Kind { MOVIE, SERIES, EPISODE, OTHER }
 data class PersonCard(val id: String, val name: String, val role: String?, val imageUrl: String?)
 
 @Immutable
-data class SeasonRef(val id: String, val name: String)
+data class SeasonRef(
+    val id: String,
+    val name: String,
+    val posterUrl: String? = null,
+    /** offene Folgen (Zahl oben rechts im Cover); 0 + played = Haken */
+    val unplayed: Int? = null,
+    val played: Boolean = false,
+    val year: Int? = null,
+    val rating: Float? = null,
+    val count: Int? = null,
+    val overview: String? = null,
+    /** IMDb-Seite der Staffel (Folgenliste der Serie) */
+    val imdbUrl: String? = null,
+    val number: Int? = null,
+)
+
+/** Externer Link (IMDb, TMDB, TVDB …) als ruhiger runder Knopf */
+@Immutable
+data class ExtLink(val name: String, val url: String)
+
+/** Ton- oder Untertitelspur zur Auswahl auf der Folgenseite (index = Index im Medium, -1 = aus) */
+@Immutable
+data class TrackChoice(val index: Int, val label: String)
+
+/** Was nur eine Folge hat: Serie/Staffel (Brotkrumen), Kennung, Datum, Technik, Spuren */
+@Immutable
+data class EpisodeInfo(
+    val seriesId: String,
+    val seriesName: String,
+    val seasonId: String?,
+    val seasonName: String?,
+    val code: String,
+    /** Standbild der Folge (sonst Thumb/Hintergrund der Serie) */
+    val still: String?,
+    /** Dauer als Uhr („53:12“) unten rechts im Bild */
+    val clock: String?,
+    val date: String?,
+    val minutes: Int?,
+    val rating: Float?,
+    val quality: String?,
+    /** schon gesehen (ms) – für „bis 21:43“ */
+    val positionMs: Long,
+    val runtimeMs: Long,
+    val tech: List<String>,
+    val audio: List<TrackChoice>,
+    val subs: List<TrackChoice>,
+    val audioDefault: Int?,
+    val subDefault: Int,
+)
 
 @Immutable
 data class EpisodeCard(
@@ -70,6 +118,11 @@ data class EpisodeCard(
     val runtime: String?,
     val progress: Float?,
     val played: Boolean,
+    val rating: Float? = null,
+    val index: Int? = null,
+    val season: Int? = null,
+    val minutes: Int? = null,
+    val seasonId: String? = null,
 )
 
 @Immutable
@@ -95,6 +148,10 @@ data class Detail(
     /** Folge: „S1:E2“ und Serienname über dem Titel */
     val episodeLabel: String? = null,
     val trailerUrl: String? = null,
+    /** „Lief sonntags um 21:00“ */
+    val airTime: String? = null,
+    val links: List<ExtLink> = emptyList(),
+    val ep: EpisodeInfo? = null,
 )
 
 data class Session(

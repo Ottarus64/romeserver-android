@@ -5,6 +5,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.CubicBezierEasing
+import at.romeserver.nativ.feature.episode.EpisodeRoute
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -86,7 +92,8 @@ fun MainScaffold(graph: AppGraph) {
                 val open: (Route) -> Unit = { nav.push(it) }
                 when (val r = sc.route) {
                     is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() }, home = { nav.home() })
-                    is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, back = { nav.back() })
+                    is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, back = { nav.back() })
+                    is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
@@ -115,6 +122,20 @@ fun MainScaffold(graph: AppGraph) {
  */
 private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.transition(from: Screen, to: Screen): ContentTransform = when {
     from.tab != to.tab -> fadeIn(tween(RsMotion.FAST, easing = RsMotion.enter)) togetherWith fadeOut(tween(90))
+    // Nachbarfolge (Wischen oder Tipp in der Reihe): nächste kommt von rechts, vorige von links
+    from.route is Route.Episode && to.route is Route.Episode && from.depth == to.depth -> {
+        val d = (to.route as Route.Episode).dir.let { if (it == 0) 1 else it }
+        (slideInHorizontally(tween(320, easing = RsMotion.sheet)) { w -> d * w } + fadeIn(tween(200))) togetherWith
+            (slideOutHorizontally(tween(320, easing = RsMotion.sheet)) { w -> -d * w / 3 } + fadeOut(tween(260)))
+    }
+    // Folgenseite kommt als Blatt von unten (wie bisher: 360 ms, die Seite darunter dunkelt ab)
+    to.route is Route.Episode && to.depth > from.depth ->
+        slideInVertically(tween(360, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))) { it } togetherWith
+            fadeOut(tween(360), targetAlpha = 0.5f)
+    // zurück: die Folge klappt nach unten weg (250 ms), darunter hellt die Seite wieder auf
+    from.route is Route.Episode && to.depth < from.depth ->
+        fadeIn(tween(250), initialAlpha = 0.5f) togetherWith
+            slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it }
     to.depth > from.depth -> (fadeIn(tween(240, easing = RsMotion.enter)) + scaleIn(tween(300, easing = RsMotion.enter), initialScale = 0.96f)) togetherWith
         fadeOut(tween(200, easing = RsMotion.exit))
     else -> (fadeIn(tween(200, easing = RsMotion.enter))) togetherWith

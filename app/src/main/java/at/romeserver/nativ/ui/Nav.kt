@@ -18,8 +18,16 @@ sealed interface Route {
         override val key = "d:$id"
     }
 
-    data class Player(val id: String, val fromStart: Boolean = false) : Route {
+    data class Player(val id: String, val fromStart: Boolean = false, val audio: Int? = null, val sub: Int? = null) : Route {
         override val key = "p:$id"
+    }
+
+    /**
+     * Eigene Folgenseite (wie bisher). dir: 0 = kommt als Blatt von unten (aus Serie/Start), ±1 = seitlich von der
+     * Nachbarfolge (nächste von rechts, vorige von links) – dann ersetzt sie die bisherige Folge im Verlauf.
+     */
+    data class Episode(val id: String, val title: String = "", val imageUrl: String? = null, val dir: Int = 0, val seriesHint: String? = null) : Route {
+        override val key = "e:$id"
     }
 
     data class Library(val id: String, val title: String) : Route {
@@ -49,6 +57,12 @@ class Navigator {
     fun home() {
         val s = stacks.getValue(tab); while (s.size > 1) s.removeAt(s.lastIndex)
         tab = Tab.START
+    }
+
+    /** oberste Seite austauschen (Wischen zur Nachbarfolge: Zurück führt dann zur Serie, nicht durch alle Folgen) */
+    fun replace(r: Route) {
+        val s = stacks.getValue(tab)
+        if (s.size > 1) s[s.lastIndex] = r else s.add(r)
     }
 
     fun push(r: Route) {

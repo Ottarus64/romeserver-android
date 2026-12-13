@@ -133,7 +133,11 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
     HomeContent(
         st, session?.userName.orEmpty(),
-        onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
+        // Folgen (Weiterschauen, Nächste Folgen) öffnen die eigene Folgenseite – als Blatt von unten wie bisher
+        onCard = {
+            if (it.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(it.id, it.subtitle?.substringAfter(" · ", "").orEmpty(), it.imageUrl))
+            else open(Route.Detail(it.id, it.title, it.imageUrl))
+        },
         onSpot = { open(Route.Detail(it.id, it.title, it.backdropUrl)) },
         onRetry = vm::load,
         onLogout = { open(Route.Settings) },

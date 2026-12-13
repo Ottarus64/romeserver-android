@@ -25,6 +25,8 @@ import org.jellyfin.sdk.api.client.extensions.userViewsApi
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.model.api.ItemFields
+import org.jellyfin.sdk.model.api.DayOfWeek
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.PersonKind
@@ -357,7 +359,7 @@ class JellyfinRepo(context: Context) {
     }
 
     /** Detailseite: Eintrag, bei Serien Staffeln (+ Staffel der nächsten Folge), Besetzung, ähnliche Titel */
-    suspend fun detail(s: Session, id: String): Detail = withContext(Dispatchers.IO) {
+    suspend fun detail(s: Session, id: String, lang: at.romeserver.nativ.player.LangMemory? = null): Detail = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         val iid = UUID.fromString(id)
@@ -366,7 +368,7 @@ class JellyfinRepo(context: Context) {
         coroutineScope {
             val seasons = async {
                 if (kind != Kind.SERIES) emptyList() else runCatching {
-                    api.tvShowsApi.getSeasons(GetSeasonsRequest(seriesId = iid, userId = uid)).content.items.orEmpty()
+                    api.tvShowsApi.getSeasons(GetSeasonsRequest(seriesId = iid, userId = uid, fields = listOf(ItemFields.OVERVIEW, ItemFields.CHILD_COUNT))).content.items.orEmpty()
                 }.getOrDefault(emptyList())
             }
             val next = async {
@@ -414,7 +416,23 @@ class JellyfinRepo(context: Context) {
                             imageUrl = p.primaryImageTag?.let { img(api, p.id, ImageType.PRIMARY, it, 240) },
                         )
                     },
-                seasons = ss.map { SeasonRef(it.id.toString(), it.name.orEmpty()) },
+                seasons = ss.map { se ->
+                    val imdb = i.providerIds?.entries?.firstOrNull { it.key.equals("Imdb", true) }?.value
+                    SeasonRef(
+                        id = se.id.toString(),
+                        name = se.name.orEmpty(),
+                        posterUrl = se.imageTags?.get(ImageType.PRIMARY)?.let { img(api, se.id, ImageType.PRIMARY, it, 300) }
+                            ?: i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 300) },
+                        unplayed = se.userData?.unplayedItemCount,
+                        played = se.userData?.played == true,
+                        year = se.productionYear ?: se.premiereDate?.year,
+                        rating = se.communityRating?.takeIf { it > 0f },
+                        count = se.childCount?.takeIf { it > 0 },
+                        overview = se.overview?.ifBlank { null },
+                        imdbUrl = imdb?.let { m -> "https://www.imdb.com/title/$m/episodes/" + (se.indexNumber?.let { n -> "?season=$n" } ?: "") },
+                        number = se.indexNumber,
+                    )
+                },
                 startSeason = start,
                 seriesId = i.seriesId?.toString(),
                 episodeLabel = if (kind == Kind.EPISODE) {
@@ -422,8 +440,116 @@ class JellyfinRepo(context: Context) {
                     listOfNotNull(i.seriesName, if (sn != null && en != null) "S$sn:E$en" else null).joinToString(" · ")
                 } else null,
                 trailerUrl = i.remoteTrailers?.firstOrNull { !it.url.isNullOrBlank() }?.url,
+                airTime = if (kind == Kind.SERIES) airTime(i) else null,
+                links = i.externalUrls.orEmpty().mapNotNull { u ->
+                    val url = u.url ?: return@mapNotNull null
+                    val name = when (u.name?.lowercase()) {
+                        "imdb" -> "IMDb"; "themoviedb", "tmdb" -> "TMDB"; "thetvdb", "tvdb" -> "TVDB"; "trakt" -> "Trakt"; "tvmaze" -> "TVmaze"
+                        else -> u.name ?: return@mapNotNull null
+                    }
+                    ExtLink(name, url)
+                }.distinctBy { it.name },
+                ep = if (kind == Kind.EPISODE) episodeInfo(api, i, lang) else null,
             )
         }
+    }
+
+    /** „Lief sonntags um 21:00“ (beendet) bzw. „Läuft sonntags um 21:00“ – Sendetag und -zeit aus Jellyfin */
+    private fun airTime(i: BaseItemDto): String? {
+        val days = i.airDays.orEmpty()
+        val t = i.airTime?.trim()?.ifEmpty { null }?.let { raw ->
+            // „9:00 PM“ oder „21:00“ → 21:00
+            runCatching {
+                val m = Regex("""(\d{1,2}):(\d{2})\s*([AaPp][Mm])?""").find(raw)!!
+                var h = m.groupValues[1].toInt()
+                val ap = m.groupValues[3].lowercase()
+                if (ap == "pm" && h < 12) h += 12
+                if (ap == "am" && h == 12) h = 0
+                "%02d:%s".format(h, m.groupValues[2])
+            }.getOrNull()
+        }
+        if (days.isEmpty() && t == null) return null
+        val names = mapOf(
+            DayOfWeek.MONDAY to "montags", DayOfWeek.TUESDAY to "dienstags", DayOfWeek.WEDNESDAY to "mittwochs", DayOfWeek.THURSDAY to "donnerstags",
+            DayOfWeek.FRIDAY to "freitags", DayOfWeek.SATURDAY to "samstags", DayOfWeek.SUNDAY to "sonntags",
+        )
+        val d = when (days.size) {
+            0 -> null
+            7 -> "täglich"
+            else -> days.mapNotNull { names[it] }.let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " und " + it.last() else it.first() }
+        }
+        val verb = if (i.status.equals("Ended", true)) "Lief" else "Läuft"
+        return listOfNotNull(verb, d, t?.let { "um $it" }).joinToString(" ")
+    }
+
+    /** Folgenseite: Kennung, Datum, Technik in Kurzform (wie im Web: 1080p · HDR · HEVC · DD+ · 5.1 · Mbps · UT · Größe), Spuren */
+    private fun episodeInfo(api: ApiClient, i: BaseItemDto, lang: at.romeserver.nativ.player.LangMemory?): EpisodeInfo {
+        val src = i.mediaSources?.firstOrNull()
+        val all = src?.mediaStreams ?: i.mediaStreams.orEmpty()
+        val video = all.firstOrNull { it.type == MediaStreamType.VIDEO }
+        val auds = all.filter { it.type == MediaStreamType.AUDIO }
+        val subs = all.filter { it.type == MediaStreamType.SUBTITLE }
+        val defA = src?.defaultAudioStreamIndex
+        val audio = auds.firstOrNull { it.index == defA } ?: auds.firstOrNull { it.isDefault } ?: auds.firstOrNull()
+        val q = video?.width?.let { w -> when { w >= 3800 -> "4K"; w >= 1900 -> "1080p"; w >= 1260 -> "720p"; else -> "SD" } }
+        val tech = buildList {
+            if (video != null) {
+                q?.let { add(it) }
+                val rt = video.videoRangeType?.name.orEmpty()
+                if (rt.startsWith("DOVI")) add("Dolby Vision") else if (rt.startsWith("HDR") || rt == "HLG") add("HDR")
+                video.codec?.let { add(it.uppercase().replace("H264", "H.264").replace("H265", "H.265")) }
+            }
+            if (audio != null) {
+                val ac = audio.codec.orEmpty().lowercase()
+                add(mapOf("eac3" to "DD+", "ac3" to "DD", "truehd" to "TrueHD", "dts" to "DTS", "aac" to "AAC", "flac" to "FLAC", "opus" to "Opus", "mp3" to "MP3")[ac] ?: ac.uppercase())
+                audio.channels?.let { ch -> add(when { ch >= 8 -> "7.1"; ch >= 6 -> "5.1"; ch == 2 -> "Stereo"; ch == 1 -> "Mono"; else -> "$ch Kan." }) }
+            }
+            src?.bitrate?.let { add(String.format(java.util.Locale.GERMANY, "%.1f Mbps", it / 1e6)) }
+            if (subs.isNotEmpty()) add("UT")
+            src?.size?.let { b -> add(if (b >= 1_073_741_824L) String.format(java.util.Locale.GERMANY, "%.1f GB", b / 1_073_741_824.0) else "${b / 1_048_576} MB") }
+        }.filter { it.isNotBlank() }
+        // vorgewählt: was der Player nehmen würde (gemerkte Sprache der Serie, sonst Jellyfins Vorgabe)
+        val pick = lang?.pick(i.seriesId?.toString(), all)
+        val ticks = i.runTimeTicks ?: 0L
+        val sn = i.parentIndexNumber; val en = i.indexNumber
+        return EpisodeInfo(
+            seriesId = i.seriesId?.toString().orEmpty(),
+            seriesName = i.seriesName.orEmpty(),
+            seasonId = i.seasonId?.toString(),
+            seasonName = i.seasonName,
+            code = if (sn != null && en != null) "S%02dE%02d".format(sn, en) else "",
+            still = episodeCard(api, i).imageUrl,
+            clock = ticks.takeIf { it > 0 }?.let { t -> val sec = t / 10_000_000; val h = sec / 3600; val m = sec % 3600 / 60; if (h > 0) "%d:%02d:%02d".format(h, m, sec % 60) else "%d:%02d".format(m, sec % 60) },
+            date = i.premiereDate?.let { "%02d.%02d.%d".format(it.dayOfMonth, it.monthValue, it.year) },
+            minutes = (ticks / 600_000_000L).toInt().takeIf { it > 0 },
+            rating = i.communityRating?.takeIf { it > 0f },
+            quality = q,
+            positionMs = (i.userData?.playbackPositionTicks ?: 0L) / 10_000L,
+            runtimeMs = ticks / 10_000L,
+            tech = tech,
+            audio = auds.map { TrackChoice(it.index, it.displayTitle ?: it.language ?: "Spur ${it.index}") },
+            subs = subs.map { TrackChoice(it.index, it.displayTitle ?: it.language ?: "Untertitel ${it.index}") },
+            audioDefault = pick?.audio ?: audio?.index,
+            subDefault = pick?.sub ?: (src?.defaultSubtitleStreamIndex ?: -1),
+        )
+    }
+
+    // Alle Folgen einer Serie (für die Folgenseite: Staffelreihe und Wischen zur Nachbarfolge über Staffelgrenzen) –
+    // kurz im Speicher, damit die nächste Folge sofort dasteht
+    private val allEps = object : LinkedHashMap<String, Pair<Long, List<EpisodeCard>>>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Pair<Long, List<EpisodeCard>>>?) = size > 6
+    }
+
+    fun cachedSeriesEpisodes(seriesId: String): List<EpisodeCard>? = synchronized(allEps) { allEps[seriesId]?.second }
+
+    suspend fun seriesEpisodes(s: Session, seriesId: String, maxAgeMs: Long = 60_000): List<EpisodeCard> = withContext(Dispatchers.IO) {
+        synchronized(allEps) { allEps[seriesId] }?.let { (t, l) -> if (System.currentTimeMillis() - t < maxAgeMs) return@withContext l }
+        val api = api(s)
+        val l = api.tvShowsApi.getEpisodes(
+            GetEpisodesRequest(seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), fields = listOf(ItemFields.OVERVIEW)),
+        ).content.items.orEmpty().map { episodeCard(api, it) }
+        synchronized(allEps) { allEps[seriesId] = System.currentTimeMillis() to l }
+        l
     }
 
     @Volatile private var userImg: Pair<String, String?>? = null
@@ -453,19 +579,30 @@ class JellyfinRepo(context: Context) {
                 seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), seasonId = UUID.fromString(seasonId),
                 fields = listOf(ItemFields.OVERVIEW),
             ),
-        ).content.items.orEmpty().map { e ->
-            val n = e.indexNumber
-            EpisodeCard(
-                id = e.id.toString(),
-                title = e.name.orEmpty(),
-                label = if (n != null) "Folge $n" else "",
-                overview = e.overview?.ifBlank { null },
-                imageUrl = e.imageTags?.get(ImageType.PRIMARY)?.let { img(api, e.id, ImageType.PRIMARY, it, 480) },
-                runtime = runtime(e.runTimeTicks),
-                progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
-                played = e.userData?.played == true,
-            )
-        }
+        ).content.items.orEmpty().map { episodeCard(api, it) }
+    }
+
+    private fun episodeCard(api: ApiClient, e: BaseItemDto): EpisodeCard {
+        val n = e.indexNumber
+        // Standbild der Folge, sonst Thumb/Hintergrund der Serie (noch nicht erschienene Folgen)
+        val image = e.imageTags?.get(ImageType.PRIMARY)?.let { img(api, e.id, ImageType.PRIMARY, it, 640) }
+            ?: run { val tid = e.parentThumbItemId; val tt = e.parentThumbImageTag; if (tid != null && tt != null) img(api, tid, ImageType.THUMB, tt, 640) else null }
+            ?: run { val bid = e.parentBackdropItemId; val bt = e.parentBackdropImageTags?.firstOrNull(); if (bid != null && bt != null) img(api, bid, ImageType.BACKDROP, bt, 640) else null }
+        return EpisodeCard(
+            id = e.id.toString(),
+            title = e.name.orEmpty(),
+            label = if (n != null) "Folge $n" else "",
+            overview = e.overview?.ifBlank { null },
+            imageUrl = image,
+            runtime = runtime(e.runTimeTicks),
+            progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f && e.userData?.played != true },
+            played = e.userData?.played == true,
+            rating = e.communityRating?.takeIf { it > 0f },
+            index = n,
+            season = e.parentIndexNumber,
+            minutes = ((e.runTimeTicks ?: 0L) / 600_000_000L).toInt().takeIf { it > 0 },
+            seasonId = e.seasonId?.toString(),
+        )
     }
 
     /** Merkliste = Jellyfins „Gefällt mir“ (wie im Web – alles, was dort gemerkt ist, ist auch hier) */
