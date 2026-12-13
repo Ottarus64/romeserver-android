@@ -104,11 +104,17 @@ fun MainScaffold(graph: AppGraph) {
                 }
             }
         }
-        // Leiste nur auf den Hauptseiten; auf Detailseiten ist sie sofort weg (ohne Bewegung – wie in der bisherigen App)
+        // Leiste nur auf den Hauptseiten; auf Detailseiten ist sie sofort weg (ohne Bewegung – wie in der bisherigen App).
+        // Zurück auf der Hauptseite kommt sie erst, wenn die Seite (bzw. das Folgen-Blatt) weg ist – sonst läge sie darüber.
+        var barReady by remember { mutableStateOf(true) }
+        androidx.compose.runtime.LaunchedEffect(nav.depth) {
+            if (nav.depth > 1) barReady = false
+            else if (!barReady) { kotlinx.coroutines.delay(260); barReady = true }
+        }
         if (nav.depth == 1) {
             BottomBar(
                 selected = nav.tab,
-                visible = bar.visible,
+                visible = bar.visible && barReady,
                 onSelect = { nav.select(it); bar.visible = true },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )

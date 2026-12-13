@@ -235,6 +235,19 @@ class ScreensTest {
         DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), view = EpView.LISTE), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
+    // halb hinunter: Sendezeit, Links, Staffelkopf und Folgenreihe
+    @Test fun detailSeriesMid() = shot("26-detail-serie-staffel", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = bottom - 150f - height * 0.55f), 700) }
+    }) {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun detailSeriesListMid() = shot("27-detail-serie-liste-staffel", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = bottom - 150f - height * 0.55f), 700) }
+    }) {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), view = EpView.LISTE), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
     @Test fun detailSeriesLower() = shot("21-detail-serie-folgen", act = {
         rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 500) }
     }) {
