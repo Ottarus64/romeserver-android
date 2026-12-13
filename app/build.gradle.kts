@@ -107,6 +107,7 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.timber)
+    implementation(libs.slf4j.timber)
 
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)

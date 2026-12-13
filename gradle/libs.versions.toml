@@ -22,6 +22,7 @@ compose-material-icons = "1.7.8"
 jellyfin-sdk = "1.8.12"
 coil = "3.6.3"
 timber = "5.0.1"
+slf4j-timber = "0.0.4"
 
 # Tests (Bildschirmfotos ohne Gerät: Robolectric rendert Compose echt)
 junit4 = "4.13.2"
@@ -56,6 +57,8 @@ coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" 
 coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 coil-test = { module = "io.coil-kt.coil3:coil-test", version.ref = "coil" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
+# Jellyfin-SDK/Ktor protokollieren über SLF4J – ohne eine Umsetzung fehlt LoggerFactory zur Laufzeit (Absturz bei der Anmeldung)
+slf4j-timber = { module = "io.github.unveloper:slf4j-timber", version.ref = "slf4j-timber" }
 
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
