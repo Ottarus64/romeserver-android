@@ -57,26 +57,39 @@ jobs:
           git commit -qm "Bildschirmfotos ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" shots
 
+      # Nötig sind nur KEYSTORE_BASE64 und KEYSTORE_PASSWORD. Den Namen des Schlüssels (Alias) liest der Lauf selbst aus der
+      # Datei, das Schlüssel-Passwort ist ohne eigenes Secret dasselbe wie das der Datei.
       - name: Signierschlüssel
         id: key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/rs.jks"
-            echo "ok=1" >> "$GITHUB_OUTPUT"
-          else
+          if [ -z "$KEYSTORE_BASE64" ]; then
             echo "::warning::Kein Signierschlüssel (Secret KEYSTORE_BASE64) – es wird nur eine Debug-APK gebaut"
+            exit 0
           fi
+          echo "$KEYSTORE_BASE64" | tr -d ' \n\r' | base64 --decode > "$RUNNER_TEMP/rs.jks" || { echo "::error::KEYSTORE_BASE64 ist kein gültiges Base64"; exit 1; }
+          LIST=$(keytool -list -keystore "$RUNNER_TEMP/rs.jks" -storepass "$KEYSTORE_PASSWORD" 2>&1) || { echo "::error::Schlüsseldatei lässt sich mit KEYSTORE_PASSWORD nicht öffnen"; echo "$LIST" | grep -v -i pass | head -3; exit 1; }
+          ALIAS="$SIGNING_KEY_ALIAS"
+          [ -n "$ALIAS" ] || ALIAS=$(echo "$LIST" | grep -i "PrivateKeyEntry" | head -1 | cut -d, -f1)
+          [ -n "$ALIAS" ] || { echo "::error::Kein Schlüssel in der Datei gefunden"; exit 1; }
+          echo "Schlüssel gefunden: $ALIAS"
+          echo "alias=$ALIAS" >> "$GITHUB_OUTPUT"
+          echo "ok=1" >> "$GITHUB_OUTPUT"
 
       - name: APK bauen (Release)
         if: steps.key.outputs.ok == '1'
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/rs.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon :app:assembleRelease
+          SIGNING_KEY_ALIAS: ${{ steps.key.outputs.alias }}
+          KEY_PASSWORD_OWN: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          export SIGNING_KEY_PASSWORD="${KEY_PASSWORD_OWN:-$KEYSTORE_PASSWORD}"
+          ./gradlew --no-daemon :app:assembleRelease
 
       - name: Release veröffentlichen
         if: steps.key.outputs.ok == '1'
