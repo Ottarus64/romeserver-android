@@ -19,6 +19,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.userViewsApi
@@ -454,8 +455,95 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                     ExtLink(name, url)
                 }.distinctBy { it.name },
                 ep = if (kind == Kind.EPISODE) episodeInfo(api, i, lang) else null,
+                media = if (kind == Kind.MOVIE || kind == Kind.EPISODE) mediaInfo(i) else null,
             )
         }
+    }
+
+    /** Leitung messen: so viele Bytes vom Server holen und die Zeit stoppen → bit/s (null bei Fehler) */
+    suspend fun bitrateTest(s: Session, bytes: Int): Long? = withContext(Dispatchers.IO) {
+        runCatching {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            val got = api(s).mediaInfoApi.getBitrateTestBytes(bytes).content.size
+            val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1)
+            got.toLong() * 8_000L / ms
+        }.getOrNull()
+    }
+
+    /** Medieninfo aus der ersten Version (Medienquelle) des Titels */
+    private fun mediaInfo(i: BaseItemDto): MediaInfo? {
+        val sources = i.mediaSources.orEmpty()
+        val src = sources.firstOrNull() ?: return null
+        val all = src.mediaStreams ?: i.mediaStreams.orEmpty()
+        val video = all.firstOrNull { it.type == MediaStreamType.VIDEO }
+        val auds = all.filter { it.type == MediaStreamType.AUDIO }
+        val subs = all.filter { it.type == MediaStreamType.SUBTITLE }
+        val de = java.util.Locale.GERMAN
+        fun f1(v: Double) = String.format(de, "%.1f", v)
+
+        val res = video?.width?.let { w -> val h = video.height ?: 0; when { w >= 3800 || h >= 2100 -> "4K"; w >= 1900 || h >= 1060 -> "1080p"; w >= 1260 || h >= 700 -> "720p"; else -> "SD" } }
+        val range = video?.videoRangeType?.name.orEmpty().let { r ->
+            when {
+                r.startsWith("DOVI") -> "Dolby Vision"
+                r == "HDR10_PLUS" -> "HDR10+"
+                r.startsWith("HDR10") -> "HDR10"
+                r == "HLG" -> "HLG"
+                else -> null
+            }
+        }
+        fun vcodec(c: String?) = when (c?.lowercase()) { "hevc", "h265" -> "HEVC"; "h264", "avc" -> "H.264"; "av1" -> "AV1"; "vp9" -> "VP9"; "mpeg2video" -> "MPEG-2"; null -> null; else -> c.uppercase() }
+        fun acodec(s: org.jellyfin.sdk.model.api.MediaStream): String {
+            val p = s.profile.orEmpty()
+            return when (s.codec?.lowercase()) {
+                "eac3" -> "Dolby Digital+"; "ac3" -> "Dolby Digital"; "truehd" -> "Dolby TrueHD"
+                "dts" -> when { p.contains("MA", true) -> "DTS-HD MA"; p.contains("HRA", true) || p.contains("HD", true) -> "DTS-HD"; p.contains("X", false) -> "DTS:X"; else -> "DTS" }
+                "aac" -> "AAC"; "flac" -> "FLAC"; "opus" -> "Opus"; "mp3" -> "MP3"; "pcm_s16le", "pcm_s24le" -> "PCM"; "vorbis" -> "Vorbis"
+                else -> s.codec?.uppercase() ?: "?"
+            }
+        }
+        fun atmos(s: org.jellyfin.sdk.model.api.MediaStream) = s.profile.orEmpty().contains("Atmos", true) || s.displayTitle.orEmpty().contains("Atmos", true)
+        fun ch(n: Int?) = when { n == null -> null; n >= 8 -> "7.1"; n >= 6 -> "5.1"; n == 2 -> "Stereo"; n == 1 -> "Mono"; else -> "$n Kanäle" }
+        fun lang(code: String?): String {
+            val c = code?.lowercase().orEmpty()
+            return LANGS[c] ?: runCatching { java.util.Locale.forLanguageTag(c).getDisplayLanguage(de).takeIf { it.isNotBlank() && it.lowercase() != c } }.getOrNull()
+                ?: if (c.isEmpty() || c == "und") "Unbekannt" else c.uppercase()
+        }
+
+        val best = auds.maxByOrNull { (it.channels ?: 0) * 10 + if (atmos(it)) 5 else 0 }
+        val badges = buildList {
+            res?.let { add(it) }
+            range?.let { add(it) }
+            if (auds.any { atmos(it) }) add("Atmos")
+            best?.channels?.let { c -> ch(c)?.takeIf { c >= 6 }?.let { add(it) } }
+            if (subs.isNotEmpty()) add("UT")
+        }
+        val rows = buildList {
+            video?.let { v ->
+                add("Video" to listOfNotNull(
+                    if (v.width != null && v.height != null) "${res ?: ""} (${v.width}×${v.height})".trim() else res,
+                    vcodec(v.codec),
+                    v.bitDepth?.takeIf { it >= 10 }?.let { "$it Bit" },
+                    range,
+                    (v.realFrameRate ?: v.averageFrameRate)?.let { fps -> String.format(de, if (fps % 1f == 0f) "%.0f fps" else "%.3f fps", fps).replace(Regex(",?0+ fps$"), " fps") },
+                ).joinToString(" · "))
+            }
+            auds.forEachIndexed { n, a ->
+                val parts = listOfNotNull(lang(a.language), acodec(a) + (if (atmos(a)) " Atmos" else ""), ch(a.channels), if (a.isDefault) "Standard" else null)
+                add((if (n == 0) (if (auds.size > 1) "Ton (${auds.size})" else "Ton") else "") to parts.joinToString(" · "))
+            }
+            if (subs.isNotEmpty()) {
+                val names = subs.map { s -> lang(s.language) + when { s.isForced -> " (erzwungen)"; s.isHearingImpaired -> " (SDH)"; else -> "" } }
+                val shown = names.distinct()
+                add("Untertitel" to (shown.take(6).joinToString(", ") + if (shown.size > 6) " +${shown.size - 6}" else ""))
+            }
+            add("Datei" to listOfNotNull(
+                src.container?.uppercase()?.substringBefore(','),
+                src.size?.let { b -> if (b >= 1_073_741_824L) "${f1(b / 1_073_741_824.0)} GB" else "${b / 1_048_576} MB" },
+                src.bitrate?.let { "${f1(it / 1e6)} Mbit/s" },
+                if (sources.size > 1) "${sources.size} Versionen" else null,
+            ).joinToString(" · "))
+        }
+        return MediaInfo(badges, rows.filter { it.second.isNotBlank() })
     }
 
     /** „Lief sonntags um 21:00“ (beendet) bzw. „Läuft sonntags um 21:00“ – Sendetag und -zeit aus Jellyfin */
@@ -722,6 +810,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         kind = kindOf(i),
         unplayed = i.userData?.unplayedItemCount?.takeIf { i.type == BaseItemKind.SERIES && it > 0 },
         progress = i.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f && it < 1f },
+        backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
     )
 
     private fun kindOf(i: BaseItemDto) = when (i.type) {
@@ -730,6 +819,15 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         BaseItemKind.EPISODE -> Kind.EPISODE
         else -> Kind.OTHER
     }
+
+    private val LANGS = mapOf(
+        "ger" to "Deutsch", "deu" to "Deutsch", "de" to "Deutsch", "eng" to "Englisch", "en" to "Englisch", "jpn" to "Japanisch", "ja" to "Japanisch",
+        "fre" to "Französisch", "fra" to "Französisch", "fr" to "Französisch", "spa" to "Spanisch", "es" to "Spanisch", "ita" to "Italienisch", "it" to "Italienisch",
+        "kor" to "Koreanisch", "ko" to "Koreanisch", "chi" to "Chinesisch", "zho" to "Chinesisch", "zh" to "Chinesisch", "rus" to "Russisch", "ru" to "Russisch",
+        "por" to "Portugiesisch", "pt" to "Portugiesisch", "dut" to "Niederländisch", "nld" to "Niederländisch", "nl" to "Niederländisch", "tur" to "Türkisch",
+        "pol" to "Polnisch", "swe" to "Schwedisch", "dan" to "Dänisch", "nor" to "Norwegisch", "fin" to "Finnisch", "hin" to "Hindi", "ara" to "Arabisch",
+        "cze" to "Tschechisch", "ces" to "Tschechisch", "hun" to "Ungarisch", "gre" to "Griechisch", "ell" to "Griechisch", "heb" to "Hebräisch",
+    )
 
     object Addr {
         /**

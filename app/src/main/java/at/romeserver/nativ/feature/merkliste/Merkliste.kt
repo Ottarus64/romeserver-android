@@ -91,7 +91,7 @@ fun MerklisteRoute(graph: AppGraph, open: (Route) -> Unit) {
     val vm: MerklisteViewModel = viewModel(factory = viewModelFactory { initializer { MerklisteViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
-    MerklisteContent(st, onFilter = vm::filter, onHidePlayed = vm::hidePlayed, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) })
+    MerklisteContent(st, onFilter = vm::filter, onHidePlayed = vm::hidePlayed, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl)) })
 }
 
 @Composable

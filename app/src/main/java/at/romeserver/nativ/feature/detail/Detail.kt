@@ -230,7 +230,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
     DetailContent(
-        st, route.title, route.imageUrl,
+        st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
         onBack = back,
         onPlay = { open(Route.Player(route.id)) },
         onFromStart = { open(Route.Player(route.id, fromStart = true)) },
@@ -247,7 +247,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onView = vm::toggleView,
         onLink = { url -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
         onSeasonShuffle = { eps -> eps.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) } },
-        onCard = { open(Route.Detail(it.id, it.title, it.imageUrl)) },
+        onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl)) },
         onHome = home,
         avatarUrl = avatar,
         userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(),
@@ -289,6 +289,7 @@ fun DetailContent(
     onLink: (String) -> Unit = {},
     onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
     seasonSheet: Boolean = false,
+    hintBackdrop: String? = null,
 ) {
     val c = Rs.colors
     val d = st.detail
@@ -302,7 +303,7 @@ fun DetailContent(
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
-            item(key = "hero") { Hero(d, hintTitle, hintImage, screenH, posterTop) }
+            item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop) }
             if (d == null) {
                 if (st.error != null) item(key = "err") {
                     RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(16.dp), maxLines = 3)
@@ -356,6 +357,8 @@ fun DetailContent(
                 }
                 item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
+            // Medieninfo gleich unter der Beschreibung (Filme/Folgen) – auf einen Blick, was die Datei kann
+            d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(bottom = 34.dp)) } }
             item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people) {} }
             if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
         }
@@ -392,18 +395,20 @@ private fun TopRound(onClick: () -> Unit, content: @Composable () -> Unit) {
 /** Kopf: Bild randlos von oben, läuft unten in den Hintergrund aus; Poster ab der Bildschirmmitte, daneben Logo und Infozeile */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp, posterTop: Dp) {
+private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop: String?, screenH: Dp, posterTop: Dp) {
     val c = Rs.colors
-    val bd = d?.backdropUrl ?: hintImage
+    // Nur ein echter Hintergrund kommt hierher – nie das Poster (das sah aufgeblasen aus und wurde dann ersetzt).
+    // Die Karte kennt meist schon dieselbe Adresse; das Bild lädt so ab dem Antippen und bleibt einfach stehen.
+    val bd = d?.backdropUrl ?: hintBackdrop
     // etwas größer als bisher (134 × 201)
     val posterW = 146.dp
     val posterH = 219.dp
     val imgH = posterTop + 150.dp
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {
-            // Vorschau (aus der Karte) bleibt liegen, das eigentliche Bild blendet darüber ein – nie ein leerer Moment
-            RsImage(hintImage ?: bd, Modifier.fillMaxSize())
-            if (bd != null && bd != hintImage) RsImage(bd, Modifier.fillMaxSize(), ground = false)
+            Box(Modifier.fillMaxSize().background(c.surface))
+            hintBackdrop?.takeIf { it != bd }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
+            bd?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(

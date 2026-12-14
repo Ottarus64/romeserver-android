@@ -163,9 +163,9 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         // Folgen (Weiterschauen, Nächste Folgen) öffnen die eigene Folgenseite – als Blatt von unten wie bisher
         onCard = {
             if (it.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(it.id, it.subtitle?.substringAfter(" · ", "").orEmpty(), it.imageUrl))
-            else open(Route.Detail(it.id, it.title, it.imageUrl))
+            else open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl))
         },
-        onSpot = { open(Route.Detail(it.id, it.title, it.backdropUrl)) },
+        onSpot = { open(Route.Detail(it.id, it.title, null, it.backdropUrl)) },
         onRetry = retry,
         onLogout = { open(Route.Settings) },
         onSpotPlay = { open(Route.Player(it.id)) },

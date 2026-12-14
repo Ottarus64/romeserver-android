@@ -479,3 +479,43 @@ fun startIndex(eps: List<EpisodeCard>): Int {
     val i = eps.indexOfFirst { it.progress != null || !it.played }
     return if (i < 0) 0 else i
 }
+
+/**
+ * Medieninfo auf einen Blick: oben die Merkmale als ruhige Kapseln (4K, Dolby Vision, Atmos, 5.1, UT), darunter eine Karte
+ * mit Video, Ton (jede Spur), Untertitel und Datei. Kein Aufklappen – sofort lesbar.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun MediaInfoSection(m: at.romeserver.nativ.data.MediaInfo, modifier: Modifier = Modifier) {
+    val c = Rs.colors
+    Column(modifier.fillMaxWidth()) {
+        SectionHeader("Medieninfo")
+        Column(Modifier.padding(horizontal = 15.dp)) {
+            if (m.badges.isNotEmpty()) {
+                FlowRow(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    m.badges.forEachIndexed { i, b ->
+                        // das Wichtigste (Auflösung) in der Akzentfarbe, der Rest neutral
+                        val hi = i == 0
+                        BasicText(
+                            b, style = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = if (hi) c.accentText else c.text),
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (hi) c.accent.copy(alpha = 0.16f) else c.button)
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                m.rows.forEachIndexed { i, (label, value) ->
+                    // neue Gruppe (mit Bezeichnung) → feine Linie davor; weitere Tonspuren hängen ohne Linie dran
+                    if (i > 0 && label.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+                    val endsGroup = i == m.rows.lastIndex || m.rows[i + 1].first.isNotEmpty()
+                    Row(Modifier.fillMaxWidth().padding(top = if (label.isEmpty()) 0.dp else 9.dp, bottom = if (endsGroup) 9.dp else 4.dp)) {
+                        BasicText(label, style = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = c.textDim), modifier = Modifier.width(92.dp))
+                        BasicText(value, style = TextStyle(fontSize = 14.5.sp, lineHeight = 19.sp, color = c.text), modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}

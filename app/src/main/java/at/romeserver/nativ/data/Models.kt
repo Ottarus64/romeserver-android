@@ -16,6 +16,8 @@ data class MediaCard(
     val unplayed: Int? = null,
     /** kleiner Abspielknopf unten rechts (Querformat-Karten) */
     val playable: Boolean = false,
+    /** Hintergrund in genau der Adresse der Detailseite – lädt schon beim Antippen, statt das Poster aufzublasen */
+    val backdropUrl: String? = null,
 )
 
 /** Kartenform einer Reihe (wie im Web: Bibliothek, Querformat, Poster, Rangliste) */
@@ -152,6 +154,18 @@ data class Detail(
     val airTime: String? = null,
     val links: List<ExtLink> = emptyList(),
     val ep: EpisodeInfo? = null,
+    /** Medieninfo (Filme, Folgen): auf einen Blick, ohne erst abzuspielen */
+    val media: MediaInfo? = null,
+)
+
+/**
+ * Medieninfo: oben die wichtigen Merkmale als Kapseln (4K · Dolby Vision · Atmos · 5.1 · UT), darunter je Zeile
+ * Video, Ton (jede Spur), Untertitel und Datei.
+ */
+@Immutable
+data class MediaInfo(
+    val badges: List<String>,
+    val rows: List<Pair<String, String>>,
 )
 
 data class Session(

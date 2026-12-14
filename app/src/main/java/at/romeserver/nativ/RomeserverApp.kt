@@ -19,6 +19,8 @@ class AppGraph(val app: Application) {
     val look = at.romeserver.nativ.data.Look(app)
     /** Startseite (oder ihr Offline-Bild) steht – erst dann geht das Startbild weg */
     val homeReady = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */
+    val bandwidth by lazy { at.romeserver.nativ.player.Bandwidth(this) }
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
     /** für Arbeit, die eine Seite überdauern muss (z. B. dem Server „Wiedergabe beendet“ melden, nachdem der Player zu ist) */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -32,6 +34,8 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         if (BuildConfig.DEBUG) timber.log.Timber.plant(timber.log.Timber.DebugTree())
         graph = AppGraph(this)
+        // Leitungsmessung unterwegs sofort beobachten (Wechsel auf Tailscale → im Hintergrund messen)
+        graph.bandwidth
     }
 
     // Bilder: großer Speicher-Puffer, damit Reihen beim Zurückscrollen sofort stehen

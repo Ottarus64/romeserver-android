@@ -685,7 +685,7 @@ private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Uni
         Menu.SUBTITLES -> listOf(Triple("Aus", src?.selectedSubtitleStream == null, { ctl.selectSubtitle(-1); close() })) +
             src?.subtitleStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Untertitel ${s.index}", s === src?.selectedSubtitleStream, { ctl.selectSubtitle(s.index); close() }) }
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { v -> Triple(if (v == 1f) "Normal" else "${v.toString().replace('.', ',')}×", abs(ctl.speed - v) < 0.01f, { ctl.changeSpeed(v); close() }) }
-        Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.maxBitrate, { if (q.bitrate != ctl.maxBitrate) ctl.changeQuality(q.bitrate); close() }) }
+        Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.quality, { if (q.bitrate != ctl.quality) ctl.changeQuality(q.bitrate); close() }) }
         Menu.CHAPTERS -> {
             val cur = ctl.chapters.indexOfLast { it.startMs <= pos }
             ctl.chapters.mapIndexed { i, c -> Triple("${time(c.startMs)}   ${c.name}", i == cur, { ctl.seek(c.startMs); close() }) }

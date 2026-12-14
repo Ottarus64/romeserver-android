@@ -109,7 +109,8 @@ data class Segment(val type: MediaSegmentType, val startMs: Long, val endMs: Lon
 
 data class Chapter(val name: String, val startMs: Long)
 
-data class Quality(val label: String, val bitrate: Int?)
+/** bitrate: 0 = Automatisch, -1 = Original, sonst Höchstrate in bit/s */
+data class Quality(val label: String, val bitrate: Int)
 
 /**
  * Der Player: ExoPlayer mit Jellyfins Medienquellen (Direktwiedergabe, wenn das Handy das Format kann, sonst Umwandlung als HLS),
@@ -176,9 +177,9 @@ class PlayerController(
     val player: ExoPlayer = ExoPlayer.Builder(context, renderers)
         .setTrackSelector(trackSelector)
         .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-        // Puffer: schnell loslegen (1,5 s), nach einem Hänger aber lieber 4 s sammeln, damit es nicht gleich wieder stockt;
-        // übers Heimnetz/Tailscale bis 2 min vorladen
-        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_500, 4_000).build())
+        // Puffer: nach 1 s Vorrat loslegen (schneller Start, auch über Tailscale), nach einem Hänger aber 4 s sammeln,
+        // damit es nicht gleich wieder stockt; bis 2 min vorladen
+        .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).build())
         .setSeekBackIncrementMs(SEEK_MS)
         .setSeekForwardIncrementMs(SEEK_MS)
         .setHandleAudioBecomingNoisy(true)
@@ -222,9 +223,17 @@ class PlayerController(
         private set
     var trick by mutableStateOf<TrickplayInfoDto?>(null)
         private set
-    /** gewählte Höchst-Datenrate (null = Original); wird gemerkt */
-    var maxBitrate by mutableStateOf<Int?>(graph.prefs.getInt("rs-max-bitrate", 0).takeIf { it > 0 })
+    /** Qualitätswahl: 0 = Automatisch (zu Hause Original, unterwegs passend zur Leitung), -1 = Original, sonst Höchstrate */
+    var quality by mutableStateOf(graph.prefs.getInt("rs-max-bitrate", 0))
+    /** tatsächlich geltende Grenze dieser Wiedergabe (null = keine) */
+    var maxBitrate by mutableStateOf<Int?>(null)
         private set
+
+    private suspend fun cap(): Int? = when {
+        quality > 0 -> quality
+        quality < 0 -> null
+        else -> graph.bandwidth.autoCap()
+    }
 
     val currentIndex: Int get() = episodes.indexOfFirst { it.id == currentId }
     val next: EpisodeEntry? get() = currentIndex.takeIf { it >= 0 }?.let { episodes.getOrNull(it + 1) }
@@ -283,6 +292,7 @@ class PlayerController(
         error = null
         ended = false
         buffering = true
+        maxBitrate = cap()
         // Eintrag und Abspiel-Infos gleichzeitig holen (spart beim Start eine ganze Runde zum Server); bei einer Serie
         // wird die vorab gestellte Anfrage einfach verworfen
         val early = async {
@@ -501,9 +511,9 @@ class PlayerController(
     }
 
     /** Qualität: Höchst-Datenrate setzen (null = Original) und an derselben Stelle neu starten; wird gemerkt */
-    fun changeQuality(bitrate: Int?) {
-        maxBitrate = bitrate
-        graph.prefs.edit().putInt("rs-max-bitrate", bitrate ?: 0).apply()
+    fun changeQuality(q: Int) {
+        quality = q
+        graph.prefs.edit().putInt("rs-max-bitrate", q).apply()
         scope.launch { restart(source?.selectedAudioStreamIndex, source?.selectedSubtitleStreamIndex) }
     }
 
@@ -523,7 +533,8 @@ class PlayerController(
             2160 to 80_000_000, 1080 to 40_000_000, 1080 to 20_000_000, 1080 to 10_000_000,
             720 to 8_000_000, 720 to 4_000_000, 480 to 3_000_000, 480 to 1_500_000, 360 to 720_000,
         )
-        return listOf(Quality("Original", null)) + all.filter { it.first <= maxH }.map { (hh, b) ->
+        val auto = graph.bandwidth.measured()?.let { "Automatisch · unterwegs ~${it / 1_000_000} Mbit/s" } ?: "Automatisch"
+        return listOf(Quality(auto, 0), Quality("Original", -1)) + all.filter { it.first <= maxH }.map { (hh, b) ->
             Quality("${if (hh == 2160) "4K" else "${hh}p"} · ${if (b >= 1_000_000) "${b / 1_000_000} Mbit/s" else "${b / 1000} kbit/s"}", b)
         }
     }
@@ -551,7 +562,8 @@ class PlayerController(
             a?.let { s -> add("Ton" to listOfNotNull(s.displayTitle, s.codec?.uppercase(), s.channelLayout).distinct().joinToString(" · ")) }
             add("Untertitel" to (src.selectedSubtitleStream?.displayTitle ?: "Aus"))
             src.sourceInfo.bitrate?.let { add("Datenrate" to "%.1f Mbit/s".format(it / 1_000_000f)) }
-            maxBitrate?.let { add("Begrenzt auf" to "${it / 1_000_000} Mbit/s") }
+            graph.bandwidth.measured()?.let { add("Leitung (Tailscale)" to "${it / 1_000_000} Mbit/s gemessen") }
+            maxBitrate?.let { add("Begrenzt auf" to "${it / 1_000_000} Mbit/s" + if (quality == 0) " (automatisch)" else "") }
         }
     }
 

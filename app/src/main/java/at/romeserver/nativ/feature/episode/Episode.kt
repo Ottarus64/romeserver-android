@@ -102,6 +102,7 @@ import at.romeserver.nativ.design.animated
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.feature.detail.AccentLink
 import at.romeserver.nativ.feature.detail.CastRow
+import at.romeserver.nativ.feature.detail.MediaInfoSection
 import at.romeserver.nativ.feature.detail.EpisodeShelf
 import at.romeserver.nativ.feature.detail.EpisodeShelfSkeleton
 import at.romeserver.nativ.feature.detail.GoldStar
@@ -213,7 +214,7 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
             onFromStart = { open(Route.Player(route.id, fromStart = true, audio = st.audio, sub = st.sub)) },
             onPlayed = vm::togglePlayed, onLiked = vm::toggleLiked,
             onAudio = vm::audio, onSub = vm::sub,
-            onSeries = { sid?.let { open(Route.Detail(it, st.detail?.ep?.seriesName.orEmpty(), st.detail?.backdropUrl)) } },
+            onSeries = { sid?.let { open(Route.Detail(it, st.detail?.ep?.seriesName.orEmpty(), null, st.detail?.backdropUrl)) } },
             onEpisode = { e ->
                 if (e.id == route.id) return@EpisodeContent
                 val i = eps?.indexOfFirst { it.id == e.id } ?: -1
@@ -334,31 +335,27 @@ fun EpisodeContent(
             }
             item(key = "head") {
                 Column(Modifier.padding(horizontal = 18.dp)) {
-                    // Brotkrumen „Serie › Staffel“ (beides führt zur Serie)
+                    // schlicht: Serie · Staffel (führt zur Serie), Titel, eine Infozeile
                     if (ep != null && ep.seriesName.isNotEmpty()) {
-                        Row(Modifier.padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val crumb = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText)
-                            BasicText(ep.seriesName, style = crumb, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clickable(onClick = onSeries).padding(vertical = 6.dp))
-                            ep.seasonName?.let {
-                                BasicText("  ›  ", style = crumb.copy(color = c.textDim, fontWeight = FontWeight.Normal))
-                                BasicText(it, style = crumb, maxLines = 1, modifier = Modifier.clickable(onClick = onSeries).padding(vertical = 6.dp))
-                            }
-                        }
+                        BasicText(
+                            listOfNotNull(ep.seriesName, ep.seasonName).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                            modifier = Modifier.padding(top = 14.dp).clickable(onClick = onSeries).padding(vertical = 4.dp),
+                        )
                     } else {
-                        Spacer(Modifier.height(44.dp))
+                        Spacer(Modifier.height(40.dp))
                     }
                     BasicText(
                         d?.title ?: hintTitle,
                         style = TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
                     )
-                    Spacer(Modifier.height(12.dp))
-                    // Infozeile: Datum · Dauer · ★ · Qualität · bis 21:43
+                    Spacer(Modifier.height(10.dp))
                     if (ep != null) {
                         val meta = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ep.date?.let { BasicText(it, style = meta) }
-                            ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60}h ${m % 60}m" else "$m min", style = meta) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta) }
+                            ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60}h ${m % 60}m" else "$m Min.", style = meta) }
                             ep.rating?.let { r ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(15.dp))
@@ -366,17 +363,7 @@ fun EpisodeContent(
                                     BasicText(String.format(java.util.Locale.US, "%.1f", r), style = meta)
                                 }
                             }
-                            ep.quality?.let { q ->
-                                BasicText(
-                                    q, style = meta.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
-                                    modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.6f), RoundedCornerShape(5.dp)).padding(horizontal = 5.dp),
-                                )
-                            }
-                            if (ep.runtimeMs > 0) {
-                                val left = ep.runtimeMs - (if (d.played) 0L else ep.positionMs)
-                                val end = java.util.Calendar.getInstance().apply { timeInMillis = System.currentTimeMillis() + left }
-                                BasicText("bis %02d:%02d".format(end.get(java.util.Calendar.HOUR_OF_DAY), end.get(java.util.Calendar.MINUTE)), style = meta)
-                            }
+                            ep.date?.let { BasicText(it, style = meta) }
                         }
                     }
                 }
@@ -398,28 +385,8 @@ fun EpisodeContent(
                     }
                 }
             }
-            if (ep != null && (ep.audio.isNotEmpty() || ep.subs.isNotEmpty())) item(key = "tracks") {
-                Column(Modifier.padding(top = 26.dp)) {
-                    SectionHeader("Ton & Untertitel", Modifier.padding(start = 3.dp))
-                    Column(Modifier.padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (ep.audio.isNotEmpty()) TrackSelect("Ton", ep.audio, st.audio ?: ep.audioDefault ?: ep.audio.first().index, onAudio)
-                        if (ep.subs.isNotEmpty()) TrackSelect("Untertitel", listOf(TrackChoice(-1, "Aus")) + ep.subs, st.sub ?: ep.subDefault, onSub)
-                    }
-                }
-            }
-            if (ep != null && ep.tech.isNotEmpty()) item(key = "tech") {
-                Column(Modifier.padding(top = 26.dp)) {
-                    SectionHeader("Technik", Modifier.padding(start = 3.dp))
-                    FlowRow(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ep.tech.forEach { t ->
-                            BasicText(
-                                t, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text),
-                                modifier = Modifier.clip(RoundedCornerShape(9.dp)).background(c.button).padding(horizontal = 12.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            // Medieninfo: was die Datei kann, auf einen Blick
+            d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(top = 28.dp)) } }
             // Folgen der Staffel: „Staffel 1 · 12 Folgen … Alle Staffeln ›“, die Reihe beginnt bei dieser Folge
             item(key = "season") {
                 val season = st.all?.filter { it.seasonId == ep?.seasonId }
@@ -434,7 +401,6 @@ fun EpisodeContent(
                     else EpisodeShelf(season, season.indexOfFirst { it.id == d.id }.coerceAtLeast(0), d.id, onEpisode, onEpisodePlay)
                 }
             }
-            item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people) {} }
         }
 
         // Kopf: wie auf der Detailseite; weiter unten liegt ein ruhiger Verlauf dahinter
@@ -464,39 +430,6 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
                 DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
-            }
-        }
-    }
-}
-
-/** Auswahlzeile wie bisher: links klein „Ton“, daneben die Spur, rechts ⌄ – tippen öffnet die Liste */
-@Composable
-private fun TrackSelect(label: String, options: List<TrackChoice>, selected: Int, onPick: (Int) -> Unit) {
-    val c = Rs.colors
-    var open by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(12.dp)).background(c.button).rsPressable { open = true }.padding(start = 14.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BasicText(label, style = TextStyle(fontSize = 13.sp, color = c.textDim), modifier = Modifier.width(84.dp))
-            BasicText(
-                options.firstOrNull { it.index == selected }?.label ?: options.first().label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 14.5.sp, color = c.text), modifier = Modifier.weight(1f),
-            )
-            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.textDim, modifier = Modifier.size(22.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(c.surface2)) {
-            options.forEach { o ->
-                DropdownMenuItem(onClick = { open = false; onPick(o.index) }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            if (o.index == selected) Icon(Icons.Rounded.Check, null, tint = c.accentText, modifier = Modifier.size(18.dp))
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        RsText(o.label, Rs.type.body, if (o.index == selected) c.accentText else c.text)
-                    }
-                }
             }
         }
     }
