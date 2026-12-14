@@ -50,6 +50,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.CircularProgressIndicator
@@ -191,8 +192,31 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
     val base = at.romeserver.nativ.design.Rs.colors
     val pmood by graph.play.state.collectAsState()
     val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS || !pmood.playerMood) base else base.withMood(graph.look.cached(itemId) ?: mood)
+    // Zurück in die App: erst ins Hochformat drehen (schwarz), dann die Seite zeigen – sonst stand die Detailseite kurz quer
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    val portraitUi = remember { activity?.resources?.getInteger(R.integer.rs_ui_orientation) == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    var leaving by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (!leaving) {
+            if (!portraitUi || pip || config.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) back()
+            else {
+                leaving = true
+                ctl.player.pause()
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
+    }
+    LaunchedEffect(leaving, config.orientation) {
+        if (!leaving) return@LaunchedEffect
+        // gedreht → zurück; dreht das Gerät nicht (z. B. Drehsperre-Eigenheiten), nach kurzer Zeit trotzdem
+        if (config.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) delay(900)
+        back()
+    }
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
-        PlayerScreen(graph, ctl, pip, back)
+        Box(Modifier.fillMaxSize()) {
+            PlayerScreen(graph, ctl, pip, leave)
+            if (leaving) Box(Modifier.fillMaxSize().background(Color.Black))
+        }
     }
 }
 
@@ -227,7 +251,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         while (true) {
             pos = ctl.shownPosition()
             buf = ctl.player.bufferedPosition
-            dur = ctl.player.duration.coerceAtLeast(0L)
+            dur = ctl.player.duration.takeIf { it > 0 } ?: ctl.knownDurationMs
             delay(if (controls || swipe != null) 200 else 500)
         }
     }
@@ -436,9 +460,9 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                     ctl.title, ctl.subtitle, ctl.isPlaying, ctl.buffering, src?.audioStreams?.size ?: 0, src?.subtitleStreams?.size ?: 0,
                     hasNext = ctl.next != null, hasPrevious = ctl.previous != null, hasEpisodes = ctl.episodes.size > 1, hasChapters = ctl.chapters.size > 1,
                     chapterMarks = if (dur > 0) ctl.chapters.map { it.startMs.toFloat() / dur }.filter { it > 0.005f && it < 0.995f } else emptyList(),
+                    intro = ctl.intro,
                 ),
                 pos, buf, dur, scrub, onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.seek(v); pos = v; scrub = null; poke++ },
-                zoom = zoom, onZoom = { zoom = !zoom; graph.prefs.edit().putBoolean("rs-zoom", zoom).apply(); poke++ },
                 onMenu = { menu = Menu.entries[it]; poke++ }, back = back,
                 onPlayPause = {
                     if (ctl.player.isPlaying) ctl.player.pause() else { if (ctl.ended) { ctl.seek(0); pos = 0 }; ctl.player.play() }
@@ -471,7 +495,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         // Kinomodus: während der Intros ein ruhiger Hinweis oben und „Überspringen“ unten rechts
         AnimatedVisibility(ctl.intro && !locked, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
             Row(
-                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
+                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = 32.dp)
                     .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
                     .rsPressable { ctl.skipIntros() }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -562,6 +586,8 @@ data class ControlsUi(
     val hasEpisodes: Boolean = false,
     val hasChapters: Boolean = false,
     val chapterMarks: List<Float> = emptyList(),
+    /** Romeserver-Intro läuft: keine Zeitleiste und keine Spur-Knöpfe, nur der Hinweis */
+    val intro: Boolean = false,
 )
 
 @Composable
@@ -569,7 +595,6 @@ fun Controls(
     ui: ControlsUi,
     pos: Long, buf: Long, dur: Long, scrub: Long?,
     onScrub: (Long) -> Unit, onScrubEnd: (Long) -> Unit,
-    zoom: Boolean, onZoom: () -> Unit,
     onMenu: (Int) -> Unit, back: () -> Unit,
     onPlayPause: () -> Unit, onBack10: () -> Unit, onFwd10: () -> Unit, onNext: () -> Unit,
     onPrevious: () -> Unit = {}, onEpisodes: () -> Unit = {}, onInfo: () -> Unit = {}, onLock: () -> Unit = {},
@@ -585,7 +610,10 @@ fun Controls(
                 RsText(ui.title, Rs.type.button.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), Color.White)
                 ui.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), Color.White.copy(alpha = 0.75f)) }
             }
-            if (ui.hasEpisodes) {
+            // Sperre oben rechts – weg von den Knöpfen, die man unten oft antippt
+            Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, onClick = onLock)
+            if (ui.hasEpisodes && !ui.intro) {
+                Spacer(Modifier.width(10.dp))
                 Row(
                     Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onEpisodes).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -597,7 +625,11 @@ fun Controls(
             }
         }
         // Mitte: vorherige Folge, 10 s zurück, Abspielen/Pause, 10 s vor, nächste Folge
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (ui.intro) {
+            Box(Modifier.align(Alignment.Center)) {
+                if (!ui.buffering) Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
+            }
+        } else Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
             if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 48, bg = false, onClick = onPrevious) }
             Round(Icons.Rounded.Replay10, "10 Sekunden zurück", 56, bg = false, onClick = onBack10)
             if (!ui.buffering) {
@@ -607,7 +639,14 @@ fun Controls(
             if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 48, bg = false, onClick = onNext) }
         }
         // unten: Zeitleiste, Knöpfe
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 12.dp)) {
+        if (ui.intro) {
+            // Intro: keine Zeitleiste (sie gehört zum Film), nur ein ruhiger Hinweis
+            Row(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 32.dp, bottom = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(Rs.colors.accent))
+                Spacer(Modifier.width(10.dp))
+                RsText("Intro wird abgespielt", Rs.type.button.copy(fontSize = 16.sp), Color.White.copy(alpha = 0.9f))
+            }
+        } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 12.dp)) {
             val shown = scrub ?: pos
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // feste Breiten und gleich breite Ziffern: die Leiste ändert ihre Länge nie (auch nicht bei „1:00:00“)
@@ -620,22 +659,11 @@ fun Controls(
                 if (ui.audioCount > 1) Round(Icons.Rounded.Audiotrack, "Tonspur", 44, bg = false) { onMenu(Menu.AUDIO.ordinal) }
                 if (ui.subtitleCount > 0) Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(Menu.SUBTITLES.ordinal) }
                 Round(Icons.Rounded.Speed, "Geschwindigkeit", 44, bg = false) { onMenu(Menu.SPEED.ordinal) }
-                Round(Icons.Rounded.HighQuality, "Qualität", 44, bg = false) { onMenu(Menu.QUALITY.ordinal) }
-                if (ui.hasChapters) Round(Icons.Rounded.Bookmarks, "Kapitel", 44, bg = false) { onMenu(Menu.CHAPTERS.ordinal) }
-                Round(Icons.Rounded.AspectRatio, if (zoom) "Ganzes Bild" else "Bild füllen", 44, bg = false, active = zoom, onClick = onZoom)
-                Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, bg = false, onClick = onLock)
+                Round(QualityIcon, "Qualität", 44, bg = false) { onMenu(Menu.QUALITY.ordinal) }
                 Round(Icons.Outlined.Info, "Infos zur Wiedergabe", 44, bg = false, onClick = onInfo)
                 Spacer(Modifier.weight(1f))
-                if (ui.hasNext) {
-                    Row(
-                        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.16f)).rsPressable(onNext).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        RsText("Nächste Folge", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
-                    }
-                }
+                // nächste Folge: nur das Zeichen, auf ruhiger Fläche
+                if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 44, onClick = onNext)
             }
         }
     }
@@ -845,17 +873,22 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
 @Composable
 private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
     val rows = remember(ctl.source, ctl.tracksVersion, ctl.maxBitrate) { ctl.info() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, indication = null, onClick = close), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(440.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(20.dp)) {
+    // oben links, durchscheinend – das Bild bleibt sichtbar; Tippen daneben schließt
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
+        Column(
+            Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, top = 84.dp).width(400.dp)
+                .clip(RoundedCornerShape(18.dp)).background(Color(0xA6141518)).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
+                .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RsText("Wiedergabe", Rs.type.button.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold), Color.White, Modifier.weight(1f))
+                RsText("Wiedergabe", Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), Color.White, Modifier.weight(1f))
                 Icon(Icons.Rounded.Close, "Schließen", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp).clickable(onClick = close))
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             rows.forEach { (k, v) ->
-                Row(Modifier.padding(vertical = 5.dp)) {
-                    RsText(k, Rs.type.body, Color.White.copy(alpha = 0.55f), Modifier.width(120.dp))
-                    RsText(v, Rs.type.body, Color.White, Modifier.weight(1f), maxLines = 2)
+                Row(Modifier.padding(vertical = 4.dp)) {
+                    RsText(k, Rs.type.body.copy(fontSize = 14.sp), Color.White.copy(alpha = 0.55f), Modifier.width(112.dp))
+                    RsText(v, Rs.type.body.copy(fontSize = 14.sp), Color.White, Modifier.weight(1f), maxLines = 2)
                 }
             }
         }
@@ -895,4 +928,23 @@ private fun time(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     val h = s / 3600; val m = (s % 3600) / 60; val sec = s % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+}
+
+/**
+ * Qualität: drei steigende Balken (wie Empfangsstärke) – ruhiger als das kastige „HQ“ und sofort als „mehr oder weniger“
+ * lesbar.
+ */
+private val QualityIcon: ImageVector by lazy {
+    ImageVector.Builder("Qualitaet", 24.dp, 24.dp, 24f, 24f).apply {
+        val fill = androidx.compose.ui.graphics.SolidColor(Color.White)
+        fun bar(x: Float, top: Float) = addPath(
+            androidx.compose.ui.graphics.vector.PathParser().parsePathString(
+                "M${x + 1f},$top h1.6 a1,1 0 0 1 1,1 V19 a1,1 0 0 1 -1,1 h-1.6 a1,1 0 0 1 -1,-1 V${top + 1f} a1,1 0 0 1 1,-1 z",
+            ).toNodes(),
+            fill = fill,
+        )
+        bar(3.5f, 14f)
+        bar(9.6f, 9f)
+        bar(15.7f, 4f)
+    }.build()
 }

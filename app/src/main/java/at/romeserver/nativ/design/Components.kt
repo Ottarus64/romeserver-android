@@ -53,6 +53,7 @@ import androidx.compose.animation.core.tween
 import at.romeserver.nativ.data.MediaCard
 import at.romeserver.nativ.data.CardStyle as RowStyle
 import coil3.compose.AsyncImage
+import coil3.compose.asPainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -114,11 +115,19 @@ fun RsText(
 @Composable
 fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true) {
     val c = Rs.colors
-    // ground = false: durchsichtig (Bild über einer Vorschau – kein grauer Blitz, bis es geladen ist)
-    Box(if (ground) modifier.background(c.surface2) else modifier) {
+    val ctx = LocalPlatformContext.current
+    // Liegt das Bild schon im Speicher (vorbereitete Detailseite, eben gesehene Karte), sofort im ersten Bild zeichnen.
+    // AsyncImage kennt seine Größe erst nach dem Layout und zeigt ein Bild lang nur den grauen Grund – das blitzte
+    // beim Öffnen jeder Seite kurz auf. Darüber liegt trotzdem AsyncImage (falls das gemerkte Bild zu klein ist).
+    val cached = remember(url) {
+        url?.let { u -> runCatching { coil3.SingletonImageLoader.get(ctx).memoryCache?.get(coil3.memory.MemoryCache.Key(u))?.image?.asPainter(ctx) }.getOrNull() }
+    }
+    Box(if (ground && cached == null) modifier.background(c.surface2) else modifier) {
+        if (cached != null) androidx.compose.foundation.Image(cached, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (url != null) {
             AsyncImage(
-                model = ImageRequest.Builder(LocalPlatformContext.current).data(url).crossfade(180).build(),
+                // schon da → ohne Überblenden (sonst würde es über dem gleichen Bild noch einmal einblenden)
+                model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

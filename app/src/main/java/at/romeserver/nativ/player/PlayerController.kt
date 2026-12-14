@@ -268,10 +268,16 @@ class PlayerController(
     val previous: EpisodeEntry? get() = currentIndex.takeIf { it > 0 }?.let { episodes.getOrNull(it - 1) }
 
     private var currentItem: BaseItemDto? = null
+    /** Länge laut Server – für die Zeitleiste, solange der Player sie noch nicht kennt (sonst stünde sie erst bei 0) */
+    var knownDurationMs by mutableStateOf(0L)
+        private set
     private var progressJob: Job? = null
     private var triedTranscode = false
     private var triedReconnect = false
     private var startReported = false
+    // Spurwahl (gemerkte Sprache) gleich, wenn die Spuren bekannt sind – nicht erst bei „bereit“: sonst lädt der Player
+    // den Anfang mit der falschen Spur und muss danach noch einmal neu puffern
+    private var initialTracksDone = false
     private var trickSourceId: UUID? = null
     private val tiles = LruCache<Int, ImageBitmap>(12)
 
@@ -389,6 +395,7 @@ class PlayerController(
             val src = early.await().onFailure { Timber.w(it, "Intro %s nicht abspielbar", id) }.getOrNull() ?: run { return@coroutineScope nextIntroOrMain() }
             source = src
             startReported = false
+            initialTracksDone = true
             player.setMediaItem(mediaItem(src))
             player.prepare()
             player.playWhenReady = true
@@ -429,6 +436,8 @@ class PlayerController(
         src.startTime = start
         source = src
         startReported = false
+        initialTracksDone = false
+        knownDurationMs = (item?.runTimeTicks ?: 0L) / 10_000L
         triedReconnect = false
         prepareTrickplay(item, src)
         // gleich an der richtigen Stelle öffnen (nicht erst vorne laden und dann springen)
@@ -638,7 +647,8 @@ class PlayerController(
             if (src.playMethod == PlayMethod.TRANSCODE && fmt != null) {
                 add("Gesendet" to listOfNotNull(fmt.sampleMimeType?.substringAfter('/')?.uppercase(), if (fmt.width > 0) "${fmt.width}×${fmt.height}" else null).joinToString(" · "))
             }
-            a?.let { s -> add("Ton" to listOfNotNull(s.displayTitle, s.codec?.uppercase(), s.channelLayout).distinct().joinToString(" · ")) }
+            // Jellyfins Anzeigename enthält Sprache, Format und Kanäle schon („Deutsch - Dolby Digital+ - 5.1“)
+            a?.let { s -> add("Ton" to (s.displayTitle?.replace(" - ", " · ") ?: listOfNotNull(s.language, s.codec?.uppercase(), s.channelLayout).joinToString(" · "))) }
             add("Untertitel" to (src.selectedSubtitleStream?.displayTitle ?: "Aus"))
             src.sourceInfo.bitrate?.let { add("Datenrate" to "%.1f Mbit/s".format(it / 1_000_000f)) }
             graph.bandwidth.measured()?.let { add("Leitung (Tailscale)" to "${it / 1_000_000} Mbit/s gemessen") }
@@ -681,7 +691,7 @@ class PlayerController(
         when (state) {
             Player.STATE_READY -> if (!startReported && !intro) {
                 startReported = true
-                tracks.selectInitialTracks()
+                if (!initialTracksDone) { initialTracksDone = true; tracks.selectInitialTracks() }
                 tracksVersion++
                 scope.launch { reportStart() }
                 startProgressLoop()
@@ -695,7 +705,10 @@ class PlayerController(
         }
     }
 
-    override fun onTracksChanged(t: Tracks) { tracksVersion++ }
+    override fun onTracksChanged(t: Tracks) {
+        if (!initialTracksDone && !intro && !t.isEmpty) { initialTracksDone = true; tracks.selectInitialTracks() }
+        tracksVersion++
+    }
 
     override fun onPlayerError(e: PlaybackException) {
         Timber.w(e, "Wiedergabefehler")

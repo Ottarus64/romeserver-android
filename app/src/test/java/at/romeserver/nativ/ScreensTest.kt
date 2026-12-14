@@ -365,6 +365,20 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.MERKLISTE, true, {}) }
     }
 
+    /** Romeserver-Intro läuft: keine Zeitleiste, nur der Hinweis */
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-xxhdpi")
+    fun playerIntro() = shot("39-player-intro") {
+        Box(Modifier.fillMaxSize()) {
+            coil3.compose.AsyncImage(model = "img://20", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            at.romeserver.nativ.player.Controls(
+                at.romeserver.nativ.player.ControlsUi("You Can See Everything", "Romeserver-Intro", isPlaying = true, buffering = false, audioCount = 1, subtitleCount = 0, hasNext = false, intro = true),
+                pos = 4_000, buf = 9_000, dur = 12_000, scrub = null, onScrub = {}, onScrubEnd = {},
+                onMenu = {}, back = {}, onPlayPause = {}, onBack10 = {}, onFwd10 = {}, onNext = {},
+            )
+        }
+    }
+
     @Test
     @Config(qualifiers = "w915dp-h412dp-xxhdpi")
     fun player() = shot("11-player") {
@@ -373,7 +387,7 @@ class ScreensTest {
             at.romeserver.nativ.player.Controls(
                 at.romeserver.nativ.player.ControlsUi("Severance", "S2:E3 · Who Is Alive?", isPlaying = true, buffering = false, audioCount = 2, subtitleCount = 3, hasNext = true,
                     hasPrevious = true, hasEpisodes = true, hasChapters = true, chapterMarks = listOf(0.12f, 0.31f, 0.55f, 0.83f)),
-                pos = 1_234_000, buf = 1_600_000, dur = 3_060_000, scrub = null, onScrub = {}, onScrubEnd = {}, zoom = false, onZoom = {},
+                pos = 1_234_000, buf = 1_600_000, dur = 3_060_000, scrub = null, onScrub = {}, onScrubEnd = {},
                 onMenu = {}, back = {}, onPlayPause = {}, onBack10 = {}, onFwd10 = {}, onNext = {},
             )
         }

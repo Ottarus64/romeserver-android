@@ -2,6 +2,8 @@ package at.romeserver.nativ.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -153,12 +155,15 @@ fun MainScaffold(graph: AppGraph) {
             if (screen.depth > 1) barReady = false
             else if (!barReady) { kotlinx.coroutines.delay(260); barReady = true }
         }
-        if (screen.depth == 1) {
+        // kurz ausblenden statt von einem Bild aufs nächste zu verschwinden (das sah wie ein Blitz aus)
+        androidx.compose.animation.AnimatedVisibility(
+            screen.depth == 1, Modifier.align(Alignment.BottomCenter),
+            enter = androidx.compose.animation.fadeIn(tween(180)), exit = androidx.compose.animation.fadeOut(tween(140)),
+        ) {
             BottomBar(
                 selected = nav.tab,
                 visible = bar.visible && barReady,
                 onSelect = { nav.select(it); bar.visible = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         // Folgen-Blatt: Grund dunkelt ab (Antippen schließt), das Blatt kommt von unten (wie bisher: 360 ms hinein, 250 ms
@@ -296,9 +301,11 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.tr
     from.route is Route.Episode && to.depth < from.depth ->
         fadeIn(tween(250), initialAlpha = 0.5f) togetherWith
             slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it }
+    // Die untere Seite bleibt dabei voll sichtbar stehen: blenden beide gleichzeitig, scheint für einen Moment der
+    // dunkle Grund durch – das wirkte wie ein kurzes Aufblitzen.
     to.depth > from.depth -> (fadeIn(tween(240, easing = RsMotion.enter)) + scaleIn(tween(300, easing = RsMotion.enter), initialScale = 0.96f)) togetherWith
-        fadeOut(tween(200, easing = RsMotion.exit))
-    else -> (fadeIn(tween(200, easing = RsMotion.enter))) togetherWith
+        ExitTransition.KeepUntilTransitionsFinished
+    else -> EnterTransition.None togetherWith
         (fadeOut(tween(200, easing = RsMotion.exit)) + scaleOut(tween(220, easing = RsMotion.exit), targetScale = 0.96f))
 }.apply { targetContentZIndex = to.depth.toFloat() }
 
