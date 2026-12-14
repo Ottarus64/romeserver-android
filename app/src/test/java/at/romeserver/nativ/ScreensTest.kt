@@ -107,7 +107,10 @@ class ScreensTest {
 
     private fun shot(name: String, colors: RsColors = stahl, act: () -> Unit = {}, content: @Composable () -> Unit) {
         rule.setContent {
-            RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
+            // Spotlight steht still, damit das Foto ruhig wird (Fortschritt fest bei 40 %)
+            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalAutoPlay provides false) {
+                RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
+            }
         }
         rule.waitForIdle()
         act()

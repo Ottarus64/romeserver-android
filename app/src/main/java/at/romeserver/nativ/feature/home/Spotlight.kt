@@ -71,9 +71,10 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
     val n = items.size
     val pager = rememberPagerState(initialPage = if (n > 1) (LOOP / 2) - (LOOP / 2) % n else 0) { if (n > 1) LOOP else 1 }
     val bg = Rs.colors.bg
+    val auto = at.romeserver.nativ.design.LocalAutoPlay.current
 
     // von selbst weiter
-    if (n > 1) {
+    if (n > 1 && auto) {
         LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
             if (pager.isScrollInProgress) return@LaunchedEffect
             delay(AUTO_MS)
@@ -85,8 +86,8 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
     val off = pos - near
     val cur = items[((near % n) + n) % n]
     // Fortschritt bis zum nächsten Bild (füllt den aktiven Punkt): läuft nur, solange niemand wischt
-    val prog = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
+    val prog = remember { androidx.compose.animation.core.Animatable(if (auto) 0f else 0.4f) }
+    if (auto) LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
         prog.snapTo(0f)
         if (n > 1 && !pager.isScrollInProgress) prog.animateTo(1f, tween(AUTO_MS.toInt(), easing = androidx.compose.animation.core.LinearEasing))
     }

@@ -74,6 +74,9 @@ fun Modifier.rsPressable(onPress: (() -> Unit)?, onClick: () -> Unit): Modifier 
 }
 
 /** Detailseite beim Aufsetzen des Fingers vorbereiten (die App setzt das; in Tests/Vorschau tut es nichts) */
+/** Selbstlaufende Bewegungen (Spotlight-Wechsel); im Bildschirmfoto-Test aus, sonst wird die Oberfläche nie ruhig */
+val LocalAutoPlay = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 val LocalPrefetch = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) -> Unit> { {} }
 
 @Composable
