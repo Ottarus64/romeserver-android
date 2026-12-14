@@ -425,10 +425,11 @@ class ScreensTest {
     }
 
     @Test fun login() = shot("05-anmelden") {
-        LoginContent(LoginState(server = "romeserver.at"), {}, {}, {}, {})
+        // Platzhalter statt echter Adresse – das Repository ist öffentlich
+        LoginContent(LoginState(server = "192.168.1.5:8096"), {}, {}, {}, {})
     }
 
     @Test fun loginError() = shot("06-anmelden-fehler") {
-        LoginContent(LoginState(server = "romeserver.at", user = "romeo", password = "x", error = "Server nicht gefunden.\nhttp://192.168.1.5:8096: keine Antwort (Zeitüberschreitung)\nhttp://192.168.1.5: Verbindung abgelehnt / nicht erreichbar\nhttps://192.168.1.5: kein HTTPS"), {}, {}, {}, {})
+        LoginContent(LoginState(server = "192.168.1.5", user = "benutzer", password = "x", error = "Server nicht gefunden.\nhttp://192.168.1.5:8096: keine Antwort (Zeitüberschreitung)\nhttp://192.168.1.5: Verbindung abgelehnt / nicht erreichbar\nhttps://192.168.1.5: kein HTTPS"), {}, {}, {}, {})
     }
 }
