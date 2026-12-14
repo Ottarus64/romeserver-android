@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -136,18 +138,24 @@ class EpisodeViewModel(private val graph: AppGraph, private val id: String, seri
 
     init { load() }
 
-    private fun load() {
+    private fun show(d: Detail) {
+        loadedAt = System.currentTimeMillis()
+        _state.value = _state.value.copy(detail = d, error = null)
         val s = graph.sessions.session.value ?: return
-        viewModelScope.launch {
-            runCatching { graph.repo.detail(s, id, graph.lang) }
-                .onSuccess { d ->
-                    loadedAt = System.currentTimeMillis()
-                    _state.value = _state.value.copy(detail = d, error = null)
-                    d.ep?.seriesId?.takeIf { it.isNotEmpty() }?.let { sid ->
-                        runCatching { graph.repo.seriesEpisodes(s, sid) }.onSuccess { _state.value = _state.value.copy(all = it) }
-                    }
-                }
-                .onFailure { _state.value = _state.value.copy(error = it.message ?: "Fehler beim Laden") }
+        // alle Folgen der Serie (für das Wischen zur Nachbarfolge)
+        d.ep?.seriesId?.takeIf { it.isNotEmpty() }?.let { sid ->
+            if (_state.value.all == null) graph.repo.cachedSeriesEpisodes(sid)?.let { _state.value = _state.value.copy(all = it) }
+            viewModelScope.launch { runCatching { graph.repo.seriesEpisodes(s, sid) }.onSuccess { _state.value = _state.value.copy(all = it) } }
+        }
+    }
+
+    private fun load() {
+        // beim Antippen vorbereitet → steht beim ersten Bild vollständig da
+        val ready = graph.preload.ready(id)
+        if (ready != null) show(ready)
+        else viewModelScope.launch {
+            val d = graph.preload.detail(id)
+            if (d != null) show(d) else _state.value = _state.value.copy(error = "Konnte nicht geladen werden")
         }
     }
 
@@ -165,8 +173,8 @@ class EpisodeViewModel(private val graph: AppGraph, private val id: String, seri
     fun audio(i: Int) { _state.value = _state.value.copy(audio = i) }
     fun sub(i: Int) { _state.value = _state.value.copy(sub = i) }
 
-    fun togglePlayed() = toggle({ it.played }, { d, v -> d.copy(played = v) }) { s, v -> graph.repo.setPlayed(s, id, v) }
-    fun toggleLiked() = toggle({ it.liked }, { d, v -> d.copy(liked = v) }) { s, v -> graph.repo.setLiked(s, id, v) }
+    fun togglePlayed() { graph.preload.forget(id); toggle({ it.played }, { d, v -> d.copy(played = v) }) { s, v -> graph.repo.setPlayed(s, id, v) } }
+    fun toggleLiked() { graph.preload.forget(id); toggle({ it.liked }, { d, v -> d.copy(liked = v) }) { s, v -> graph.repo.setLiked(s, id, v) } }
 
     private fun toggle(get: (Detail) -> Boolean, set: (Detail, Boolean) -> Detail, save: suspend (at.romeserver.nativ.data.Session, Boolean) -> Unit) {
         val s = graph.sessions.session.value ?: return
@@ -206,6 +214,12 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
     val prev = eps?.getOrNull(idx - 1)?.takeIf { idx > 0 }
     val next = eps?.getOrNull(idx + 1)?.takeIf { idx >= 0 }
     val sid = st.detail?.ep?.seriesId?.ifEmpty { null }
+    // Nachbarfolgen schon vorbereiten: Wischen zeigt sie gleich fertig (Bild, Angaben)
+    LaunchedEffect(prev?.id, next?.id) {
+        kotlinx.coroutines.delay(600)
+        next?.let { graph.preload.start(it.id) }
+        prev?.let { graph.preload.start(it.id) }
+    }
     CompositionLocalProvider(LocalRsColors provides colors) {
         EpisodeContent(
             st, route.title, route.imageUrl,
@@ -333,33 +347,37 @@ fun EpisodeContent(
                     }
                 }
             }
+            // Medieninfo als Kacheln direkt unter dem Bild (Bild · Video · Ton · Sprachen · Untertitel · Größe) –
+            // der Platz ist immer reserviert, damit beim Laden nichts springt
+            item(key = "tiles") {
+                val tiles = d?.media?.tiles
+                LazyRow(
+                    Modifier.padding(top = 14.dp).height(54.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    userScrollEnabled = tiles != null,
+                ) {
+                    if (tiles == null) items(4) { Box(Modifier.width(76.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(c.surface)) }
+                    else items(tiles, key = { it.first }) { (label, value) -> MediaTile(label, value) }
+                }
+            }
             item(key = "head") {
                 Column(Modifier.padding(horizontal = 18.dp)) {
-                    // schlicht: Serie · Staffel (führt zur Serie), Titel, eine Infozeile
-                    if (ep != null && ep.seriesName.isNotEmpty()) {
-                        BasicText(
-                            listOfNotNull(ep.seriesName, ep.seasonName).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
-                            modifier = Modifier.padding(top = 14.dp).clickable(onClick = onSeries).padding(vertical = 4.dp),
-                        )
-                    } else {
-                        Spacer(Modifier.height(40.dp))
-                    }
                     BasicText(
                         d?.title ?: hintTitle,
-                        style = TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                        style = TextStyle(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp),
                     )
-                    Spacer(Modifier.height(10.dp))
-                    if (ep != null) {
-                        val meta = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta) }
-                            ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60}h ${m % 60}m" else "$m Min.", style = meta) }
+                    // eine ruhige Zeile: S01E01 · Dauer · ★ · Datum (Platz reserviert)
+                    Row(Modifier.padding(top = 6.dp).height(22.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (ep != null) {
+                            val meta = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = c.textDim)
+                            ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta.copy(color = c.accentText, fontWeight = FontWeight.SemiBold)) }
+                            ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.", style = meta) }
                             ep.rating?.let { r ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(5.dp))
+                                    Spacer(Modifier.width(4.dp))
                                     BasicText(String.format(java.util.Locale.US, "%.1f", r), style = meta)
                                 }
                             }
@@ -374,31 +392,15 @@ fun EpisodeContent(
             }
             item(key = "actions") {
                 Column(Modifier.padding(horizontal = 18.dp)) {
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(18.dp))
                     EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart)
                     d.overview?.let {
                         ExpandableText(
-                            it, Modifier.padding(top = 18.dp), lines = 3,
-                            style = TextStyle(fontSize = 17.75.sp, lineHeight = 26.5.sp, color = Color(0xFFE8E9EC)),
+                            it, Modifier.padding(top = 20.dp), lines = 4,
+                            style = TextStyle(fontSize = 17.sp, lineHeight = 25.5.sp, color = Color(0xFFE8E9EC)),
                             linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                         )
                     }
-                }
-            }
-            // Medieninfo: was die Datei kann, auf einen Blick
-            d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(top = 28.dp)) } }
-            // Folgen der Staffel: „Staffel 1 · 12 Folgen … Alle Staffeln ›“, die Reihe beginnt bei dieser Folge
-            item(key = "season") {
-                val season = st.all?.filter { it.seasonId == ep?.seasonId }
-                Column(Modifier.padding(top = 30.dp, bottom = 30.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
-                        RsText(ep?.seasonName ?: "Folgen", Rs.type.sectionTitle, c.text, Modifier.weight(1f, fill = false))
-                        season?.let { RsText(if (it.size == 1) "1 Folge" else "${it.size} Folgen", TextStyle(fontSize = 14.sp), c.textDim, Modifier.padding(start = 10.dp, bottom = 3.dp)) }
-                        Spacer(Modifier.weight(1f))
-                        AccentLink("Alle Staffeln", onSeries)
-                    }
-                    if (season == null) EpisodeShelfSkeleton()
-                    else EpisodeShelf(season, season.indexOfFirst { it.id == d.id }.coerceAtLeast(0), d.id, onEpisode, onEpisodePlay)
                 }
             }
         }
@@ -406,7 +408,9 @@ fun EpisodeContent(
         // Kopf: wie auf der Detailseite; weiter unten liegt ein ruhiger Verlauf dahinter
         val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { 24.dp.toPx() } } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, tween(200), label = "kopf")
-        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
+        // Verlauf: bis unter die Kreise ganz deckend (dort schimmert nichts durch), darunter weich auslaufend
+        val solid = with(density) { (top + 60.dp).toPx() / (top + 92.dp).toPx() }
+        Box(Modifier.fillMaxWidth().height(top + 92.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(0f to c.bg, solid to c.bg, 1f to c.bg.copy(alpha = 0f))))
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
             Spacer(Modifier.width(10.dp))
@@ -414,6 +418,19 @@ fun EpisodeContent(
             Spacer(Modifier.weight(1f))
             AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
         }
+    }
+}
+
+/** Kachel der Medieninfo: oben klein die Bezeichnung, darunter der Wert */
+@Composable
+private fun MediaTile(label: String, value: String) {
+    val c = Rs.colors
+    Column(
+        Modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        BasicText(label, style = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, color = c.textDim))
+        BasicText(value, maxLines = 1, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text), modifier = Modifier.padding(top = 1.dp))
     }
 }
 

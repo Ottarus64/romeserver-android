@@ -166,6 +166,8 @@ data class Detail(
 data class MediaInfo(
     val badges: List<String>,
     val rows: List<Pair<String, String>>,
+    /** kurz als Kacheln (Folgenseite): Bild · Video · Ton · Sprachen · Untertitel · Größe – (Bezeichnung, Wert) */
+    val tiles: List<Pair<String, String>> = emptyList(),
 )
 
 data class Session(

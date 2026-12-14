@@ -27,6 +27,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +90,22 @@ fun MainScaffold(graph: AppGraph) {
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
     val screen = Screen(nav.tab, nav.top, nav.depth)
+    // Detail- und Folgenseiten erst zeigen, wenn sie fertig sind (Angaben, Bilder, Farben – höchstens 0,9 s warten);
+    // ein zweites Antippen währenddessen wird ignoriert. Der Bereich lebt außerhalb der Seiten (überdauert den Wechsel).
+    val rootScope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf(false) }
+    val openPrepared: (Route) -> Unit = open@{ r ->
+        val id = when (r) { is Route.Detail -> r.id; is Route.Episode -> r.id; else -> null }
+        if (r is Route.Player) graph.preload.forget(r.id)
+        if (id == null || graph.preload.ready(id) != null) { nav.push(r); return@open }
+        if (pending) return@open
+        pending = true
+        rootScope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(900) { graph.preload.detail(id) }
+            pending = false
+            nav.push(r)
+        }
+    }
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(
             targetState = screen,
@@ -93,7 +114,7 @@ fun MainScaffold(graph: AppGraph) {
             label = "screen",
         ) { sc ->
             holder.SaveableStateProvider("${sc.tab}/${sc.route.key}/${sc.depth}") {
-                val open: (Route) -> Unit = { nav.push(it) }
+                val open: (Route) -> Unit = openPrepared
                 when (val r = sc.route) {
                     is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() }, home = { nav.home() })
                     is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, back = { nav.back() })
@@ -124,6 +145,20 @@ fun MainScaffold(graph: AppGraph) {
             )
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
+        // Seite wird vorbereitet und es dauert (langsame Leitung): nach 250 ms ein feiner Balken ganz oben – sonst nichts
+        var slow by remember { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(pending) { slow = false; if (pending) { kotlinx.coroutines.delay(250); slow = true } }
+        androidx.compose.animation.AnimatedVisibility(
+            pending && slow, Modifier.align(Alignment.TopCenter),
+            enter = androidx.compose.animation.fadeIn(tween(150)), exit = androidx.compose.animation.fadeOut(tween(200)),
+        ) {
+            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "lädt")
+            val x by t.animateFloat(-0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(900, easing = RsMotion.standard)), label = "x")
+            val accent = Rs.colors.accentText
+            androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(2.dp)) {
+                drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(size.width * x, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.35f, size.height))
+            }
+        }
         if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = nav.depth == 1 && nav.tab == Tab.START)
         // nach einem Update einmal kurz: „Aktualisiert auf 0.1.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()

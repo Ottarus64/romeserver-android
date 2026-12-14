@@ -543,7 +543,21 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 if (sources.size > 1) "${sources.size} Versionen" else null,
             ).joinToString(" · "))
         }
-        return MediaInfo(badges, rows.filter { it.second.isNotBlank() })
+        // Kacheln: knapp, eine Angabe je Kachel
+        fun short(c: String?) = SHORT[c?.lowercase().orEmpty()] ?: c?.take(2)?.uppercase()?.takeIf { it.isNotBlank() && c.lowercase() != "und" } ?: "?"
+        fun aShort(a: org.jellyfin.sdk.model.api.MediaStream) = when (a.codec?.lowercase()) {
+            "eac3" -> "DD+"; "ac3" -> "DD"; "truehd" -> "TrueHD"; "dts" -> if (a.profile.orEmpty().contains("MA", true)) "DTS-HD MA" else "DTS"
+            else -> acodec(a)
+        } + (if (atmos(a)) " Atmos" else "") + (ch(a.channels)?.let { " $it" } ?: "")
+        val tiles = buildList {
+            res?.let { add("Bild" to (it + (range?.let { r -> " · " + (if (r == "Dolby Vision") "DV" else r) } ?: ""))) }
+            video?.let { v -> vcodec(v.codec)?.let { add("Video" to (it + (v.bitDepth?.takeIf { b -> b >= 10 }?.let { b -> " $b Bit" } ?: ""))) } }
+            best?.let { add("Ton" to aShort(it)) }
+            if (auds.isNotEmpty()) add("Sprachen" to auds.map { short(it.language) }.distinct().joinToString(" · "))
+            if (subs.isNotEmpty()) add("Untertitel" to subs.filter { !it.isForced }.ifEmpty { subs }.map { short(it.language) }.distinct().take(4).joinToString(" · "))
+            src.size?.let { b -> add("Größe" to if (b >= 1_073_741_824L) "${f1(b / 1_073_741_824.0)} GB" else "${b / 1_048_576} MB") }
+        }
+        return MediaInfo(badges, rows.filter { it.second.isNotBlank() }, tiles)
     }
 
     /** „Lief sonntags um 21:00“ (beendet) bzw. „Läuft sonntags um 21:00“ – Sendetag und -zeit aus Jellyfin */
@@ -822,6 +836,13 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         BaseItemKind.EPISODE -> Kind.EPISODE
         else -> Kind.OTHER
     }
+
+    private val SHORT = mapOf(
+        "ger" to "DE", "deu" to "DE", "de" to "DE", "eng" to "EN", "en" to "EN", "jpn" to "JA", "ja" to "JA", "fre" to "FR", "fra" to "FR", "fr" to "FR",
+        "spa" to "ES", "es" to "ES", "ita" to "IT", "it" to "IT", "kor" to "KO", "ko" to "KO", "chi" to "ZH", "zho" to "ZH", "zh" to "ZH",
+        "rus" to "RU", "ru" to "RU", "por" to "PT", "pt" to "PT", "dut" to "NL", "nld" to "NL", "nl" to "NL", "tur" to "TR", "pol" to "PL",
+        "swe" to "SV", "dan" to "DA", "nor" to "NO", "fin" to "FI", "hin" to "HI", "ara" to "AR", "cze" to "CS", "ces" to "CS", "hun" to "HU",
+    )
 
     private val LANGS = mapOf(
         "ger" to "Deutsch", "deu" to "Deutsch", "de" to "Deutsch", "eng" to "Englisch", "en" to "Englisch", "jpn" to "Japanisch", "ja" to "Japanisch",

@@ -141,35 +141,24 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         }
     }
 
+    private fun show(d: Detail) {
+        loadedAt = System.currentTimeMillis()
+        _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
+        d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
+    }
+
     private fun load() {
         val s = graph.sessions.session.value ?: return
-        viewModelScope.launch {
-            runCatching { graph.repo.detail(s, id, graph.lang) }
-                .onSuccess { d ->
-                    // Beim ersten Öffnen erst Hintergrund, Logo und Poster holen (höchstens 0,9 s), dann umschalten: vorher
-                    // erschien die Seite leer, und die Bilder kamen einzeln nach (Logo, dann Hintergrund, dann Poster).
-                    // Bis dahin bleibt die Vorschau aus der Karte stehen.
-                    prewarm(d)
-                    loadedAt = System.currentTimeMillis()
-                    _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
-                    d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
-                }
-                .onFailure { _state.value = _state.value.copy(error = it.message ?: "Fehler beim Laden") }
+        // Meist schon vorbereitet (beim Antippen: Angaben, Bilder, Farben) → die Seite steht beim ersten Bild vollständig
+        val ready = graph.preload.ready(id)
+        if (ready != null) show(ready)
+        else viewModelScope.launch {
+            val d = graph.preload.detail(id)
+            if (d != null) show(d) else _state.value = _state.value.copy(error = "Konnte nicht geladen werden")
         }
         viewModelScope.launch {
             val sim = graph.repo.similar(s, id)
             _state.value = _state.value.copy(similar = sim)
-        }
-    }
-
-    private suspend fun prewarm(d: Detail) {
-        val loader = coil3.SingletonImageLoader.get(graph.app)
-        kotlinx.coroutines.withTimeoutOrNull(900) {
-            kotlinx.coroutines.coroutineScope {
-                listOfNotNull(d.backdropUrl, d.logoUrl, d.posterUrl).forEach { u ->
-                    launch { runCatching { loader.execute(coil3.request.ImageRequest.Builder(graph.app).data(u).build()) } }
-                }
-            }
         }
     }
 
@@ -191,8 +180,8 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
     }
 
     // Gesehen/Merkliste: sofort umschalten, im Hintergrund speichern; geht es schief, zurück
-    fun togglePlayed() = toggle({ it.played }, { d, v -> d.copy(played = v) }) { s, v -> graph.repo.setPlayed(s, id, v) }
-    fun toggleLiked() = toggle({ it.liked }, { d, v -> d.copy(liked = v) }) { s, v -> graph.repo.setLiked(s, id, v) }
+    fun togglePlayed() { graph.preload.forget(id); toggle({ it.played }, { d, v -> d.copy(played = v) }) { s, v -> graph.repo.setPlayed(s, id, v) } }
+    fun toggleLiked() { graph.preload.forget(id); toggle({ it.liked }, { d, v -> d.copy(liked = v) }) { s, v -> graph.repo.setLiked(s, id, v) } }
 
     private fun toggle(get: (Detail) -> Boolean, set: (Detail, Boolean) -> Detail, save: suspend (at.romeserver.nativ.data.Session, Boolean) -> Unit) {
         val s = graph.sessions.session.value ?: return

@@ -200,6 +200,7 @@ class ScreensTest {
                 "Untertitel" to "Deutsch, Englisch",
                 "Datei" to "MKV · 6,1 GB · 18,4 Mbit/s",
             ),
+            tiles = listOf("Bild" to "4K · DV", "Video" to "HEVC 10 Bit", "Ton" to "DD+ 5.1", "Sprachen" to "DE · EN", "Untertitel" to "DE · EN", "Größe" to "6,1 GB"),
         ),
         ep = EpisodeInfo(
             seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S02E02", still = "img://24", clock = "49:12",
