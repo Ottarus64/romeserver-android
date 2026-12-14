@@ -135,7 +135,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 }
 
 @Composable
-fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}, onRandom: (() -> Unit)? = null) {
+fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}, onRandom: (() -> Unit)? = null, openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = {}) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
@@ -163,6 +163,14 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     LaunchedEffect(tapped) { if (tapped) { kotlinx.coroutines.delay(1_400); tapped = false } }
     val session = graph.sessions.session.value
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
+    // „Bald da“: was man angefragt hat und noch nicht in der Bibliothek ist (aus dem Vermittler, höchstens einmal pro Minute)
+    var soon by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(soonOf(graph.rs.peek<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.first)) }
+    LaunchedEffect(Unit) {
+        val old = graph.rs.peekRaw(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)
+        if (old != null && System.currentTimeMillis() - old.first < 60_000) return@LaunchedEffect
+        if (graph.rs.me.value?.dienste?.seerr == false) return@LaunchedEffect
+        runCatching { graph.rs.get<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ) }.onSuccess { soon = soonOf(it) }
+    }
     HomeContent(
         st, session?.userName.orEmpty(),
         // Folgen (Weiterschauen, Nächste Folgen) öffnen die eigene Folgenseite – als Blatt von unten wie bisher
@@ -180,8 +188,14 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onMore = { k -> onTab(k) },
         onEdit = { open(Route.Settings) },
         onRandom = onRandom,
+        soon = soon,
+        onSoon = { r -> at.romeserver.nativ.feature.requests.requestTap(r, open, openSeerr) },
     )
 }
+
+/** eigene Anfragen, die noch kommen (Admins sehen alle – „Bald da“ zeigt trotzdem nur die eigenen) */
+private fun soonOf(r: at.romeserver.nativ.data.RsRequests?): List<at.romeserver.nativ.data.RsRequest> =
+    r?.eintraege.orEmpty().filter { (it.eigen || !r!!.alle) && it.status in setOf("laedt", "genehmigt", "wartet", "demnaechst") }.take(20)
 
 @Composable
 fun HomeContent(
@@ -199,6 +213,9 @@ fun HomeContent(
     onEdit: () -> Unit = {},
     /** Würfel im Kopf (Zufall); null = keiner */
     onRandom: (() -> Unit)? = null,
+    /** „Bald da“: Angefragtes, das noch kommt – steht über „Kürzlich hinzugefügt“ */
+    soon: List<at.romeserver.nativ.data.RsRequest> = emptyList(),
+    onSoon: (at.romeserver.nativ.data.RsRequest) -> Unit = {},
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -226,21 +243,17 @@ fun HomeContent(
                     item(key = "sk2") { SkeletonRow(CardStyle.POSTER) }
                 }
                 else -> {
-                    items(st.sections, key = { it.key }) { sec ->
-                        Column {
-                            MediaRow(
-                                sec.title, sec.cards, sec.style,
-                                onCard = if (sec.style == CardStyle.LIBRARY) onLibrary else onCard,
-                                onAll = sec.more?.let { k -> { onMore(k) } },
-                                caption = sec.caption,
-                                onPlay = onPlay,
-                            )
-                            // wie bisher: unter den Bibliotheken eine feine Linie
-                            if (sec.style == CardStyle.LIBRARY) {
-                                Box(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
-                            }
+                    // „Bald da“ direkt über „Kürzlich hinzugefügt“: der Weg eines Titels von oben nach unten (Downloads → Bald da → neu da)
+                    val cut = st.sections.indexOfFirst { it.key.startsWith("lat") }.let { if (it < 0) st.sections.size else it }
+                    val before = st.sections.take(cut)
+                    val after = st.sections.drop(cut)
+                    items(before, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay) }
+                    if (soon.isNotEmpty()) item(key = "soon") {
+                        at.romeserver.nativ.feature.requests.Shelf("Bald da", soon, key = { it.id }, caption = "angefragt") { r ->
+                            at.romeserver.nativ.feature.requests.SoonCard(r, 142.dp) { onSoon(r) }
                         }
                     }
+                    items(after, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay) }
                     item(key = "edit") {
                         Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
                             Row(
@@ -292,4 +305,27 @@ fun HomeContent(
 @Composable
 private fun SpotSkeleton(h: Dp) {
     Box(Modifier.fillMaxWidth().height(h).background(Brush.verticalGradient(listOf(Rs.colors.surface, Rs.colors.bg))))
+}
+
+/** eine Reihe der Startseite; unter den Bibliotheken eine feine Linie (wie bisher) */
+@Composable
+private fun HomeSectionView(
+    sec: at.romeserver.nativ.data.HomeSection,
+    onCard: (MediaCard) -> Unit,
+    onLibrary: (MediaCard) -> Unit,
+    onMore: (String) -> Unit,
+    onPlay: (MediaCard) -> Unit,
+) {
+    Column {
+        MediaRow(
+            sec.title, sec.cards, sec.style,
+            onCard = if (sec.style == CardStyle.LIBRARY) onLibrary else onCard,
+            onAll = sec.more?.let { k -> { onMore(k) } },
+            caption = sec.caption,
+            onPlay = onPlay,
+        )
+        if (sec.style == CardStyle.LIBRARY) {
+            Box(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
+        }
+    }
 }

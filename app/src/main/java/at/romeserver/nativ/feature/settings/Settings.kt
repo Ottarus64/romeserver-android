@@ -76,6 +76,10 @@ data class ConnUi(
     val testTailscale: Pair<Boolean, String>? = null,
     val testing: Boolean = false,
     val dirty: Boolean = false,
+    /** Romeserver-Vermittler (Anfragen, Downloads): eingetragen oder leer = automatisch (auto zeigt, welche Adresse dann gilt) */
+    val api: String = "",
+    val apiAuto: String = "",
+    val testApi: Pair<Boolean, String>? = null,
 )
 
 private fun shortAddr(a: String?) = a?.removePrefix("http://").orEmpty()
@@ -88,6 +92,8 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
     var ts by remember { mutableStateOf(shortAddr(graph.conn.tailscale)) }
     var test by remember { mutableStateOf<Pair<Pair<Boolean, String>?, Pair<Boolean, String>?>>(null to null) }
     var testing by remember { mutableStateOf(false) }
+    var api by remember { mutableStateOf(graph.rs.override) }
+    var testApi by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun res(p: at.romeserver.nativ.data.Connection.Probe?): Pair<Boolean, String>? = p?.let {
         if (it.ok) true to "erreichbar · ${it.ms} ms" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") else false to (it.why ?: "nicht erreichbar")
@@ -105,7 +111,9 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
             else -> 0
         },
         local = local, tailscale = ts, testLocal = test.first, testTailscale = test.second, testing = testing,
-        dirty = at.romeserver.nativ.data.Connection.normalize(local) != graph.conn.local || at.romeserver.nativ.data.Connection.normalize(ts) != graph.conn.tailscale,
+        dirty = at.romeserver.nativ.data.Connection.normalize(local) != graph.conn.local || at.romeserver.nativ.data.Connection.normalize(ts) != graph.conn.tailscale ||
+            api.trim() != graph.rs.override,
+        api = api, apiAuto = graph.rs.base()?.takeIf { graph.rs.override.isBlank() }.orEmpty(), testApi = testApi,
     )
     val session = graph.sessions.session.value
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
@@ -122,11 +130,12 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
         rows = rows,
         onLook = graph.look::set,
         onRows = { r -> rows = r; graph.prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply() },
-        onLogout = { graph.sessions.clear() },
+        onLogout = { graph.rs.reset(); graph.sessions.clear() },
         back = back,
         conn = conn,
         onLocal = { local = it; test = null to test.second },
         onTailscale = { ts = it; test = test.first to null },
+        onApi = { api = it; testApi = null },
         // erst prüfen, dann speichern – so sieht man sofort, ob ein Weg stimmt; gespeichert wird auch, wenn einer gerade nicht
         // erreichbar ist (z. B. Tailscale-Adresse zu Hause eingetragen)
         onCheck = {
@@ -135,6 +144,15 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
                 val (a, b) = graph.conn.test(local, ts)
                 test = res(a) to res(b)
                 graph.conn.save(local, ts)
+                // Vermittler: eintragen (leer = automatisch) und gleich nachsehen, ob er antwortet
+                graph.rs.override = api.trim().let { v -> if (v.isEmpty() || v.startsWith("http")) v else "http://$v" }
+                api = graph.rs.override
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                testApi = runCatching { graph.rs.raw("GET", "/ping") }.fold(
+                    { true to "erreichbar · ${android.os.SystemClock.elapsedRealtime() - t0} ms" },
+                    { e -> false to (e.message ?: "nicht erreichbar") },
+                )
+                graph.rs.refreshMe()
                 testing = false
             }
         },
@@ -162,6 +180,7 @@ fun SettingsContent(
     conn: ConnUi = ConnUi(),
     onLocal: (String) -> Unit = {},
     onTailscale: (String) -> Unit = {},
+    onApi: (String) -> Unit = {},
     onCheck: () -> Unit = {},
     play: PlaySettings = PlaySettings(),
     onPlay: (PlaySettings) -> Unit = {},
@@ -217,6 +236,8 @@ fun SettingsContent(
             )
             ConnField("Heimnetz", conn.local, "z. B. 192.168.68.50:8096", conn.testLocal, onLocal)
             ConnField("Tailscale", conn.tailscale, "z. B. 100.101.102.103:8096 oder server.tail1234.ts.net", conn.testTailscale, onTailscale)
+            // Vermittler für Anfragen und Downloads: meist automatisch (gleicher Rechner, Port 8099)
+            ConnField("Vermittler (Anfragen & Downloads)", conn.api, if (conn.apiAuto.isNotEmpty()) "Automatisch · ${conn.apiAuto}" else "Automatisch · Port 8099", conn.testApi, onApi)
             RsButton(
                 if (conn.testing) "Wird geprüft …" else if (conn.dirty) "Prüfen & speichern" else "Erneut prüfen",
                 Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,

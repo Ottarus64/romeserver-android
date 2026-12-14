@@ -210,3 +210,37 @@ data class RandomItem(
     val backdropUrl: String?,
     val logoUrl: String?,
 )
+
+/** Ausgangstitel für Empfehlungen (art „film“/„serie“, TMDB-Nummer, Gewicht) */
+data class Seed(val art: String, val tmdb: Int, val title: String, val weight: Double)
+
+/** Suche in der Bibliothek */
+@Immutable
+data class LibrarySearch(val titles: List<MediaCard> = emptyList(), val episodes: List<MediaCard> = emptyList(), val people: List<PersonCard> = emptyList())
+
+/** Eintrag im Kalender: Folge aus der Bibliothek (kind EPISODE) oder angefragter Titel (kind OTHER, tmdb gesetzt) */
+@Immutable
+data class CalEntry(
+    val id: String,
+    val kind: Kind,
+    val title: String,
+    val sub: String,
+    val imageUrl: String?,
+    val date: java.time.LocalDate,
+    val seriesId: String? = null,
+    val tmdb: Int? = null,
+    val art: String? = null,
+    val poster: String? = null,
+    val status: String = "",
+)
+
+@Immutable
+data class PersonInfo(
+    val name: String = "",
+    val imageUrl: String? = null,
+    val overview: String? = null,
+    val born: String? = null,
+    val died: String? = null,
+    val place: String? = null,
+    val items: List<MediaCard> = emptyList(),
+)

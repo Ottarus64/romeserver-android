@@ -36,6 +36,24 @@ sealed interface Route {
     }
 
     data object Settings : Route { override val key = "settings" }
+
+    /** Seerr-Liste („Alle“, Genre gf-28, Studio st-2, Sender nw-213 …) */
+    data class SeerrList(val list: String, val title: String) : Route { override val key = "sl:$list" }
+
+    /** alle Anfragen (mit Filter, Verwalten) */
+    data object MyRequests : Route { override val key = "requests" }
+
+    /** Downloads (SABnzbd, Sonarr, Radarr) */
+    data object Downloads : Route { override val key = "downloads" }
+
+    /** wer was darf (nur Admin) */
+    data object Rights : Route { override val key = "rights" }
+
+    /** Kalender: neue Folgen der eigenen Serien und Angefragtes, das bald erscheint */
+    data object Calendar : Route { override val key = "calendar" }
+
+    /** Person: Bild, Angaben und was es von ihr in der Bibliothek gibt */
+    data class Person(val id: String, val name: String = "", val imageUrl: String? = null) : Route { override val key = "pe:$id" }
 }
 
 /** Ein eigener Verlauf je Bereich (wie in gewohnten Apps): Wechsel zwischen Start und Merkliste behält, wo man war */

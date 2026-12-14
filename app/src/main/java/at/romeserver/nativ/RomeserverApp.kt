@@ -32,6 +32,8 @@ class AppGraph(val app: Application) {
     val preload = at.romeserver.nativ.data.Preload(this)
     /** Abspielen vorbereiten (Geräteprofil, Abspiel-Infos) */
     val playWarm = at.romeserver.nativ.player.PlayWarm(this)
+    /** Romeserver-Vermittler: Anfragen (Seerr) und Downloads (SABnzbd, Sonarr, Radarr) */
+    val rs = at.romeserver.nativ.data.RsApi(this)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

@@ -120,6 +120,13 @@ fun MainScaffold(graph: AppGraph) {
     val random = remember { at.romeserver.nativ.feature.random.RandomState(graph) }
     var randomOpen by remember { mutableStateOf(false) }
     val openRandom: () -> Unit = remember { { random.opened(); randomOpen = true } }
+    // Anfragen-Blatt eines Seerr-Titels (aus Anfragen, Suche, Kalender) – über allem; Zurück: erst zum vorigen Titel im Blatt
+    val seerr = remember { at.romeserver.nativ.feature.requests.SeerrSheetState(graph) }
+    val openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = remember { { seerr.open(it) } }
+    var reporting by remember { mutableStateOf(false) }
+    var reportBusy by remember { mutableStateOf(false) }
+    var reportErr by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = seerr.isOpen) { if (reporting) reporting = false else if (!seerr.back()) seerr.close() }
     BackHandler(enabled = randomOpen) { randomOpen = false }
     // Finger setzt auf einer Karte auf → Detailseite schon vorbereiten (bis zum Loslassen ist oft schon alles da)
     val prefetch: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
@@ -148,10 +155,17 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, back = { nav.back() })
+                    is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
+                    Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
+                    Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
+                    Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })
+                    Route.Calendar -> at.romeserver.nativ.feature.requests.CalendarRoute(graph, open, openSeerr, back = { nav.back() })
+                    is Route.Person -> at.romeserver.nativ.feature.person.PersonRoute(graph, r, open, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
-                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, onRandom = openRandom)
+                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, onRandom = openRandom, openSeerr = openSeerr)
                         Tab.MERKLISTE -> MerklisteRoute(graph, open, onRandom = openRandom)
-                        else -> ComingSoon(sc.tab)
+                        Tab.ANFRAGEN -> at.romeserver.nativ.feature.requests.RequestsRoute(graph, open, openSeerr, onSearch = { nav.select(Tab.SUCHE) })
+                        Tab.SUCHE -> at.romeserver.nativ.feature.search.SearchRoute(graph, active = nav.tab == Tab.SUCHE, open, openSeerr)
                     }
                 }
             }
@@ -232,6 +246,45 @@ fun MainScaffold(graph: AppGraph) {
                 onPlay = { randomOpen = false; openPrepared(Route.Player(it.id)) },
                 onDetails = { randomOpen = false; openPrepared(Route.Detail(it.id, it.title, it.posterUrl, it.backdropUrl, it.logoUrl)) },
                 onClose = { randomOpen = false },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            seerr.isOpen, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { seerr.close() },
+            )
+        }
+        // Inhalt bleibt beim Schließen stehen, bis das Blatt unten ist
+        var lastSeerr by remember { mutableStateOf(seerr.ui) }
+        if (seerr.isOpen) lastSeerr = seerr.ui
+        androidx.compose.animation.AnimatedVisibility(
+            seerr.isOpen,
+            enter = slideInVertically(tween(360, easing = RsMotion.sheet)) { it },
+            exit = slideOutVertically(tween(260, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            at.romeserver.nativ.feature.requests.SeerrSheetContent(
+                lastSeerr,
+                onClose = { seerr.close() }, onBack = { seerr.back() },
+                onToggle = seerr::toggle, onToggleAll = seerr::toggleAll, on4k = seerr::set4k,
+                onAdvanced = seerr::toggleAdvanced, onAdv = seerr::setAdv, onSend = { seerr.send() },
+                onManage = seerr::manage, onArrSearch = seerr::arrSearch,
+                onReport = { reportErr = null; reporting = true },
+                onOpenLibrary = { jf -> seerr.close(); openPrepared(Route.Detail(at.romeserver.nativ.feature.requests.dashed(jf), lastSeerr.d?.titel.orEmpty(), lastSeerr.d?.poster, null)) },
+                onSimilar = { seerr.push(at.romeserver.nativ.feature.requests.SeerrRef(it.art, it.tmdb, it.titel, it.poster, it.hinter, it.status)) },
+                onLink = { u -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) } },
+            )
+        }
+        if (reporting && seerr.isOpen) {
+            at.romeserver.nativ.feature.requests.ReportDialog(
+                seerr.ui.d?.titel.orEmpty(), busy = reportBusy, error = reportErr,
+                onDismiss = { reporting = false },
+                onSend = { typ, text ->
+                    reportBusy = true
+                    seerr.report(typ, text) { err -> reportBusy = false; if (err == null) reporting = false else reportErr = err }
+                },
             )
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis

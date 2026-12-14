@@ -255,6 +255,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onTrailer = { url ->
             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         },
+        onPerson = { p -> open(Route.Person(p.id, p.name, p.imageUrl)) },
     )
     }
 }
@@ -291,6 +292,7 @@ fun DetailContent(
     onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
     seasonSheet: Boolean = false,
     hintBackdrop: String? = null,
+    onPerson: (at.romeserver.nativ.data.PersonCard) -> Unit = {},
 ) {
     val c = Rs.colors
     val d = st.detail
@@ -360,7 +362,7 @@ fun DetailContent(
             }
             // Medieninfo gleich unter der Beschreibung (Filme/Folgen) – auf einen Blick, was die Datei kann
             d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(bottom = 34.dp)) } }
-            item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people) {} }
+            item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people, onPerson) }
             if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
         }
 

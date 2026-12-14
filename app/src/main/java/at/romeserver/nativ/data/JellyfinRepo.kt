@@ -20,6 +20,7 @@ import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.api.client.extensions.personsApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
@@ -530,6 +531,119 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                     userId = uid, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), sortBy = listOf(ItemSortBy.SORT_NAME), enableImages = false,
                 ),
             ).content.items.orEmpty().mapNotNull { it.name?.ifBlank { null } }
+        }
+    }
+
+    /**
+     * Ausgangstitel für „Für dich“ (Anfragen): zuletzt geschaute Filme, Serien mit zuletzt gesehenen Folgen und die
+     * Merkliste – jeweils mit TMDB-Nummer und Gewicht (kürzlich Gesehenes zählt mehr).
+     */
+    suspend fun forYouSeeds(s: Session): List<Seed> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        fun tmdb(i: BaseItemDto) = i.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()
+        coroutineScope {
+            val movies = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE), filters = listOf(ItemFilter.IS_PLAYED),
+                        sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 5, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            val eps = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.EPISODE), filters = listOf(ItemFilter.IS_PLAYED),
+                        sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 40, enableImages = false)).content.items.orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            val liked = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), filters = listOf(ItemFilter.LIKES),
+                        sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING), limit = 4, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
+                }.getOrDefault(emptyList())
+            }
+            // Serien: nur mit mindestens drei gesehenen Folgen (abgebrochene zählen nicht)
+            val sids = eps.await().groupingBy { it.seriesId }.eachCount().filter { it.key != null && it.value >= 3 }.keys.filterNotNull().take(5)
+            val series = if (sids.isEmpty()) emptyList() else runCatching {
+                api.itemsApi.getItems(GetItemsRequest(userId = uid, ids = sids, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
+            }.getOrDefault(emptyList()).sortedBy { sids.indexOf(it.id) }
+            buildList {
+                movies.await().forEachIndexed { n, i -> tmdb(i)?.let { add(Seed("film", it, i.name.orEmpty(), 3.0 - n * 0.4)) } }
+                series.forEachIndexed { n, i -> tmdb(i)?.let { add(Seed("serie", it, i.name.orEmpty(), 3.2 - n * 0.4)) } }
+                liked.await().forEach { i -> tmdb(i)?.let { add(Seed(if (i.type == BaseItemKind.SERIES) "serie" else "film", it, i.name.orEmpty(), 1.6)) } }
+            }.distinctBy { it.art + it.tmdb }.sortedByDescending { it.weight }
+        }
+    }
+
+    /** Suche in der Bibliothek: Filme und Serien, Folgen, Personen (gleichzeitig gefragt) */
+    suspend fun search(s: Session, q: String): LibrarySearch = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        coroutineScope {
+            val titles = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                        limit = 40, enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty().map { posterCard(api, it) }
+                }.getOrDefault(emptyList())
+            }
+            val eps = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.EPISODE), limit = 12)).content.items.orEmpty().map { wideCard(api, it) }
+                }.getOrDefault(emptyList())
+            }
+            val people = async {
+                runCatching {
+                    api.personsApi.getPersons(org.jellyfin.sdk.model.api.request.GetPersonsRequest(searchTerm = q, limit = 12, userId = uid)).content.items.orEmpty().map { p ->
+                        PersonCard(p.id.toString(), p.name.orEmpty(), null, p.imageTags?.get(ImageType.PRIMARY)?.let { img(api, p.id, ImageType.PRIMARY, it, 300) })
+                    }
+                }.getOrDefault(emptyList())
+            }
+            LibrarySearch(titles.await(), eps.await(), people.await())
+        }
+    }
+
+    /** Kalender: kommende Folgen der Serien in der Bibliothek (Jellyfin kennt sie aus den Metadaten) */
+    suspend fun upcoming(s: Session): List<CalEntry> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val today = java.time.LocalDate.now()
+        api.tvShowsApi.getUpcomingEpisodes(
+            org.jellyfin.sdk.model.api.request.GetUpcomingEpisodesRequest(userId = UUID.fromString(s.userId), limit = 200, enableImageTypes = listOf(ImageType.PRIMARY, ImageType.THUMB, ImageType.BACKDROP), imageTypeLimit = 1),
+        ).content.items.orEmpty().mapNotNull { i ->
+            val d = i.premiereDate?.toLocalDate() ?: return@mapNotNull null
+            if (d.isBefore(today)) return@mapNotNull null
+            val sn = i.parentIndexNumber; val en = i.indexNumber
+            CalEntry(
+                id = i.id.toString(), kind = Kind.EPISODE, title = i.seriesName ?: i.name.orEmpty(),
+                sub = listOfNotNull(if (sn != null && en != null) "S$sn:E$en" else null, i.name?.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(folge|episode) \\d+")) }).joinToString(" · "),
+                imageUrl = wideImage(api, i, false), date = d, seriesId = i.seriesId?.toString(),
+            )
+        }
+    }
+
+    /** Person: Angaben und was es von ihr in der Bibliothek gibt */
+    suspend fun person(s: Session, id: String): PersonInfo = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        val pid = UUID.fromString(id)
+        coroutineScope {
+            val p = async { runCatching { api.userLibraryApi.getItem(itemId = pid, userId = uid).content }.getOrNull() }
+            val items = async {
+                runCatching {
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, personIds = listOf(pid), includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                        sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME), sortOrder = listOf(SortOrder.DESCENDING),
+                        enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty().map { posterCard(api, it) }
+                }.getOrDefault(emptyList())
+            }
+            val i = p.await()
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("d. MMMM yyyy", java.util.Locale.GERMAN)
+            PersonInfo(
+                name = i?.name.orEmpty(),
+                imageUrl = i?.imageTags?.get(ImageType.PRIMARY)?.let { img(api, pid, ImageType.PRIMARY, it, 500) },
+                overview = i?.overview?.ifBlank { null },
+                born = i?.premiereDate?.toLocalDate()?.format(fmt),
+                died = i?.endDate?.toLocalDate()?.format(fmt),
+                place = i?.productionLocations?.firstOrNull(),
+                items = items.await(),
+            )
         }
     }
 
