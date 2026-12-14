@@ -519,17 +519,20 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
 
-        // gesperrt: Entsperren genau dort, wo die Sperre war (oben rechts), nur kurz nach einem Tippen
+        // gesperrt: nach einem Tippen kurz „Entsperren“ unten links, auf der Höhe der Knopfreihe (dort liegt die Sperre)
         AnimatedVisibility(
-            locked && unlockPeek > 0, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = uiDim },
+            locked && unlockPeek > 0, Modifier.align(Alignment.BottomStart).graphicsLayer { alpha = uiDim },
             enter = fadeIn(tween(120)), exit = fadeOut(tween(160)),
         ) {
-            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, top = 18.dp)) {
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
-                        .rsPressable { locked = false; unlockPeek = 0; controls = true; poke++ },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.LockOpen, "Entsperren", tint = Color.White, modifier = Modifier.size(24.dp)) }
+            Row(
+                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 12.dp)
+                    .clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = 0.6f))
+                    .rsPressable { locked = false; unlockPeek = 0; controls = true; poke++ }.padding(start = 14.dp, end = 18.dp, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.LockOpen, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                RsText("Entsperren", Rs.type.button, Color.White)
             }
         }
 
@@ -623,9 +626,7 @@ fun Controls(
                     RsText("Folgen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
                 }
             }
-            // Sperre ganz oben rechts (dort erscheint gesperrt auch das Entsperren) – weg von den Knöpfen unten
-            Spacer(Modifier.width(10.dp))
-            Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, onClick = onLock)
+
         }
         // Mitte: vorherige Folge, 10 s zurück, Abspielen/Pause, 10 s vor, nächste Folge
         if (ui.intro) {
@@ -663,6 +664,7 @@ fun Controls(
                 if (ui.subtitleCount > 0) Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(Menu.SUBTITLES.ordinal) }
                 Round(Icons.Rounded.Speed, "Geschwindigkeit", 44, bg = false) { onMenu(Menu.SPEED.ordinal) }
                 Round(QualityIcon, "Qualität", 44, bg = false) { onMenu(Menu.QUALITY.ordinal) }
+                Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, bg = false, onClick = onLock)
                 Round(Icons.Outlined.Info, "Infos zur Wiedergabe", 44, bg = false, onClick = onInfo)
                 Spacer(Modifier.weight(1f))
                 // nächste Folge: nur das Zeichen, auf ruhiger Fläche

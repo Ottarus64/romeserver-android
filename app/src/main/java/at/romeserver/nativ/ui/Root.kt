@@ -137,6 +137,9 @@ fun MainScaffold(graph: AppGraph) {
             transitionSpec = { transition(initialState, targetState) },
             label = "screen",
         ) { sc ->
+            // jede Seite deckt die darunter ganz ab: beim Übergang bleibt die alte Seite stehen, und Seiten ohne eigenen
+            // Grund (Bibliothek, Einstellungen) ließen sonst Startseite und Spotlight durchscheinen
+            Box(Modifier.fillMaxSize().background(Rs.colors.bg)) {
             holder.SaveableStateProvider("${sc.tab}/${sc.route.key}/${sc.depth}") {
                 val open: (Route) -> Unit = openPrepared
                 when (val r = sc.route) {
@@ -151,6 +154,7 @@ fun MainScaffold(graph: AppGraph) {
                         else -> ComingSoon(sc.tab)
                     }
                 }
+            }
             }
         }
         // Leiste nur auf den Hauptseiten; auf Detailseiten ist sie sofort weg (ohne Bewegung – wie in der bisherigen App).
