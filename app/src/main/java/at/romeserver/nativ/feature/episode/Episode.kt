@@ -112,6 +112,7 @@ import at.romeserver.nativ.feature.detail.CastRow
 import at.romeserver.nativ.feature.detail.MediaTiles
 import at.romeserver.nativ.data.MediaInfo
 import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.layout.onSizeChanged
 import at.romeserver.nativ.feature.detail.EpisodeShelf
 import at.romeserver.nativ.feature.detail.EpisodeShelfSkeleton
 import at.romeserver.nativ.feature.detail.GoldStar
@@ -302,9 +303,13 @@ fun EpisodeContent(
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        val floor = at.romeserver.nativ.design.LocalSheetFloor.current
+        val maxH = LocalConfiguration.current.screenHeightDp.dp - top - 12.dp
         Column(
             Modifier.fillMaxWidth()
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 12.dp)
+                // beim Wischen zur Nachbarfolge nicht kleiner werden (nur wachsen, wenn eine Folge mehr Text hat)
+                .heightIn(min = with(density) { (floor?.px ?: 0).toDp() }.coerceAtMost(maxH), max = maxH)
+                .onSizeChanged { if (floor != null && it.height > floor.px) floor.px = it.height }
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)

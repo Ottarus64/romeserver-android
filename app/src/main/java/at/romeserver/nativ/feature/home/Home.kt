@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -134,7 +135,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 }
 
 @Composable
-fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}) {
+fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}, onRandom: (() -> Unit)? = null) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
@@ -178,6 +179,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onLibrary = { open(Route.Library(it.id, it.title)) },
         onMore = { k -> onTab(k) },
         onEdit = { open(Route.Settings) },
+        onRandom = onRandom,
     )
 }
 
@@ -195,6 +197,8 @@ fun HomeContent(
     onLibrary: (MediaCard) -> Unit = onCard,
     onMore: (String) -> Unit = {},
     onEdit: () -> Unit = {},
+    /** Würfel im Kopf (Zufall); null = keiner */
+    onRandom: (() -> Unit)? = null,
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -272,6 +276,13 @@ fun HomeContent(
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.92f),
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
                 ) { RetryPill(st.checking, onRetry) }
+            }
+            // Zufall: Würfel neben dem Profilbild (wie der Würfel in der bisherigen App)
+            if (onRandom != null && !st.offline) {
+                HeaderCircle(onClick = onRandom) {
+                    Icon(Icons.Rounded.Casino, "Zufall", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.size(10.dp))
             }
             AvatarCircle(avatarUrl, userName, onClick = onLogout, offline = st.offline, dot = st.update)
         }

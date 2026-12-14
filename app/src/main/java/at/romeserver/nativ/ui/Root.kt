@@ -116,6 +116,11 @@ fun MainScaffold(graph: AppGraph) {
             nav.push(r)
         }
     }
+    // Zufall: Blatt von unten über allem (Auswahl bleibt für die ganze Sitzung gemerkt)
+    val random = remember { at.romeserver.nativ.feature.random.RandomState(graph) }
+    var randomOpen by remember { mutableStateOf(false) }
+    val openRandom: () -> Unit = remember { { random.opened(); randomOpen = true } }
+    BackHandler(enabled = randomOpen) { randomOpen = false }
     // Finger setzt auf einer Karte auf → Detailseite schon vorbereiten (bis zum Loslassen ist oft schon alles da)
     val prefetch: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
         { c -> if (c.kind != at.romeserver.nativ.data.Kind.EPISODE) graph.preload.start(c.id, listOf(c.backdropUrl, c.logoUrl, c.imageUrl)) else graph.preload.start(c.id) }
@@ -141,8 +146,8 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
-                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) })
-                        Tab.MERKLISTE -> MerklisteRoute(graph, open)
+                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, onRandom = openRandom)
+                        Tab.MERKLISTE -> MerklisteRoute(graph, open, onRandom = openRandom)
                         else -> ComingSoon(sc.tab)
                     }
                 }
@@ -170,6 +175,9 @@ fun MainScaffold(graph: AppGraph) {
         // hinaus); Nachbarfolgen gleiten darin seitlich (nächste von rechts)
         var lastSheet by remember { mutableStateOf<Route.Episode?>(null) }
         if (sheet != null) lastSheet = sheet
+        // Höhe des Blatts beim Blättern halten; erst nach dem Schließen (Animation vorbei) wieder frei
+        val sheetFloor = remember { at.romeserver.nativ.design.SheetFloor() }
+        androidx.compose.runtime.LaunchedEffect(sheet == null) { if (sheet == null) { kotlinx.coroutines.delay(320); sheetFloor.px = 0 } }
         androidx.compose.animation.AnimatedVisibility(
             sheet != null, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
         ) {
@@ -184,6 +192,7 @@ fun MainScaffold(graph: AppGraph) {
             exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
         ) {
             val r0 = lastSheet ?: return@AnimatedVisibility
+            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalSheetFloor provides sheetFloor) {
             AnimatedContent(
                 targetState = r0,
                 contentKey = { it.key },
@@ -198,6 +207,28 @@ fun MainScaffold(graph: AppGraph) {
                     EpisodeRoute(graph, er, open = openPrepared, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                 }
             }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            randomOpen, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { randomOpen = false },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            randomOpen,
+            enter = slideInVertically(tween(360, easing = RsMotion.sheet)) { it },
+            exit = slideOutVertically(tween(260, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            at.romeserver.nativ.feature.random.RandomContent(
+                random.ui,
+                onPrefs = random::set, onRoll = random::roll, onBack = random::back,
+                onPlay = { randomOpen = false; openPrepared(Route.Player(it.id)) },
+                onDetails = { randomOpen = false; openPrepared(Route.Detail(it.id, it.title, it.posterUrl, it.backdropUrl, it.logoUrl)) },
+                onClose = { randomOpen = false },
+            )
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
         // Seite wird vorbereitet und es dauert (langsame Leitung): nach 250 ms ein feiner Balken ganz oben – sonst nichts

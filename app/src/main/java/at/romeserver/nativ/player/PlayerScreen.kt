@@ -86,6 +86,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import at.romeserver.nativ.data.SkipMode
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -227,7 +229,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     val pp by graph.play.state.collectAsState()
     var fast by remember { mutableStateOf(false) }           // gedrückt halten = 2×
     val scope = rememberCoroutineScope()
-    var controls by remember { mutableStateOf(true) }
+    // beim Start (und bei jeder neuen Folge/jedem Film) ohne Steuerung – erst ein Tippen holt sie
+    var controls by remember { mutableStateOf(false) }
+    LaunchedEffect(ctl.currentId) { controls = false }
+    // Helligkeit wischen: das Bild wird heller, die Bedienung soll es nicht – sie wird im selben Maß gedämpft
+    val baseLight = remember { currentBrightness(ctx as? Activity).let { it * it }.coerceAtLeast(0.02f) }
+    var uiDim by remember { mutableFloatStateOf(1f) }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
@@ -260,7 +267,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         if (controls && ctl.isPlaying && menu == null && panel == null && scrub == null) { delay(3_500); controls = false }
     }
     LaunchedEffect(seekHint) { if (seekHint != null) { delay(650); seekHint = null } }
-    LaunchedEffect(unlockPeek) { if (unlockPeek > 0) { delay(2_500); unlockPeek = 0 } }
+    LaunchedEffect(unlockPeek) { if (unlockPeek > 0) { delay(1_400); unlockPeek = 0 } }
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val activity = ctx as? Activity
@@ -293,6 +300,11 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             },
             update = {
                 it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                // „HDR hell darstellen“ (Android 15+): das System rechnet HDR für diese Fläche auf normalen Kontrast um – auch
+                // wenn der Decoder es nicht kann. Dann folgt das Bild dem Helligkeitsregler wie die Bedienung, statt fest zu bleiben.
+                if (android.os.Build.VERSION.SDK_INT >= 35) {
+                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(if (pp.hdrBright) 1f else 0f)
+                }
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
                 it.subtitleView?.setStyle(
@@ -388,7 +400,9 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             level = left to v
                             if (left) {
                                 // auf der Kurve des Auges wischen, ans Fenster linear (wie der Regler von Android)
-                                activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = (v * v).coerceAtLeast(0.01f) } }
+                                val lin = (v * v).coerceAtLeast(0.01f)
+                                activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = lin } }
+                                uiDim = kotlin.math.sqrt(baseLight / lin.coerceAtLeast(baseLight)).coerceIn(0.5f, 1f)
                             } else {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
@@ -453,7 +467,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(46.dp), color = Rs.colors.accent, strokeWidth = 3.dp)
         }
 
-        AnimatedVisibility(controls && !locked && ctl.error == null && swipe == null, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
+        AnimatedVisibility(controls && !locked && ctl.error == null && swipe == null, Modifier.graphicsLayer { alpha = uiDim }, enter = fadeIn(tween(160)), exit = fadeOut(tween(240))) {
             val src = ctl.source
             Controls(
                 ControlsUi(
@@ -492,19 +506,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
 
-        // Kinomodus: während der Intros ein ruhiger Hinweis oben und „Überspringen“ unten rechts
-        AnimatedVisibility(ctl.intro && !locked, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
-            Row(
-                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = 32.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
-                    .rsPressable { ctl.skipIntros() }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(6.dp))
-                RsText("Zum Film", Rs.type.button, Color(0xFF16171A))
-            }
-        }
+        // Kinomodus: das Intro ist nur wenige Sekunden lang – kein eigener Knopf zum Überspringen
         // gedrückt halten: kleiner Hinweis „2×“ oben
         AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
             Row(
@@ -517,16 +519,17 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
 
-        // gesperrt: kleiner Knopf zum Entsperren
-        AnimatedVisibility(locked && unlockPeek > 0, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
-            Row(
-                Modifier.padding(top = 26.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha = 0.6f))
-                    .rsPressable { locked = false; unlockPeek = 0; controls = true; poke++ }.padding(horizontal = 18.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.LockOpen, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                RsText("Entsperren", Rs.type.button, Color.White)
+        // gesperrt: Entsperren genau dort, wo die Sperre war (oben rechts), nur kurz nach einem Tippen
+        AnimatedVisibility(
+            locked && unlockPeek > 0, Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = uiDim },
+            enter = fadeIn(tween(120)), exit = fadeOut(tween(160)),
+        ) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, top = 18.dp)) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f))
+                        .rsPressable { locked = false; unlockPeek = 0; controls = true; poke++ },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Rounded.LockOpen, "Entsperren", tint = Color.White, modifier = Modifier.size(24.dp)) }
             }
         }
 
@@ -610,10 +613,7 @@ fun Controls(
                 RsText(ui.title, Rs.type.button.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold), Color.White)
                 ui.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), Color.White.copy(alpha = 0.75f)) }
             }
-            // Sperre oben rechts – weg von den Knöpfen, die man unten oft antippt
-            Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, onClick = onLock)
             if (ui.hasEpisodes && !ui.intro) {
-                Spacer(Modifier.width(10.dp))
                 Row(
                     Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onEpisodes).padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -623,6 +623,9 @@ fun Controls(
                     RsText("Folgen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
                 }
             }
+            // Sperre ganz oben rechts (dort erscheint gesperrt auch das Entsperren) – weg von den Knöpfen unten
+            Spacer(Modifier.width(10.dp))
+            Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, onClick = onLock)
         }
         // Mitte: vorherige Folge, 10 s zurück, Abspielen/Pause, 10 s vor, nächste Folge
         if (ui.intro) {
@@ -816,7 +819,7 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
     val shown = eps.filter { it.seasonId == season }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = shown.indexOfFirst { it.id == currentId }.coerceAtLeast(0))
     Column(
-        Modifier.fillMaxHeight().width(420.dp).clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)).background(Color(0xF51B1C20))
+        Modifier.fillMaxHeight().width(480.dp).clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)).background(Color(0xF51B1C20))
             .clickable(remember { MutableInteractionSource() }, indication = null) {}
             .padding(top = 18.dp),
     ) {
@@ -838,10 +841,10 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
                 val now = e.id == currentId
                 Row(
                     Modifier.fillMaxWidth().background(if (now) Color.White.copy(alpha = 0.07f) else Color.Transparent).clickable { if (!now) onPlay(e.id) }
-                        .padding(horizontal = 20.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f))) {
+                    Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f))) {
                         RsImage(e.imageUrl, Modifier.fillMaxSize())
                         e.progress?.let { p ->
                             Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.Black.copy(alpha = 0.45f))) {
@@ -859,9 +862,21 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
                         }
                     }
                     Spacer(Modifier.width(12.dp))
+                    // Folge · Dauer · ★, Titel, dann so viel Beschreibung, wie neben das Bild passt
                     Column(Modifier.weight(1f)) {
-                        RsText(listOfNotNull(e.number.ifEmpty { null }, e.runtime).joinToString(" · "), Rs.type.cardSub, if (now) Rs.colors.accentText else Color.White.copy(alpha = 0.6f))
-                        RsText(e.title, Rs.type.cardTitle.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), Color.White, maxLines = 2)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RsText(listOfNotNull(e.number.ifEmpty { null }, e.runtime).joinToString(" · "), Rs.type.cardSub, if (now) Rs.colors.accentText else Color.White.copy(alpha = 0.6f))
+                            e.rating?.let { r ->
+                                Spacer(Modifier.width(8.dp))
+                                Icon(at.romeserver.nativ.feature.detail.GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(12.dp))
+                                Spacer(Modifier.width(3.dp))
+                                RsText(String.format(java.util.Locale.US, "%.1f", r), Rs.type.cardSub, Color.White.copy(alpha = 0.6f))
+                            }
+                        }
+                        RsText(e.title, Rs.type.cardTitle.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), Color.White, maxLines = 1)
+                        e.overview?.let {
+                            RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 16.5.sp), Color.White.copy(alpha = 0.55f), Modifier.padding(top = 3.dp), maxLines = 3)
+                        }
                     }
                 }
             }

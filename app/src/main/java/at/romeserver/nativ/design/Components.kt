@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +88,13 @@ private fun WarmWhenSeen(card: MediaCard) {
     val warm = LocalWarm.current
     androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(900); warm(card) }
 }
+
+/**
+ * Folgen-Blatt: kleinste Höhe für das Blättern zwischen Folgen. Das Blatt wächst bei einer längeren Folge mit, wird beim
+ * Weiterwischen aber nicht wieder kleiner – sonst änderte es bei jeder Folge seine Größe. Root setzt es beim Schließen zurück.
+ */
+class SheetFloor { var px by androidx.compose.runtime.mutableIntStateOf(0) }
+val LocalSheetFloor = androidx.compose.runtime.staticCompositionLocalOf<SheetFloor?> { null }
 
 /** Abspielen vorbereiten (Spotlight) – Root setzt es */
 val LocalPlayWarm = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }

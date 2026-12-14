@@ -93,6 +93,8 @@ data class EpisodeEntry(
     val runtime: String?,
     val progress: Float?,
     val played: Boolean,
+    val rating: Float? = null,
+    val overview: String? = null,
 )
 
 /** Abschnitt zum Überspringen (Intro, Rückblick, Vorschau, Werbung, Abspann) */
@@ -501,7 +503,7 @@ class PlayerController(
         if (item?.type != BaseItemKind.EPISODE || sid == null) { episodes = emptyList(); return }
         if (episodes.any { it.id == item.id.toString() }) return
         val list = runCatching {
-            withContext(Dispatchers.IO) { api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId)).content.items.orEmpty() }
+            withContext(Dispatchers.IO) { api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, fields = listOf(org.jellyfin.sdk.model.api.ItemFields.OVERVIEW))).content.items.orEmpty() }
         }.getOrDefault(emptyList())
         episodes = list.map { e ->
             val s = e.parentIndexNumber; val n = e.indexNumber
@@ -520,6 +522,8 @@ class PlayerController(
                 runtime = e.runTimeTicks?.let { t -> (t / 600_000_000L).toInt().takeIf { it > 0 }?.let { "$it Min." } },
                 progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
                 played = e.userData?.played == true,
+                rating = e.communityRating?.takeIf { it > 0f },
+                overview = e.overview?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null },
             )
         }
     }

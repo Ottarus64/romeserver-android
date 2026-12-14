@@ -365,6 +365,36 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.MERKLISTE, true, {}) }
     }
 
+    private val rndPick = at.romeserver.nativ.data.RandomItem(
+        id = "r1", title = "Arrival", kind = Kind.MOVIE, year = 2016, rating = 7.9f, extent = "1 Std 56 Min", official = "12",
+        genres = listOf("Science-Fiction", "Drama", "Mystery"),
+        overview = "Als weltweit zwölf rätselhafte Raumschiffe landen, soll die Sprachwissenschaftlerin Louise Banks herausfinden, " +
+            "ob die Besucher in friedlicher Absicht gekommen sind – und stößt dabei auf eine Sprache, die alles verändert.",
+        posterUrl = "img://5", backdropUrl = "img://20", logoUrl = null,
+    )
+
+    @Test fun randomFilter() = shot("40-zufall-auswahl") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(
+            at.romeserver.nativ.feature.random.RandomUi(
+                prefs = at.romeserver.nativ.data.RandomPrefs(type = "Movie", decade = "2010"),
+                genres = listOf("Abenteuer", "Action", "Animation", "Dokumentarfilm", "Drama", "Komödie", "Krimi", "Science-Fiction"),
+            ),
+            {}, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun randomResult() = shot("41-zufall-treffer") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(
+            at.romeserver.nativ.feature.random.RandomUi(
+                page = at.romeserver.nativ.feature.random.RndPage.RESULT, pick = rndPick,
+                reel = listOf("img://3", "img://4", "img://6", "img://7", "img://8"), roll = 1,
+            ),
+            {}, {}, {}, {}, {}, {},
+        )
+    }
+
     /** Romeserver-Intro läuft: keine Zeitleiste, nur der Hinweis */
     @Test
     @Config(qualifiers = "w915dp-h412dp-xxhdpi")
@@ -401,7 +431,8 @@ class ScreensTest {
             val eps = (1..9).map { n ->
                 at.romeserver.nativ.player.EpisodeEntry("e$n", if (n <= 4) "s1" else "s2", if (n <= 4) "Staffel 1" else "Staffel 2", "S${if (n <= 4) 1 else 2}:E$n",
                     listOf("Hallo, Frau Cobel", "Goodbye, Mrs. Selvig", "Who Is Alive?", "Woe's Hollow", "Trojan's Horse")[n % 5], "img://${n + 3}", "${45 + n} Min.",
-                    if (n == 6) 0.4f else null, n < 6)
+                    if (n == 6) 0.4f else null, n < 6, rating = 7.6f + n * 0.1f,
+                    overview = "Mark und seine Kollegen stellen sich den Folgen ihres Aufstands, drinnen wie draußen. Helly ringt mit einer Entscheidung.")
             }
             at.romeserver.nativ.player.EpisodesList(eps, "e6") {}
         }

@@ -178,3 +178,35 @@ data class Session(
     val userId: String,
     val userName: String,
 )
+
+/**
+ * Zufall: was in Frage kommt (gemerkt). src: „wl“ Merkliste · „lib“ ganze Bibliothek; type: „all“ · „Movie“ · „Series“;
+ * decade: „“ alle · „2020“ … · „old“ (vor 1990); minRating 0 = alle.
+ */
+@Immutable
+data class RandomPrefs(
+    val src: String = "lib",
+    val type: String = "all",
+    val genre: String = "",
+    val decade: String = "",
+    val minRating: Int = 0,
+    val unplayed: Boolean = true,
+)
+
+/** Treffer des Würfels: genug für Walze, Angaben und die Knöpfe Abspielen/Details */
+@Immutable
+data class RandomItem(
+    val id: String,
+    val title: String,
+    val kind: Kind,
+    val year: Int?,
+    val rating: Float?,
+    /** „2 Staffeln“ bzw. „2 Std 14 Min“ */
+    val extent: String?,
+    val official: String?,
+    val genres: List<String>,
+    val overview: String?,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val logoUrl: String?,
+)

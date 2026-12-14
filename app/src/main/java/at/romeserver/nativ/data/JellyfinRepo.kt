@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.userApi
@@ -470,6 +471,66 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1)
             got.toLong() * 8_000L / ms
         }.getOrNull()
+    }
+
+    /**
+     * Zufall: ein paar zufällige Treffer nach Auswahl – der Server mischt und filtert, es kommen also nur echte Treffer
+     * (wie in der bisherigen App).
+     */
+    suspend fun randomItems(s: Session, p: RandomPrefs): List<RandomItem> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val years = when (p.decade) {
+            "" -> null
+            "old" -> (1900..1989).toList()
+            else -> p.decade.toIntOrNull()?.let { (it..it + 9).toList() }
+        }
+        val filters = buildList { if (p.src == "wl") add(ItemFilter.LIKES); if (p.unplayed) add(ItemFilter.IS_UNPLAYED) }
+        api.itemsApi.getItems(
+            GetItemsRequest(
+                userId = UUID.fromString(s.userId), recursive = true,
+                includeItemTypes = when (p.type) { "Movie" -> listOf(BaseItemKind.MOVIE); "Series" -> listOf(BaseItemKind.SERIES); else -> listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES) },
+                sortBy = listOf(ItemSortBy.RANDOM), limit = 12,
+                filters = filters.ifEmpty { null },
+                genres = p.genre.ifEmpty { null }?.let { listOf(it) },
+                minCommunityRating = p.minRating.takeIf { it > 0 }?.toDouble(),
+                years = years,
+                fields = listOf(ItemFields.OVERVIEW, ItemFields.GENRES, ItemFields.CHILD_COUNT),
+                enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1,
+            ),
+        ).content.items.orEmpty().map { i ->
+            val mins = i.runTimeTicks?.let { (it / 600_000_000L).toInt() }?.takeIf { it > 0 }
+            RandomItem(
+                id = i.id.toString(), title = i.name.orEmpty(), kind = kindOf(i),
+                year = i.productionYear, rating = i.communityRating?.takeIf { it > 0f },
+                extent = if (i.type == BaseItemKind.SERIES) i.childCount?.takeIf { it > 0 }?.let { if (it == 1) "1 Staffel" else "$it Staffeln" } ?: "Serie"
+                    else mins?.let { if (it >= 60) "${it / 60} Std" + (if (it % 60 > 0) " ${it % 60} Min" else "") else "$it Min" },
+                official = i.officialRating?.ifBlank { null },
+                genres = i.genres.orEmpty().take(3),
+                overview = i.overview?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null },
+                posterUrl = i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 420) },
+                backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
+                logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
+            )
+        }
+    }
+
+    /** Genres zur Auswahl: Merkliste → die dort vorkommen (häufigste zuerst) · Bibliothek → alle (alphabetisch) */
+    suspend fun randomGenres(s: Session, src: String): List<String> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        if (src == "wl") {
+            val its = api.itemsApi.getItems(
+                GetItemsRequest(userId = uid, recursive = true, filters = listOf(ItemFilter.LIKES), fields = listOf(ItemFields.GENRES), enableImages = false, limit = 1000),
+            ).content.items.orEmpty()
+            its.flatMap { it.genres.orEmpty() }.groupingBy { it }.eachCount().entries
+                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key.lowercase() }).map { it.key }
+        } else {
+            api.genresApi.getGenres(
+                org.jellyfin.sdk.model.api.request.GetGenresRequest(
+                    userId = uid, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), sortBy = listOf(ItemSortBy.SORT_NAME), enableImages = false,
+                ),
+            ).content.items.orEmpty().mapNotNull { it.name?.ifBlank { null } }
+        }
     }
 
     /** Medieninfo aus der ersten Version (Medienquelle) des Titels */

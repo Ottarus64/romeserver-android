@@ -87,15 +87,15 @@ class MerklisteViewModel(private val graph: AppGraph) : ViewModel() {
 }
 
 @Composable
-fun MerklisteRoute(graph: AppGraph, open: (Route) -> Unit) {
+fun MerklisteRoute(graph: AppGraph, open: (Route) -> Unit, onRandom: (() -> Unit)? = null) {
     val vm: MerklisteViewModel = viewModel(factory = viewModelFactory { initializer { MerklisteViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.load() }
-    MerklisteContent(st, onFilter = vm::filter, onHidePlayed = vm::hidePlayed, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) })
+    MerklisteContent(st, onFilter = vm::filter, onHidePlayed = vm::hidePlayed, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, onRandom = onRandom)
 }
 
 @Composable
-fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePlayed: () -> Unit, onCard: (MediaCard) -> Unit) {
+fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePlayed: () -> Unit, onCard: (MediaCard) -> Unit, onRandom: (() -> Unit)? = null) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -116,10 +116,10 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
                         RsText("Merkliste", Rs.type.pageTitle, c.text)
                         if (!st.loading) RsText(if (shown.size == 1) "1 Titel" else "${shown.size} Titel", Rs.type.cardSub, c.textDim, Modifier.padding(top = 2.dp))
                     }
-                    // Zufall: einen Titel aus der (gefilterten) Liste öffnen
-                    if (shown.isNotEmpty()) CircleButton(Icons.Rounded.Casino, "Zufall") {
+                    // Zufall: das Würfel-Blatt (mit Auswahl); ohne das (Test) wie bisher einen Titel aus der Liste öffnen
+                    if (shown.isNotEmpty() || onRandom != null) CircleButton(Icons.Rounded.Casino, "Zufall") {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onCard(shown.random())
+                        if (onRandom != null) onRandom() else onCard(shown.random())
                     }
                 }
                 Row(Modifier.padding(top = 14.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
