@@ -226,8 +226,10 @@ fun MainScaffold(graph: AppGraph) {
                 contentKey = { it.key },
                 transitionSpec = {
                     val d = targetState.dir.let { if (it == 0) 1 else it }
-                    (slideInHorizontally(tween(320, easing = RsMotion.sheet)) { w -> d * w } + fadeIn(tween(200))) togetherWith
-                        (slideOutHorizontally(tween(320, easing = RsMotion.sheet)) { w -> -d * w / 3 } + fadeOut(tween(260)))
+                    // deckend schieben statt überblenden: die neue Folge legt sich über die alte, die ein Stück zurückweicht –
+                    // so ist in jedem Moment ein ganzes Blatt da und die Seite darunter (Besetzung …) scheint nicht durch
+                    slideInHorizontally(tween(320, easing = RsMotion.sheet)) { w -> d * w } togetherWith
+                        slideOutHorizontally(tween(320, easing = RsMotion.sheet)) { w -> -d * w / 3 }
                 },
                 label = "folge",
             ) { er ->

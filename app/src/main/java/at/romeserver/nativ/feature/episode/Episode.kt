@@ -364,10 +364,6 @@ fun EpisodeContent(
                         }
                         @Suppress("UNUSED_EXPRESSION") drag
                     }
-                }
-                .graphicsLayer {
-                    translationX = shift.value
-                    alpha = 1f - (abs(shift.value) / with(density) { 360.dp.toPx() }).coerceAtMost(0.25f)
                 },
         ) {
             // Griff
@@ -375,7 +371,15 @@ fun EpisodeContent(
                 Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
             }
             // wächst sanft, falls die Angaben erst nach dem Öffnen kommen (statt zu springen)
-            Column(Modifier.verticalScroll(scroll).animateContentSize(tween(260, easing = RsMotion.standard)).padding(bottom = bottom + 30.dp)) {
+            // beim seitlichen Ziehen wandert nur der Inhalt – das Blatt selbst bleibt deckend stehen, nichts scheint durch
+            Column(
+                Modifier
+                    .graphicsLayer {
+                        translationX = shift.value
+                        alpha = 1f - (abs(shift.value) / with(density) { 360.dp.toPx() }).coerceAtMost(0.25f)
+                    }
+                    .verticalScroll(scroll).animateContentSize(tween(260, easing = RsMotion.standard)).padding(bottom = bottom + 30.dp),
+            ) {
                 // Standbild: Vorschau aus der Karte sofort, das eigentliche Bild blendet darüber ein (meist dieselbe Adresse)
                 Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface2)) {
                     RsImage(hintImage ?: ep?.still, Modifier.fillMaxSize())

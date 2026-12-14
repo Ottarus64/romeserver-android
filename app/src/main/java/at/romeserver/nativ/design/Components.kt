@@ -222,7 +222,7 @@ fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Uni
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
             if (card.playable && onPlay != null) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onPlay),
+                    Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(c.accentFill).clickable(onClick = onPlay),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
