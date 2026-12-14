@@ -631,7 +631,7 @@ class PlayerController(
         }
     }
 
-    /** Angaben zur laufenden Wiedergabe (Infofenster) */
+    /** Angaben zur laufenden Wiedergabe (Infofenster); Dateiname zuletzt */
     fun info(): List<Pair<String, String>> {
         val src = source ?: return emptyList()
         val v = src.selectedVideoStream
@@ -643,8 +643,6 @@ class PlayerController(
                 PlayMethod.DIRECT_STREAM -> "Direkt (neu verpackt)"
                 PlayMethod.TRANSCODE -> "Umgewandelt vom Server"
             })
-            // Dateiname (ohne Ordner) – welche Fassung gerade läuft
-            src.sourceInfo.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }?.let { add("Datei" to it) }
             src.sourceInfo.container?.let { add("Format" to it.uppercase()) }
             v?.let { s ->
                 add("Video" to listOfNotNull(s.codec?.uppercase(), if (s.width != null && s.height != null) "${s.width}×${s.height}" else null,
@@ -659,6 +657,8 @@ class PlayerController(
             src.sourceInfo.bitrate?.let { add("Datenrate" to "%.1f Mbit/s".format(it / 1_000_000f)) }
             graph.bandwidth.measured()?.let { add("Leitung (Tailscale)" to "${it / 1_000_000} Mbit/s gemessen") }
             maxBitrate?.let { add("Begrenzt auf" to "${it / 1_000_000} Mbit/s" + if (quality == 0) " (automatisch)" else "") }
+            // Dateiname ganz unten (ohne Ordner) – welche Fassung gerade läuft; die Karte zeigt sein Ende
+            src.sourceInfo.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }?.let { add(INFO_FILE to it) }
         }
     }
 
@@ -829,3 +829,6 @@ class PlayerController(
         const val SEEK_MS = 10_000L
     }
 }
+
+/** Schlüssel der Dateizeile im Infofenster */
+const val INFO_FILE = "Datei"

@@ -484,7 +484,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 },
                 onBack10 = { ctl.seekBy(-pp.backMs.toLong()); pos = ctl.shownPosition(); poke++ }, onFwd10 = { ctl.seekBy(pp.fwdMs.toLong()); pos = ctl.shownPosition(); poke++ },
                 onNext = { ctl.playNext() }, onPrevious = { ctl.playPrevious() },
-                onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO },
+                onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO; controls = false },
                 onLock = { locked = true; controls = false; unlockPeek++ },
                 scrubPreview = { p, mod -> TrickThumb(ctl, p, 200.dp, mod) },
             )
@@ -547,7 +547,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         ) {
             EpisodesPanel(ctl) { id -> panel = null; ctl.playEpisode(id) }
         }
-        if (panel == Panel.INFO) InfoCard(ctl) { panel = null }
+        // Info: die Bedienelemente gehen weg, damit nichts durch die Karte scheint und sie die volle Höhe hat
+        AnimatedVisibility(panel == Panel.INFO, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) { InfoCard(ctl) { panel = null } }
 
         // nächste Folge: beim Abspann (wenn bekannt) oder am Ende – mit Countdown
         val nx = ctl.next
@@ -890,10 +891,10 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
 @Composable
 private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
     val rows = remember(ctl.source, ctl.tracksVersion, ctl.maxBitrate) { ctl.info() }
-    // oben links, durchscheinend – das Bild bleibt sichtbar; Tippen daneben schließt
-    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
+    // oben links, durchscheinend – das Bild bleibt sichtbar; Tippen daneben schließt. Passt sie nicht, scrollt sie
+    BoxWithConstraints(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         Column(
-            Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, top = 84.dp).width(400.dp)
+            Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, top = 24.dp).width(420.dp).heightIn(max = maxHeight - 48.dp)
                 .clip(RoundedCornerShape(18.dp)).background(Color(0xA6141518)).border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
                 .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(horizontal = 18.dp, vertical = 16.dp),
         ) {
@@ -902,10 +903,20 @@ private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
                 Icon(Icons.Rounded.Close, "Schließen", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(22.dp).clickable(onClick = close))
             }
             Spacer(Modifier.height(8.dp))
-            rows.forEach { (k, v) ->
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    RsText(k, Rs.type.body.copy(fontSize = 14.sp), Color.White.copy(alpha = 0.55f), Modifier.width(112.dp))
-                    RsText(v, Rs.type.body.copy(fontSize = 14.sp), Color.White, Modifier.weight(1f), maxLines = if (k == "Datei") 3 else 2)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                rows.forEach { (k, v) ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
+                        RsText(k, Rs.type.body.copy(fontSize = 14.sp), Color.White.copy(alpha = 0.55f), Modifier.width(112.dp))
+                        if (k == INFO_FILE) {
+                            // Dateiname: eine Zeile, vorne gekürzt – hinten stehen Quelle, Codec und Releasegruppe
+                            androidx.compose.foundation.text.BasicText(
+                                v, Modifier.weight(1f), style = Rs.type.body.copy(fontSize = 14.sp, color = Color.White),
+                                overflow = androidx.compose.ui.text.style.TextOverflow.StartEllipsis, softWrap = false, maxLines = 1,
+                            )
+                        } else {
+                            RsText(v, Rs.type.body.copy(fontSize = 14.sp), Color.White, Modifier.weight(1f), maxLines = 2)
+                        }
+                    }
                 }
             }
         }

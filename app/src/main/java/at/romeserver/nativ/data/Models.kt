@@ -173,6 +173,7 @@ data class MediaInfo(val tiles: List<Pair<String, String>>) {
     companion object {
         const val LANG = "lang"
         const val SUBS = "subs"
+        const val GROUP = "group"
     }
 }
 

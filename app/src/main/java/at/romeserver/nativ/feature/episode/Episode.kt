@@ -42,9 +42,9 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -310,7 +310,7 @@ fun EpisodeContent(
         // feste Höhe: jede Folge gleich groß – beim Wischen ändert sich nichts an der Form, längerer Text scrollt im Blatt
         val screenH = LocalConfiguration.current.screenHeightDp.dp
         val maxH = screenH - top - 12.dp
-        val sheetH = (screenH * 0.84f).coerceIn(560.dp.coerceAtMost(maxH), maxH)
+        val sheetH = (screenH * 0.81f).coerceIn(560.dp.coerceAtMost(maxH), maxH)
         Column(
             Modifier.fillMaxWidth()
                 .height(sheetH)
@@ -389,21 +389,10 @@ fun EpisodeContent(
                     }
                 }
                 Column(Modifier.padding(horizontal = 20.dp)) {
-                    // Serie über dem Titel: antippen führt zur Serie (Platz ist auch beim Laden schon da – nichts springt)
-                    if (onSeries != null) {
-                        Box(Modifier.padding(top = 16.dp).height(24.dp), contentAlignment = Alignment.CenterStart) {
-                            ep?.seriesName?.takeIf { it.isNotBlank() }?.let { name ->
-                                Row(Modifier.clip(RoundedCornerShape(8.dp)).rsPressable(onSeries), verticalAlignment = Alignment.CenterVertically) {
-                                    RsText(name, Rs.type.button.copy(fontSize = 15.5.sp), c.accentText)
-                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Zur Serie", tint = c.accentText, modifier = Modifier.size(20.dp))
-                                }
-                            }
-                        }
-                    }
                     BasicText(
                         d?.title ?: hintTitle,
                         style = TextStyle(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (onSeries != null) 4.dp else 20.dp),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp),
                     )
                     // S01E01 · Dauer · ★ · Datum (Platz reserviert)
                     Row(Modifier.padding(top = 8.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -423,7 +412,7 @@ fun EpisodeContent(
                     }
                     if (d != null) {
                         Spacer(Modifier.height(22.dp))
-                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart)
+                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
                         // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
                         d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
                             MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
@@ -447,17 +436,22 @@ fun EpisodeContent(
     }
 }
 
-/** Knöpfe der Folge: Abspielen/Fortsetzen, Gesehen, Merkliste, ⋮ (Von vorne) – Flächen in der Stimmungsfarbe */
+/**
+ * Knöpfe der Folge: Abspielen/Fortsetzen, Gesehen, Merkliste, Serie, ⋮ (Von vorne) – Flächen in der Stimmungsfarbe.
+ * Etwas kleinere Kreise als beim Film, damit auch fünf Knöpfe in eine Zeile passen; Abspielen gibt notfalls nach.
+ */
 @Composable
-private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit) {
+private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onSeries: (() -> Unit)?) {
     var more by remember { mutableStateOf(false) }
     val resume = d.progress != null && !d.played
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(54.dp), onClick = onPlay)
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 50.dp, active = d.played, onClick = onPlayed)
-        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 50.dp, active = d.liked, onClick = onLiked)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.weight(1f, fill = false).height(54.dp), onClick = onPlay)
+        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
+        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
+        // zur Serie – nur wenn darunter nicht schon die Serie liegt
+        onSeries?.let { CircleButton(Icons.Rounded.Tv, "Zur Serie", size = 48.dp, onClick = it) }
         if (resume) Box {
-            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 50.dp) { more = true }
+            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
                 DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
             }

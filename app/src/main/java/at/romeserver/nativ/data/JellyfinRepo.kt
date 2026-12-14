@@ -696,6 +696,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             if (subs.isNotEmpty()) add(MediaInfo.SUBS to "UT " + subs.filter { !it.isForced }.ifEmpty { subs }.map { short(it.language) }.distinct().take(4).joinToString(" · "))
             rate?.let { add("rate" to "${f1(it / 1e6)} Mbit/s") }
             src.size?.let { add("size" to size(it)) }
+            releaseGroup(src.path ?: src.name)?.let { add(MediaInfo.GROUP to it) }
             if (sources.size > 1) add("versions" to "${sources.size} Versionen")
         }
         return MediaInfo(tiles)
@@ -1013,3 +1014,17 @@ class LoginException(message: String) : Exception(message)
 data class ServerProbe(val url: String?, val errors: List<String>)
 
 data class HomeData(val spotlight: List<SpotItem>, val sections: List<HomeSection>)
+
+/** Kennzeichen eines Release-Namens (Auflösung, Quelle, Codec) – nur dann ist ein „-NAME“ am Ende eine Gruppe und kein „Ant-Man“ */
+private val RELEASE_HINT = Regex("""(?i)\d{3,4}p|blu-?ray|web-?(dl|rip)?|hdtv|dvd|remux|uhd|hevc|avc|[xh]\.?26[45]""")
+private val GROUP_END = Regex("""(?<=[^\s-])-([A-Za-z0-9][A-Za-z0-9_@]{1,23})(?:\[[^\]]*])?$""")
+private val NOT_GROUP = Regex("""(?i)\d+p?|[xh]\.?26[45]|hevc|avc|av1|dl|web|webdl|webrip|hdr10?|dv|sdr|uhd|remux|bluray|aac|dts|ma|hd|atmos|truehd|ddp?\d?|eac3|ac3|flac|german|english|multi|proper|repack|extended|internal|sample""")
+
+/** Releasegruppe aus dem Dateinamen: „…[HEVC]-W4K.mkv“ oder „Film.2001.1080p.BluRay.x264-SPARKS.mkv“ → W4K bzw. SPARKS */
+internal fun releaseGroup(path: String?): String? {
+    var f = path?.substringAfterLast('/')?.substringAfterLast('\\')?.trim() ?: return null
+    if (Regex("""\.[A-Za-z0-9]{2,4}$""").containsMatchIn(f)) f = f.substringBeforeLast('.')
+    val m = GROUP_END.find(f) ?: return null
+    if (!RELEASE_HINT.containsMatchIn(f.substring(0, m.range.first))) return null
+    return m.groupValues[1].takeUnless { NOT_GROUP.matches(it) }
+}
