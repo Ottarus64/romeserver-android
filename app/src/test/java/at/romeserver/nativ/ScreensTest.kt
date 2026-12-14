@@ -155,16 +155,10 @@ class ScreensTest {
         id = "m1", kind = Kind.MOVIE, title = "You Can See Everything", backdropUrl = "img://20", logoUrl = null, posterUrl = "img://3",
         meta = listOf(Meta.Text("2026"), Meta.Text("2h 54m"), Meta.Stars(8.7f), Meta.Critics(97)),
         tagline = "Die Wahrheit hat ihren Preis.",
-        media = MediaInfo(
-            badges = listOf("4K", "Dolby Vision", "Atmos", "7.1", "UT"),
-            rows = listOf(
-                "Video" to "4K (3840×1604) · HEVC · 10 Bit · Dolby Vision · 23,976 fps",
-                "Ton (2)" to "Deutsch · Dolby Digital+ Atmos · 7.1 · Standard",
-                "" to "Englisch · Dolby TrueHD Atmos · 7.1",
-                "Untertitel" to "Deutsch, Englisch, Deutsch (erzwungen)",
-                "Datei" to "MKV · 48,2 GB · 58,9 Mbit/s",
-            ),
-        ),
+        media = MediaInfo(listOf(
+            "res" to "4K", "hdr" to "Dolby Vision", "video" to "HEVC 10 Bit", "audio" to "Dolby TrueHD Atmos 7.1",
+            "lang" to "DE · EN", "subs" to "UT DE · EN", "rate" to "58,9 Mbit/s", "size" to "48,2 GB",
+        )),
         overview = "34 Tage vor ihrer Inhaftierung lädt die berüchtigte Theranos-Gründerin Elizabeth Holmes ein skeptisches Filmteam ein, " +
             "jeden ihrer Schritte zu begleiten. Was als Rechtfertigung gedacht ist, wird zu einem Porträt über Ehrgeiz, Täuschung und " +
             "die Frage, wie viel man sehen kann, wenn man nur hinschaut.",
@@ -195,16 +189,10 @@ class ScreensTest {
     private val episode = movie.copy(
         id = "e2", kind = Kind.EPISODE, title = "Goodbye, Mrs. Selvig", progress = 0.6f, played = false, liked = false, tagline = null,
         overview = "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft. Mark trifft eine Entscheidung, die alles verändert.",
-        media = MediaInfo(
-            badges = listOf("4K", "Dolby Vision", "5.1", "UT"),
-            rows = listOf(
-                "Video" to "4K (3840×2160) · HEVC · 10 Bit · Dolby Vision · 23,976 fps",
-                "Ton" to "Deutsch · Dolby Digital+ · 5.1 · Standard",
-                "Untertitel" to "Deutsch, Englisch",
-                "Datei" to "MKV · 6,1 GB · 18,4 Mbit/s",
-            ),
-            tiles = listOf("Bild" to "4K · DV", "Video" to "HEVC 10 Bit", "Ton" to "DD+ 5.1", "Sprachen" to "DE · EN", "Untertitel" to "DE · EN", "Größe" to "6,1 GB"),
-        ),
+        media = MediaInfo(listOf(
+            "res" to "4K", "hdr" to "Dolby Vision", "video" to "HEVC 10 Bit", "audio" to "Dolby Digital+ 5.1",
+            "lang" to "DE · EN", "subs" to "UT DE · EN", "rate" to "18,4 Mbit/s", "size" to "6,1 GB",
+        )),
         ep = EpisodeInfo(
             seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S02E02", still = "img://24", clock = "49:12",
             date = "24.01.2025", minutes = 49, rating = 8.1f, quality = "4K", positionMs = 1_800_000, runtimeMs = 2_952_000,

@@ -4,6 +4,8 @@ package at.romeserver.nativ.player
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.media.MediaCodecList
+import android.media.MediaFormat
+import androidx.media3.common.ColorInfo
 import android.os.Build
 import android.os.Handler
 import android.view.Display
@@ -63,34 +65,67 @@ object DolbyVision {
         return display.hdrCapabilities?.supportedHdrTypes?.contains(Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) == true
     }
 
-    /** Profil 7 ohne echten DV-Weg → dasselbe Video als HEVC (Basisschicht, HDR10-Farbinfos bleiben erhalten) */
-    fun adapt(context: Context, format: Format): Format {
-        if (profileOf(format) != 7 || nativeProfile7(context)) return format
+    /**
+     * Profil 7 ohne echten DV-Weg → dasselbe Video als HEVC (Basisschicht, HDR10-Farbinfos bleiben erhalten).
+     * Soll das Bild hell (SDR) erscheinen, auch Profil 8 (DV mit HDR10-/HLG-Rückfall): der normale HEVC-Decoder kann es
+     * zuverlässig auf SDR umrechnen, ein Dolby-Vision-Decoder meist nicht.
+     */
+    fun adapt(context: Context, format: Format, toSdr: Boolean = false): Format {
+        val p = profileOf(format)
+        if (!(p == 7 && !nativeProfile7(context)) && !(p == 8 && toSdr)) return format
         return format.buildUpon()
             .setSampleMimeType(MimeTypes.VIDEO_H265)
             .setCodecs(null) // (Profil/Stufe nicht aus dem DV-Kennzeichen ableiten – die Basisschicht ist HEVC Main10)
             .build()
     }
 
-    /** Bildspur-Renderer, der Profil 7 als HEVC behandelt (Auswahl des Decoders, Prüfung, Einrichtung) */
-    class VideoRenderer(private val ctx: Context, builder: MediaCodecVideoRenderer.Builder) : MediaCodecVideoRenderer(builder) {
+    /** HDR-Bild? (PQ/HLG laut Farbangaben, oder Dolby Vision) */
+    private fun isHdr(f: Format) = ColorInfo.isTransferHdr(f.colorInfo) || f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
+        f.codecs.orEmpty().startsWith("dvh") || f.codecs.orEmpty().startsWith("dva")
+
+    /**
+     * Bildspur-Renderer: Profil 7 als HEVC (Auswahl des Decoders, Prüfung, Einrichtung) und – wenn gewünscht – HDR im
+     * Decoder auf SDR umrechnen lassen (Android 12+, MediaFormat.KEY_COLOR_TRANSFER_REQUEST). Ohne das zeigt das Handy
+     * HDR mit fester Helligkeit: in dunklen Szenen viel zu dunkel, und der Regler hellt nur die Bedienung auf. Kann der
+     * Decoder es nicht, bleibt es einfach HDR (kein Fehler).
+     */
+    class VideoRenderer(private val ctx: Context, builder: MediaCodecVideoRenderer.Builder, private val toSdr: () -> Boolean) : MediaCodecVideoRenderer(builder) {
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
-            super.supportsFormat(mediaCodecSelector, adapt(ctx, format))
+            super.supportsFormat(mediaCodecSelector, adapt(ctx, format, toSdr()))
 
         override fun getDecoderInfos(
             mediaCodecSelector: MediaCodecSelector,
             format: Format,
             requiresSecureDecoder: Boolean,
-        ): List<MediaCodecInfo> = super.getDecoderInfos(mediaCodecSelector, adapt(ctx, format), requiresSecureDecoder)
+        ): List<MediaCodecInfo> = super.getDecoderInfos(mediaCodecSelector, adapt(ctx, format, toSdr()), requiresSecureDecoder)
+
+        // HDR-Kennzeichen der Originalspur (nach dem Umschreiben auf HEVC fehlt bei manchen Dateien sonst der Hinweis)
+        private var hdrInput = false
 
         override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
-            formatHolder.format?.let { f -> formatHolder.format = adapt(ctx, f) }
+            formatHolder.format?.let { f -> hdrInput = isHdr(f); formatHolder.format = adapt(ctx, f, toSdr()) }
             return super.onInputFormatChanged(formatHolder)
+        }
+
+        override fun getMediaFormat(
+            format: Format,
+            codecMimeType: String,
+            codecMaxValues: CodecMaxValues,
+            codecOperatingRate: Float,
+            deviceNeedsNoPostProcessWorkaround: Boolean,
+            tunnelingAudioSessionId: Int,
+        ): MediaFormat {
+            val mf = super.getMediaFormat(format, codecMimeType, codecMaxValues, codecOperatingRate, deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId)
+            if (Build.VERSION.SDK_INT >= 31 && toSdr() && (hdrInput || isHdr(format))) {
+                mf.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                Timber.i("HDR → SDR im Decoder angefordert (%s)", codecMimeType)
+            }
+            return mf
         }
     }
 
     /** Standard-Renderer, nur die Bildspur (MediaCodec) durch [VideoRenderer] ersetzt */
-    open class RenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    open class RenderersFactory(context: Context, private val toSdr: () -> Boolean = { false }) : DefaultRenderersFactory(context) {
         override fun buildVideoRenderers(
             context: Context,
             extensionRendererMode: Int,
@@ -118,6 +153,7 @@ object DolbyVision {
                         .setEventHandler(eventHandler)
                         .setEventListener(eventListener)
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
+                    toSdr,
                 )
             }
             out.addAll(built)

@@ -161,16 +161,16 @@ data class Detail(
 )
 
 /**
- * Medieninfo: oben die wichtigen Merkmale als Kapseln (4K · Dolby Vision · Atmos · 5.1 · UT), darunter je Zeile
- * Video, Ton (jede Spur), Untertitel und Datei.
+ * Medieninfo als ruhige graue Kacheln, je Kachel eine Angabe: 4K · Dolby Vision · HEVC 10 Bit · DTS-HD MA 5.1 ·
+ * Sprachen · Untertitel · Bitrate · Größe. (Art, Wert) – die Art erlaubt der Folgenseite, Sprachen/Untertitel auszulassen.
  */
 @Immutable
-data class MediaInfo(
-    val badges: List<String>,
-    val rows: List<Pair<String, String>>,
-    /** kurz als Kacheln (Folgenseite): Bild · Video · Ton · Sprachen · Untertitel · Größe – (Bezeichnung, Wert) */
-    val tiles: List<Pair<String, String>> = emptyList(),
-)
+data class MediaInfo(val tiles: List<Pair<String, String>>) {
+    companion object {
+        const val LANG = "lang"
+        const val SUBS = "subs"
+    }
+}
 
 data class Session(
     val server: String,

@@ -267,6 +267,8 @@ fun SettingsContent(
             ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
             Divider()
             ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
+            Divider()
+            ToggleRow("HDR hell darstellen", "HDR und Dolby Vision folgen dem Helligkeitsregler, statt dunkel zu wirken", play.hdrBright) { onPlay(play.copy(hdrBright = !play.hdrBright)) }
         }
 
         Section("Untertitel")

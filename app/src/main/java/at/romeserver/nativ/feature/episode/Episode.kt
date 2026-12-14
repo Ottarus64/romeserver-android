@@ -109,7 +109,9 @@ import at.romeserver.nativ.design.animated
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.feature.detail.AccentLink
 import at.romeserver.nativ.feature.detail.CastRow
-import at.romeserver.nativ.feature.detail.MediaInfoSection
+import at.romeserver.nativ.feature.detail.MediaTiles
+import at.romeserver.nativ.data.MediaInfo
+import androidx.compose.animation.animateContentSize
 import at.romeserver.nativ.feature.detail.EpisodeShelf
 import at.romeserver.nativ.feature.detail.EpisodeShelfSkeleton
 import at.romeserver.nativ.feature.detail.GoldStar
@@ -219,6 +221,13 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
     val prev = eps?.getOrNull(idx - 1)?.takeIf { idx > 0 }
     val next = eps?.getOrNull(idx + 1)?.takeIf { idx >= 0 }
     val sid = st.detail?.ep?.seriesId?.ifEmpty { null }
+    // Abspielen der Folge schon vorbereiten (Abspiel-Infos liegen bereit, wenn man tippt)
+    LaunchedEffect(st.detail) {
+        if (st.detail == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        graph.playWarm.forget(route.id)
+        graph.playWarm.warm(route.id)
+    }
     // Nachbarfolgen schon vorbereiten: Wischen zeigt sie gleich fertig (Bild, Angaben)
     LaunchedEffect(prev?.id, next?.id) {
         kotlinx.coroutines.delay(600)
@@ -353,48 +362,38 @@ fun EpisodeContent(
                 },
         ) {
             // Griff
-            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
             }
-            Column(Modifier.verticalScroll(scroll).padding(bottom = bottom + 22.dp)) {
+            // wächst sanft, falls die Angaben erst nach dem Öffnen kommen (statt zu springen)
+            Column(Modifier.verticalScroll(scroll).animateContentSize(tween(260, easing = RsMotion.standard)).padding(bottom = bottom + 30.dp)) {
                 // Standbild: Vorschau aus der Karte sofort, das eigentliche Bild blendet darüber ein (meist dieselbe Adresse)
-                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(c.surface2)) {
+                Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface2)) {
                     RsImage(hintImage ?: ep?.still, Modifier.fillMaxSize())
                     ep?.still?.takeIf { it != hintImage }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
                     ep?.clock?.let {
-                        BasicText(it, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em, color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp))
+                        BasicText(it, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em, color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 11.dp))
                     }
                     d?.progress?.takeIf { !d.played }?.let { p ->
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0.02f, 1f)).height(3.dp).background(c.accent))
                     }
                 }
-                // Medien-Kacheln: nur die Werte (1080p · H.264 · DD 5.1 · DE · EN · 609 MB); Platz immer reserviert
-                val tiles = d?.media?.tiles
-                LazyRow(
-                    Modifier.padding(top = 12.dp).height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    userScrollEnabled = tiles != null,
-                ) {
-                    if (tiles == null) items(4) { Box(Modifier.width(70.dp).fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(c.surface)) }
-                    else items(tiles, key = { it.first }) { (_, value) -> MediaTile(value) }
-                }
-                Column(Modifier.padding(horizontal = 18.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp)) {
                     BasicText(
                         d?.title ?: hintTitle,
-                        style = TextStyle(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp),
+                        style = TextStyle(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp),
                     )
                     // S01E01 · Dauer · ★ · Datum (Platz reserviert)
-                    Row(Modifier.padding(top = 6.dp).height(22.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 8.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (ep != null) {
-                            val meta = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = c.textDim)
+                            val meta = TextStyle(fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim)
                             ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta.copy(color = c.accentText, fontWeight = FontWeight.SemiBold)) }
                             ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.", style = meta) }
                             ep.rating?.let { r ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(15.dp))
+                                    Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     BasicText(String.format(java.util.Locale.US, "%.1f", r), style = meta)
                                 }
@@ -403,33 +402,28 @@ fun EpisodeContent(
                         }
                     }
                     if (d != null) {
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(22.dp))
                         EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart)
+                        // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
+                        d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
+                            MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
+                        }
                         d.overview?.let {
                             ExpandableText(
-                                it, Modifier.padding(top = 18.dp), lines = 4,
-                                style = TextStyle(fontSize = 17.sp, lineHeight = 25.5.sp, color = Color(0xFFE8E9EC)),
-                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                it, Modifier.padding(top = 20.dp), lines = 4,
+                                style = TextStyle(fontSize = 17.sp, lineHeight = 26.sp, color = Color(0xFFE8E9EC)),
+                                linkStyle = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
                     } else if (st.error != null) {
-                        RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(top = 18.dp), maxLines = 3)
+                        RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(top = 22.dp), maxLines = 3)
                     } else {
                         // Platzhalter in Knopfhöhe, damit das Blatt beim Laden nicht wächst und springt
-                        Spacer(Modifier.height(18.dp + 52.dp))
+                        Spacer(Modifier.height(22.dp + 54.dp))
                     }
                 }
             }
         }
-    }
-}
-
-/** Kachel der Medieninfo: nur der Wert, ruhig auf heller Fläche */
-@Composable
-private fun MediaTile(value: String) {
-    val c = Rs.colors
-    Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(c.surface).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
-        BasicText(value, maxLines = 1, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
     }
 }
 
@@ -439,11 +433,11 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
     var more by remember { mutableStateOf(false) }
     val resume = d.progress != null && !d.played
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
-        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
+        PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(54.dp), onClick = onPlay)
+        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 50.dp, active = d.played, onClick = onPlayed)
+        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 50.dp, active = d.liked, onClick = onLiked)
         if (resume) Box {
-            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
+            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 50.dp) { more = true }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
                 DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
             }

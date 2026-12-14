@@ -145,7 +145,8 @@ class PlayerController(
     private val api: ApiClient = graph.repo.client(session)
     private val userId = UUID.fromString(session.userId)
     private val resolver = MediaSourceResolver(api)
-    private val profile by lazy { DeviceProfileBuilder().getDeviceProfile() }
+    // einmal je App-Start im Hintergrund ermittelt (PlayWarm) – nicht bei jedem Start erneut alle Decoder abfragen
+    private val profile get() = graph.playWarm.profile
 
     val trackSelector = DefaultTrackSelector(context)
     private val tracks = TrackSelectionHelper(this, trackSelector)
@@ -170,7 +171,8 @@ class PlayerController(
      * Jellyfins FFmpeg-Decoder – DTS, TrueHD, AC-3/E-AC-3 laufen so auch auf Handys ohne eigenen Decoder direkt, statt
      * stumm zu bleiben oder umgewandelt werden zu müssen. Scheitert ein Decoder schon beim Start, nimmt ExoPlayer den nächsten.
      */
-    private val renderers = DolbyVision.RenderersFactory(context)
+    // „HDR hell darstellen“ gilt ab der nächsten Einrichtung des Decoders (also ab dem nächsten Titel)
+    private val renderers = DolbyVision.RenderersFactory(context) { graph.play.value.hdrBright }
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
@@ -233,13 +235,9 @@ class PlayerController(
     private fun away() = (graph.conn.state.value as? at.romeserver.nativ.data.Connection.State.Online)?.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE
 
     private suspend fun cap(): Int? {
-        val q = if (away()) graph.play.value.qAway else graph.play.value.qHome
+        val (q, c) = graph.playWarm.cap()
         quality = q
-        return when {
-            q > 0 -> q
-            q < 0 -> null
-            else -> graph.bandwidth.autoCap()
-        }
+        return c
     }
 
     // ---- Kinomodus (Romeserver-Intro): vor einem Film laufen erst die Intros des Plugins „Local Intros“ ----
@@ -324,10 +322,26 @@ class PlayerController(
         ended = false
         buffering = true
         maxBitrate = cap()
+        // Auf der Detailseite schon vorbereitet? Dann liegen Eintrag, Abspiel-Infos und Intros bereit (nur beim ersten
+        // Start ohne eigene Spurwahl – sonst passt die Anfrage nicht)
+        // (ließ sich dort nichts finden – z. B. Serie ohne Folgen –, wie gewohnt selbst nachfragen)
+        val warm = (if (!asIntro && at == null && audioIndex == null && subtitleIndex == null && !noDirect) graph.playWarm.take(id.toString(), maxBitrate) else null)
+            ?.takeIf { it.target.await() != null }
+        if (warm != null) {
+            val t = warm.target.await()
+            Timber.d("Start aus Vorbereitung: %s → %s", id, t)
+            // Serie: gleich die vorbereitete Folge (statt erst nachzufragen)
+            if (t != null && t != id) { graph.playWarm.adopt(t.toString(), warm); return@coroutineScope load(t, resume = true) }
+        }
         // Eintrag und Abspiel-Infos gleichzeitig holen (spart beim Start eine ganze Runde zum Server); bei einer Serie
         // wird die vorab gestellte Anfrage einfach verworfen
-        val itemD = async { runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull() }
-        val early = async {
+        val itemD = warm?.item ?: async { runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull() }
+        // Intros gleich mit anfragen (statt erst nach dem Eintrag); gebraucht werden sie nur von Anfang an
+        val introsD = warm?.intros ?: if (!asIntro && !introsChecked && graph.play.value.intro) async {
+            runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getIntros(itemId = id, userId = userId).content.items.orEmpty() } }
+                .onFailure { Timber.w(it, "Intros nicht abrufbar") }.getOrDefault(emptyList())
+        } else null
+        val early = warm?.src ?: async {
             resolver.resolveMediaSource(
                 itemId = id, deviceProfile = profile, maxStreamingBitrate = maxBitrate, startTime = at ?: Duration.ZERO,
                 audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex,
@@ -345,7 +359,7 @@ class PlayerController(
                         ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
                 }
             }.getOrNull()
-            early.cancel()
+            early.cancel(); introsD?.cancel()
             if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return@coroutineScope }
             return@coroutineScope load(ep.id, resume = true)
         }
@@ -356,9 +370,7 @@ class PlayerController(
             // wie Jellyfin selbst (Kinomodus): vor Filmen und Folgen, wenn von Anfang an gespielt wird; welche Intros es
             // gibt, entscheidet das Plugin auf dem Server
             if (graph.play.value.intro && (item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && fromZero) {
-                val intros = runCatching {
-                    withContext(Dispatchers.IO) { api.userLibraryApi.getIntros(itemId = id, userId = userId).content.items.orEmpty() }
-                }.onFailure { Timber.w(it, "Intros nicht abrufbar") }.getOrNull().orEmpty()
+                val intros = introsD?.await().orEmpty()
                 Timber.i("Kinomodus: %d Intros für %s", intros.size, id)
                 if (intros.isNotEmpty()) {
                     early.cancel()
@@ -371,6 +383,7 @@ class PlayerController(
                 }
             }
         }
+        if (introsD?.isCompleted == false) introsD.cancel()
         if (asIntro) {
             // Intro: nur abspielen – Titel, Kapitel, Abschnitte, Folgen bleiben die des Films; nichts an den Server melden
             val src = early.await().onFailure { Timber.w(it, "Intro %s nicht abspielbar", id) }.getOrNull() ?: run { return@coroutineScope nextIntroOrMain() }
@@ -418,9 +431,9 @@ class PlayerController(
         startReported = false
         triedReconnect = false
         prepareTrickplay(item, src)
-        player.setMediaItem(mediaItem(src))
+        // gleich an der richtigen Stelle öffnen (nicht erst vorne laden und dann springen)
+        player.setMediaItem(mediaItem(src), start.inWholeMilliseconds)
         player.prepare()
-        if (start > Duration.ZERO) player.seekTo(start.inWholeMilliseconds)
         player.playWhenReady = true
         Timber.d("Wiedergabe %s über %s", id, src.playMethod)
         scope.launch { loadSegments(id) }
@@ -779,6 +792,8 @@ class PlayerController(
 
     /** Player-Seite geht zu: dem Server das Ende melden (läuft im App-Bereich weiter), alles freigeben */
     fun release() {
+        graph.playWarm.released()
+        graph.preload.clear()
         player.pause()
         reportStopped()
         mediaSession.release()

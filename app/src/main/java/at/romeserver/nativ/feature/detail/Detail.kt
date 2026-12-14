@@ -215,6 +215,15 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         mood = m
         graph.look.visited(m)
     }
+    // Abspielen schon vorbereiten, während man liest (Abspiel-Infos, bei Serien die nächste Folge) – „Abspielen“
+    // startet dann ohne Runde zum Server; nach einer Änderung (Gesehen …) neu
+    androidx.compose.runtime.LaunchedEffect(st.detail) {
+        val d = st.detail ?: return@LaunchedEffect
+        if (d.kind != at.romeserver.nativ.data.Kind.MOVIE && d.kind != at.romeserver.nativ.data.Kind.SERIES && d.kind != at.romeserver.nativ.data.Kind.EPISODE) return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        graph.playWarm.forget(d.id)
+        graph.playWarm.warm(d.id)
+    }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {

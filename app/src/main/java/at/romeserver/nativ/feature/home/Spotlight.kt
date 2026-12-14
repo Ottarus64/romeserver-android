@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.romeserver.nativ.data.SpotItem
 import at.romeserver.nativ.design.MetaRow
+import at.romeserver.nativ.design.LocalPlayWarm
 import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsMotion
@@ -93,9 +94,13 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
     }
     // das gezeigte Bild schon vorbereiten (wer tippt, landet sofort auf der fertigen Seite)
     val pre = at.romeserver.nativ.design.LocalPrefetch.current
+    val playWarm = LocalPlayWarm.current
     LaunchedEffect(cur.id) {
         delay(1_200)
         pre(at.romeserver.nativ.data.MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))
+        // bleibt man länger auf dem Titel, auch das Abspielen vorbereiten (Knopf ▶ startet dann sofort)
+        delay(1_800)
+        playWarm(cur.id)
     }
 
     Box(modifier.fillMaxWidth().height(height)) {

@@ -505,61 +505,25 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         }
         fun atmos(s: org.jellyfin.sdk.model.api.MediaStream) = s.profile.orEmpty().contains("Atmos", true) || s.displayTitle.orEmpty().contains("Atmos", true)
         fun ch(n: Int?) = when { n == null -> null; n >= 8 -> "7.1"; n >= 6 -> "5.1"; n == 2 -> "Stereo"; n == 1 -> "Mono"; else -> "$n Kanäle" }
-        fun lang(code: String?): String {
-            val c = code?.lowercase().orEmpty()
-            return LANGS[c] ?: runCatching { java.util.Locale.forLanguageTag(c).getDisplayLanguage(de).takeIf { it.isNotBlank() && it.lowercase() != c } }.getOrNull()
-                ?: if (c.isEmpty() || c == "und") "Unbekannt" else c.uppercase()
-        }
 
+        // „bester“ Ton = meiste Kanäle, Atmos bevorzugt – der steht für die Tonart
         val best = auds.maxByOrNull { (it.channels ?: 0) * 10 + if (atmos(it)) 5 else 0 }
-        val badges = buildList {
-            res?.let { add(it) }
-            range?.let { add(it) }
-            if (auds.any { atmos(it) }) add("Atmos")
-            best?.channels?.let { c -> ch(c)?.takeIf { c >= 6 }?.let { add(it) } }
-            if (subs.isNotEmpty()) add("UT")
-        }
-        val rows = buildList {
-            video?.let { v ->
-                add("Video" to listOfNotNull(
-                    if (v.width != null && v.height != null) "${res ?: ""} (${v.width}×${v.height})".trim() else res,
-                    vcodec(v.codec),
-                    v.bitDepth?.takeIf { it >= 10 }?.let { "$it Bit" },
-                    range,
-                    (v.realFrameRate ?: v.averageFrameRate)?.let { fps -> String.format(de, if (fps % 1f == 0f) "%.0f fps" else "%.3f fps", fps).replace(Regex(",?0+ fps$"), " fps") },
-                ).joinToString(" · "))
-            }
-            auds.forEachIndexed { n, a ->
-                val parts = listOfNotNull(lang(a.language), acodec(a) + (if (atmos(a)) " Atmos" else ""), ch(a.channels), if (a.isDefault) "Standard" else null)
-                add((if (n == 0) (if (auds.size > 1) "Ton (${auds.size})" else "Ton") else "") to parts.joinToString(" · "))
-            }
-            if (subs.isNotEmpty()) {
-                val names = subs.map { s -> lang(s.language) + when { s.isForced -> " (erzwungen)"; s.isHearingImpaired -> " (SDH)"; else -> "" } }
-                val shown = names.distinct()
-                add("Untertitel" to (shown.take(6).joinToString(", ") + if (shown.size > 6) " +${shown.size - 6}" else ""))
-            }
-            add("Datei" to listOfNotNull(
-                src.container?.uppercase()?.substringBefore(','),
-                src.size?.let { b -> if (b >= 1_073_741_824L) "${f1(b / 1_073_741_824.0)} GB" else "${b / 1_048_576} MB" },
-                src.bitrate?.let { "${f1(it / 1e6)} Mbit/s" },
-                if (sources.size > 1) "${sources.size} Versionen" else null,
-            ).joinToString(" · "))
-        }
-        // Kacheln: knapp, eine Angabe je Kachel
         fun short(c: String?) = SHORT[c?.lowercase().orEmpty()] ?: c?.take(2)?.uppercase()?.takeIf { it.isNotBlank() && c.lowercase() != "und" } ?: "?"
-        fun aShort(a: org.jellyfin.sdk.model.api.MediaStream) = when (a.codec?.lowercase()) {
-            "eac3" -> "DD+"; "ac3" -> "DD"; "truehd" -> "TrueHD"; "dts" -> if (a.profile.orEmpty().contains("MA", true)) "DTS-HD MA" else "DTS"
-            else -> acodec(a)
-        } + (if (atmos(a)) " Atmos" else "") + (ch(a.channels)?.let { " $it" } ?: "")
+        fun size(b: Long) = if (b >= 1_073_741_824L) "${f1(b / 1_073_741_824.0)} GB" else "${b / 1_048_576} MB"
+        // Gesamtbitrate der Datei; fehlt sie, wenigstens die des Bildes
+        val rate = (src.bitrate ?: video?.bitRate)?.takeIf { it > 0 }
         val tiles = buildList {
-            res?.let { add("Bild" to (it + (range?.let { r -> " · " + (if (r == "Dolby Vision") "DV" else r) } ?: ""))) }
-            video?.let { v -> vcodec(v.codec)?.let { add("Video" to (it + (v.bitDepth?.takeIf { b -> b >= 10 }?.let { b -> " $b Bit" } ?: ""))) } }
-            best?.let { add("Ton" to aShort(it)) }
-            if (auds.isNotEmpty()) add("Sprachen" to auds.map { short(it.language) }.distinct().joinToString(" · "))
-            if (subs.isNotEmpty()) add("Untertitel" to subs.filter { !it.isForced }.ifEmpty { subs }.map { short(it.language) }.distinct().take(4).joinToString(" · "))
-            src.size?.let { b -> add("Größe" to if (b >= 1_073_741_824L) "${f1(b / 1_073_741_824.0)} GB" else "${b / 1_048_576} MB") }
+            res?.let { add("res" to it) }
+            range?.let { add("hdr" to it) }
+            video?.let { v -> vcodec(v.codec)?.let { add("video" to (it + (v.bitDepth?.takeIf { b -> b >= 10 }?.let { b -> " $b Bit" } ?: ""))) } }
+            best?.let { a -> add("audio" to listOfNotNull(acodec(a) + (if (atmos(a)) " Atmos" else ""), ch(a.channels)).joinToString(" ")) }
+            if (auds.isNotEmpty()) add(MediaInfo.LANG to auds.map { short(it.language) }.distinct().take(4).joinToString(" · "))
+            if (subs.isNotEmpty()) add(MediaInfo.SUBS to "UT " + subs.filter { !it.isForced }.ifEmpty { subs }.map { short(it.language) }.distinct().take(4).joinToString(" · "))
+            rate?.let { add("rate" to "${f1(it / 1e6)} Mbit/s") }
+            src.size?.let { add("size" to size(it)) }
+            if (sources.size > 1) add("versions" to "${sources.size} Versionen")
         }
-        return MediaInfo(badges, rows.filter { it.second.isNotBlank() }, tiles)
+        return MediaInfo(tiles)
     }
 
     /** „Lief sonntags um 21:00“ (beendet) bzw. „Läuft sonntags um 21:00“ – Sendetag und -zeit aus Jellyfin */
@@ -845,15 +809,6 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         "spa" to "ES", "es" to "ES", "ita" to "IT", "it" to "IT", "kor" to "KO", "ko" to "KO", "chi" to "ZH", "zho" to "ZH", "zh" to "ZH",
         "rus" to "RU", "ru" to "RU", "por" to "PT", "pt" to "PT", "dut" to "NL", "nld" to "NL", "nl" to "NL", "tur" to "TR", "pol" to "PL",
         "swe" to "SV", "dan" to "DA", "nor" to "NO", "fin" to "FI", "hin" to "HI", "ara" to "AR", "cze" to "CS", "ces" to "CS", "hun" to "HU",
-    )
-
-    private val LANGS = mapOf(
-        "ger" to "Deutsch", "deu" to "Deutsch", "de" to "Deutsch", "eng" to "Englisch", "en" to "Englisch", "jpn" to "Japanisch", "ja" to "Japanisch",
-        "fre" to "Französisch", "fra" to "Französisch", "fr" to "Französisch", "spa" to "Spanisch", "es" to "Spanisch", "ita" to "Italienisch", "it" to "Italienisch",
-        "kor" to "Koreanisch", "ko" to "Koreanisch", "chi" to "Chinesisch", "zho" to "Chinesisch", "zh" to "Chinesisch", "rus" to "Russisch", "ru" to "Russisch",
-        "por" to "Portugiesisch", "pt" to "Portugiesisch", "dut" to "Niederländisch", "nld" to "Niederländisch", "nl" to "Niederländisch", "tur" to "Türkisch",
-        "pol" to "Polnisch", "swe" to "Schwedisch", "dan" to "Dänisch", "nor" to "Norwegisch", "fin" to "Finnisch", "hin" to "Hindi", "ara" to "Arabisch",
-        "cze" to "Tschechisch", "ces" to "Tschechisch", "hun" to "Ungarisch", "gre" to "Griechisch", "ell" to "Griechisch", "heb" to "Hebräisch",
     )
 
     object Addr {

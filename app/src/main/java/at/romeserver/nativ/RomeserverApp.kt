@@ -30,6 +30,8 @@ class AppGraph(val app: Application) {
     val updater = at.romeserver.nativ.update.Updater(app)
     /** Detailseiten vorbereiten, bevor sie erscheinen */
     val preload = at.romeserver.nativ.data.Preload(this)
+    /** Abspielen vorbereiten (Geräteprofil, Abspiel-Infos) */
+    val playWarm = at.romeserver.nativ.player.PlayWarm(this)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

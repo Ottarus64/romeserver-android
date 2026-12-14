@@ -108,7 +108,8 @@ fun MainScaffold(graph: AppGraph) {
         val hints = when (r) { is Route.Detail -> listOf(r.backdrop, r.logo, r.imageUrl); is Route.Episode -> listOf(r.imageUrl); else -> emptyList() }
         val job = graph.preload.start(id, hints)
         rootScope.launch {
-            kotlinx.coroutines.withTimeoutOrNull(700) { job.await() }
+            // höchstens eine halbe Sekunde warten – meist ist die Seite durch das leise Vorbereiten ohnehin schon fertig
+            kotlinx.coroutines.withTimeoutOrNull(500) { job.await() }
             pending = false
             nav.push(r)
         }
@@ -117,7 +118,11 @@ fun MainScaffold(graph: AppGraph) {
     val prefetch: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
         { c -> if (c.kind != at.romeserver.nativ.data.Kind.EPISODE) graph.preload.start(c.id, listOf(c.backdropUrl, c.logoUrl, c.imageUrl)) else graph.preload.start(c.id) }
     }
-    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPrefetch provides prefetch) {
+    // Karten, die eine Weile im Blick liegen, leise vorbereiten (Folgen: nur das Standbild)
+    val warm: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
+        { c -> if (c.kind != at.romeserver.nativ.data.Kind.EPISODE) graph.preload.warm(c.id, listOf(c.backdropUrl, c.logoUrl, c.imageUrl)) else graph.preload.warm(c.id, listOf(c.imageUrl)) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm, at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) }) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(
             targetState = screen,

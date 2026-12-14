@@ -77,6 +77,19 @@ fun Modifier.rsPressable(onPress: (() -> Unit)?, onClick: () -> Unit): Modifier 
 /** Selbstlaufende Bewegungen (Spotlight-Wechsel); im Bildschirmfoto-Test aus, sonst wird die Oberfläche nie ruhig */
 val LocalAutoPlay = androidx.compose.runtime.staticCompositionLocalOf { true }
 
+/** Karte liegt eine Weile ruhig im Blick → ihre Detailseite leise vorbereiten (Root setzt es; im Test: nichts) */
+val LocalWarm = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) -> Unit> { {} }
+
+/** sichtbar und nicht nur vorbeigescrollt (die Wirkung endet, wenn die Karte den Bildschirm verlässt) */
+@Composable
+private fun WarmWhenSeen(card: MediaCard) {
+    val warm = LocalWarm.current
+    androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(900); warm(card) }
+}
+
+/** Abspielen vorbereiten (Spotlight) – Root setzt es */
+val LocalPlayWarm = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
+
 val LocalPrefetch = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) -> Unit> { {} }
 
 @Composable
@@ -167,6 +180,7 @@ private val CardSub @Composable get() = Rs.type.cardSub.copy(fontSize = 13.5.sp,
 fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null) {
     val c = Rs.colors
     val pre = LocalPrefetch.current
+    WarmWhenSeen(card)
     Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
@@ -200,6 +214,7 @@ fun LibraryCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
 fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     val pre = LocalPrefetch.current
+    WarmWhenSeen(card)
     Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
@@ -221,6 +236,7 @@ fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     val zone = width * 0.36f
     val pre = LocalPrefetch.current
+    WarmWhenSeen(card)
     Column(Modifier.width(width + zone).rsPressable({ pre(card) }, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio((width + zone) / (width * 1.5f))) {
             val big = if (rank >= 10) 0.9f else 1.12f
