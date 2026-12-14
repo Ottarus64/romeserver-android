@@ -455,7 +455,8 @@ private fun ResultPage(ui: RandomUi, it: RandomItem, onRoll: () -> Unit, onBack:
             val center = maxWidth / 2
             Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.42f * shown.value }) {
                 RsImage(it.backdropUrl, Modifier.fillMaxSize(), ground = false)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Transparent, 1f to c.bg)))
+                // oben und unten weich in den Grund – keine harte Kante unter dem Griff
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.bg, 0.16f to Color.Transparent, 0.4f to Color.Transparent, 1f to c.bg)))
             }
             Box(
                 Modifier.fillMaxWidth().height(h + 40.dp)
