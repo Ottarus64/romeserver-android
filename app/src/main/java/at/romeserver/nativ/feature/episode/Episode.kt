@@ -42,6 +42,7 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -196,7 +197,7 @@ class EpisodeViewModel(private val graph: AppGraph, private val id: String, seri
 }
 
 @Composable
-fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, replace: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
+fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, replace: (Route) -> Unit, back: () -> Unit, home: () -> Unit, belowId: String? = null) {
     // Serie schon bekannt (aus der Reihe geöffnet) → ihre Folgenliste liegt evtl. schon im Speicher
     val vm: EpisodeViewModel = viewModel(key = "ep:${route.id}", factory = viewModelFactory { initializer { EpisodeViewModel(graph, route.id, route.seriesHint) } })
     val st by vm.state.collectAsStateWithLifecycle()
@@ -243,7 +244,10 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
             onFromStart = { open(Route.Player(route.id, fromStart = true, audio = st.audio, sub = st.sub)) },
             onPlayed = vm::togglePlayed, onLiked = vm::toggleLiked,
             onAudio = vm::audio, onSub = vm::sub,
-            onSeries = { sid?.let { open(Route.Detail(it, st.detail?.ep?.seriesName.orEmpty(), null, st.detail?.backdropUrl)) } },
+            // „Zur Serie“ nur, wenn darunter nicht schon die Serie liegt (z. B. von der Startseite geöffnet)
+            onSeries = if ((sid ?: route.seriesHint) != null && (sid ?: route.seriesHint) != belowId) {
+                { (sid ?: route.seriesHint)?.let { open(Route.Detail(it, st.detail?.ep?.seriesName.orEmpty(), null, null)) } }
+            } else null,
             onEpisode = { e ->
                 if (e.id == route.id) return@EpisodeContent
                 val i = eps?.indexOfFirst { it.id == e.id } ?: -1
@@ -279,7 +283,7 @@ fun EpisodeContent(
     onLiked: () -> Unit,
     onAudio: (Int) -> Unit,
     onSub: (Int) -> Unit,
-    onSeries: () -> Unit,
+    onSeries: (() -> Unit)?,
     onEpisode: (EpisodeCard) -> Unit,
     onEpisodePlay: (EpisodeCard) -> Unit,
     hasPrev: Boolean = false,
@@ -303,13 +307,13 @@ fun EpisodeContent(
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        val floor = at.romeserver.nativ.design.LocalSheetFloor.current
-        val maxH = LocalConfiguration.current.screenHeightDp.dp - top - 12.dp
+        // feste Höhe: jede Folge gleich groß – beim Wischen ändert sich nichts an der Form, längerer Text scrollt im Blatt
+        val screenH = LocalConfiguration.current.screenHeightDp.dp
+        val maxH = screenH - top - 12.dp
+        val sheetH = (screenH * 0.84f).coerceIn(560.dp.coerceAtMost(maxH), maxH)
         Column(
             Modifier.fillMaxWidth()
-                // beim Wischen zur Nachbarfolge nicht kleiner werden (nur wachsen, wenn eine Folge mehr Text hat)
-                .heightIn(min = with(density) { (floor?.px ?: 0).toDp() }.coerceAtMost(maxH), max = maxH)
-                .onSizeChanged { if (floor != null && it.height > floor.px) floor.px = it.height }
+                .height(sheetH)
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)
@@ -385,10 +389,21 @@ fun EpisodeContent(
                     }
                 }
                 Column(Modifier.padding(horizontal = 20.dp)) {
+                    // Serie über dem Titel: antippen führt zur Serie (Platz ist auch beim Laden schon da – nichts springt)
+                    if (onSeries != null) {
+                        Box(Modifier.padding(top = 16.dp).height(24.dp), contentAlignment = Alignment.CenterStart) {
+                            ep?.seriesName?.takeIf { it.isNotBlank() }?.let { name ->
+                                Row(Modifier.clip(RoundedCornerShape(8.dp)).rsPressable(onSeries), verticalAlignment = Alignment.CenterVertically) {
+                                    RsText(name, Rs.type.button.copy(fontSize = 15.5.sp), c.accentText)
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Zur Serie", tint = c.accentText, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
                     BasicText(
                         d?.title ?: hintTitle,
                         style = TextStyle(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = if (onSeries != null) 4.dp else 20.dp),
                     )
                     // S01E01 · Dauer · ★ · Datum (Platz reserviert)
                     Row(Modifier.padding(top = 8.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {

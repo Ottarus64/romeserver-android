@@ -905,7 +905,7 @@ private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
             rows.forEach { (k, v) ->
                 Row(Modifier.padding(vertical = 4.dp)) {
                     RsText(k, Rs.type.body.copy(fontSize = 14.sp), Color.White.copy(alpha = 0.55f), Modifier.width(112.dp))
-                    RsText(v, Rs.type.body.copy(fontSize = 14.sp), Color.White, Modifier.weight(1f), maxLines = 2)
+                    RsText(v, Rs.type.body.copy(fontSize = 14.sp), Color.White, Modifier.weight(1f), maxLines = if (k == "Datei") 3 else 2)
                 }
             }
         }

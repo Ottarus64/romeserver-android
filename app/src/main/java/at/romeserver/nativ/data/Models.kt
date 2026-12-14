@@ -20,6 +20,10 @@ data class MediaCard(
     val backdropUrl: String? = null,
     /** Logo in der Adresse der Detailseite (lädt beim Antippen mit) */
     val logoUrl: String? = null,
+    /** Wiedergabestelle (Ticks) – „Weiter ansehen“: ausgeblendet bleibt nur, solange nicht weitergeschaut wurde */
+    val pk: Long? = null,
+    /** Folge: ihre Serie (Menü „Zur Serie“) */
+    val seriesId: String? = null,
 )
 
 /** Kartenform einer Reihe (wie im Web: Bibliothek, Querformat, Poster, Rangliste) */

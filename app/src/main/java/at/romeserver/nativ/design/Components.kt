@@ -2,6 +2,7 @@ package at.romeserver.nativ.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -64,16 +65,40 @@ import coil3.request.crossfade
 fun Modifier.rsPressable(onClick: () -> Unit): Modifier = rsPressable(null, onClick)
 
 @Composable
-fun Modifier.rsPressable(onPress: (() -> Unit)?, onClick: () -> Unit): Modifier {
+fun Modifier.rsPressable(onPress: (() -> Unit)?, onClick: () -> Unit): Modifier = rsPressable(onPress, null, onClick)
+
+/** wie oben; onLong: langes Drücken (Menü einer Karte) – mit kurzem Ruck */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.rsPressable(onPress: (() -> Unit)?, onLong: (() -> Unit)?, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     // schon beim Aufsetzen des Fingers (vor dem Loslassen) etwas anstoßen – z. B. die Detailseite vorbereiten
     if (onPress != null) androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed) onPress() }
     val s by animateFloatAsState(if (pressed) 0.965f else 1f, tween(if (pressed) 90 else 180, easing = RsMotion.standard), label = "press")
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return this
         .graphicsLayer { scaleX = s; scaleY = s }
-        .clickable(interactionSource = src, indication = null, onClick = onClick)
+        .then(
+            if (onLong == null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick)
+            else Modifier.combinedClickable(
+                interactionSource = src, indication = null, onClick = onClick,
+                onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong() },
+            ),
+        )
 }
+
+/** Menü einer Karte (langes Drücken): Kopf mit Bild und Titel, darunter die Aktionen – Root zeigt es als Blatt von unten */
+@androidx.compose.runtime.Immutable
+data class CardMenu(val title: String, val subtitle: String?, val imageUrl: String?, val actions: List<MenuAction>)
+
+data class MenuAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val danger: Boolean = false, val onClick: () -> Unit)
+
+/** kurzer Hinweis unten (mit „Rückgängig“) – Root zeigt ihn über der Leiste */
+data class Toast(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null)
+
+val LocalCardMenu = androidx.compose.runtime.staticCompositionLocalOf<(CardMenu) -> Unit> { {} }
+val LocalToast = androidx.compose.runtime.staticCompositionLocalOf<(Toast) -> Unit> { {} }
 
 /** Detailseite beim Aufsetzen des Fingers vorbereiten (die App setzt das; in Tests/Vorschau tut es nichts) */
 /** Selbstlaufende Bewegungen (Spotlight-Wechsel); im Bildschirmfoto-Test aus, sonst wird die Oberfläche nie ruhig */
@@ -88,13 +113,6 @@ private fun WarmWhenSeen(card: MediaCard) {
     val warm = LocalWarm.current
     androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(900); warm(card) }
 }
-
-/**
- * Folgen-Blatt: kleinste Höhe für das Blättern zwischen Folgen. Das Blatt wächst bei einer längeren Folge mit, wird beim
- * Weiterwischen aber nicht wieder kleiner – sonst änderte es bei jeder Folge seine Größe. Root setzt es beim Schließen zurück.
- */
-class SheetFloor { var px by androidx.compose.runtime.mutableIntStateOf(0) }
-val LocalSheetFloor = androidx.compose.runtime.staticCompositionLocalOf<SheetFloor?> { null }
 
 /** Abspielen vorbereiten (Spotlight) – Root setzt es */
 val LocalPlayWarm = androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
@@ -194,11 +212,11 @@ private val CardSub @Composable get() = Rs.type.cardSub.copy(fontSize = 13.5.sp,
 
 /** Querformat-Karte (Weiter ansehen, Als Nächstes): Bild 16:9 mit Fortschritt und kleinem Abspielknopf, Titel/Unterzeile mittig */
 @Composable
-fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null) {
+fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null, onLong: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val c = Rs.colors
     val pre = LocalPrefetch.current
     WarmWhenSeen(card)
-    Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.width(width).rsPressable({ pre(card) }, onLong, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
@@ -296,6 +314,8 @@ fun MediaRow(
     onPlay: ((MediaCard) -> Unit)? = null,
     /** Postergröße: Start 142 dp, Detailseiten 160 dp (wie bisher) */
     cardWidth: Dp = POSTER_W.dp,
+    /** langes Drücken auf eine Querkarte (Menü) */
+    onLong: ((MediaCard) -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
@@ -307,7 +327,8 @@ fun MediaRow(
                 RowStyle.RANK -> itemsIndexed(cards, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, POSTER_W.dp) { onCard(card) } }
                 else -> items(cards, key = { it.id }) { card ->
                     when (style) {
-                        RowStyle.WIDE -> WideCard(card, WIDE_W.dp, { onCard(card) }, onPlay?.let { p -> { p(card) } })
+                        // weich heraus, wenn eine Karte ausgeblendet wird (und wieder hinein beim Rückgängig)
+                        RowStyle.WIDE -> WideCard(card, WIDE_W.dp, { onCard(card) }, onPlay?.let { p -> { p(card) } }, onLong?.let { l -> { l(card) } }, Modifier.animateItem())
                         RowStyle.LIBRARY -> LibraryCard(card, WIDE_W.dp) { onCard(card) }
                         else -> PosterCard(card, cardWidth) { onCard(card) }
                     }

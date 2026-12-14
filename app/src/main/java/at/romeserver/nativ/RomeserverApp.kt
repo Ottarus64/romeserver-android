@@ -34,6 +34,8 @@ class AppGraph(val app: Application) {
     val playWarm = at.romeserver.nativ.player.PlayWarm(this)
     /** Romeserver-Vermittler: Anfragen (Seerr) und Downloads (SABnzbd, Sonarr, Radarr) */
     val rs = at.romeserver.nativ.data.RsApi(this)
+    /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
+    val hide = at.romeserver.nativ.data.HideStore(this)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

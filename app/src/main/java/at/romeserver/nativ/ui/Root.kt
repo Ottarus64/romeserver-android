@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -136,7 +138,17 @@ fun MainScaffold(graph: AppGraph) {
     val warm: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
         { c -> if (c.kind != at.romeserver.nativ.data.Kind.EPISODE) graph.preload.warm(c.id, listOf(c.backdropUrl, c.logoUrl, c.imageUrl)) else graph.preload.warm(c.id, listOf(c.imageUrl)) }
     }
-    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm, at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) }) {
+    // Menü einer Karte (langes Drücken) und kurzer Hinweis mit „Rückgängig“ – über allem
+    var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
+    var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
+    androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
+    BackHandler(enabled = cardMenu != null) { cardMenu = null }
+    androidx.compose.runtime.CompositionLocalProvider(
+        at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm,
+        at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
+        at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
+        at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
+    ) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(
             targetState = screen,
@@ -162,7 +174,7 @@ fun MainScaffold(graph: AppGraph) {
                     Route.Calendar -> at.romeserver.nativ.feature.requests.CalendarRoute(graph, open, openSeerr, back = { nav.back() })
                     is Route.Person -> at.romeserver.nativ.feature.person.PersonRoute(graph, r, open, back = { nav.back() })
                     Route.Root -> when (sc.tab) {
-                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, onRandom = openRandom, openSeerr = openSeerr)
+                        Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, openSeerr = openSeerr)
                         Tab.MERKLISTE -> MerklisteRoute(graph, open, onRandom = openRandom)
                         Tab.ANFRAGEN -> at.romeserver.nativ.feature.requests.RequestsRoute(graph, open, openSeerr, onSearch = { nav.select(Tab.SUCHE) })
                         Tab.SUCHE -> at.romeserver.nativ.feature.search.SearchRoute(graph, active = nav.tab == Tab.SUCHE, open, openSeerr)
@@ -193,9 +205,6 @@ fun MainScaffold(graph: AppGraph) {
         // hinaus); Nachbarfolgen gleiten darin seitlich (nächste von rechts)
         var lastSheet by remember { mutableStateOf<Route.Episode?>(null) }
         if (sheet != null) lastSheet = sheet
-        // Höhe des Blatts beim Blättern halten; erst nach dem Schließen (Animation vorbei) wieder frei
-        val sheetFloor = remember { at.romeserver.nativ.design.SheetFloor() }
-        androidx.compose.runtime.LaunchedEffect(sheet == null) { if (sheet == null) { kotlinx.coroutines.delay(320); sheetFloor.px = 0 } }
         androidx.compose.animation.AnimatedVisibility(
             sheet != null, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
         ) {
@@ -210,7 +219,8 @@ fun MainScaffold(graph: AppGraph) {
             exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
         ) {
             val r0 = lastSheet ?: return@AnimatedVisibility
-            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalSheetFloor provides sheetFloor) {
+            // Seite unter dem Blatt: ist es die Serie selbst, braucht die Folge keinen Weg „Zur Serie“
+            val belowId = (stack.getOrNull(baseIdx) as? Route.Detail)?.id
             AnimatedContent(
                 targetState = r0,
                 contentKey = { it.key },
@@ -222,9 +232,8 @@ fun MainScaffold(graph: AppGraph) {
                 label = "folge",
             ) { er ->
                 holder.SaveableStateProvider("sheet/${er.key}") {
-                    EpisodeRoute(graph, er, open = openPrepared, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
+                    EpisodeRoute(graph, er, open = openPrepared, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() }, belowId = belowId)
                 }
-            }
             }
         }
         androidx.compose.animation.AnimatedVisibility(
@@ -286,6 +295,37 @@ fun MainScaffold(graph: AppGraph) {
                     seerr.report(typ, text) { err -> reportBusy = false; if (err == null) reporting = false else reportErr = err }
                 },
             )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            cardMenu != null, enter = androidx.compose.animation.fadeIn(tween(220)), exit = androidx.compose.animation.fadeOut(tween(200)),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { cardMenu = null },
+            )
+        }
+        var lastMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
+        if (cardMenu != null) lastMenu = cardMenu
+        androidx.compose.animation.AnimatedVisibility(
+            cardMenu != null,
+            enter = slideInVertically(tween(320, easing = RsMotion.sheet)) { it },
+            exit = slideOutVertically(tween(230, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            lastMenu?.let { m -> at.romeserver.nativ.design.CardMenuSheet(m) { cardMenu = null } }
+        }
+        var lastToast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
+        if (toast != null) lastToast = toast
+        androidx.compose.animation.AnimatedVisibility(
+            toast != null, Modifier.align(Alignment.BottomCenter),
+            enter = androidx.compose.animation.fadeIn(tween(200)) + slideInVertically(tween(260, easing = RsMotion.sheet)) { it / 2 },
+            exit = androidx.compose.animation.fadeOut(tween(200)),
+        ) {
+            val nb = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            lastToast?.let { t ->
+                at.romeserver.nativ.design.ToastBar(t, Modifier.padding(start = 12.dp, end = 12.dp, bottom = nb + (if (screen.depth == 1) BarSpace else 0.dp) + 12.dp)) {
+                    toast = null; t.onAction?.invoke()
+                }
+            }
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
         // Seite wird vorbereitet und es dauert (langsame Leitung): nach 250 ms ein feiner Balken ganz oben – sonst nichts

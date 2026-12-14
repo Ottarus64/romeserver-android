@@ -2,6 +2,10 @@ package at.romeserver.nativ
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -562,6 +566,26 @@ class ScreensTest {
             ), loading = false),
             {}, {},
         )
+    }
+
+    /** langes Drücken auf eine Karte von „Weiter ansehen“: Menü; darunter der Hinweis mit „Rückgängig“ */
+    @Test fun cardMenu() = shot("55-karte-menue") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+        at.romeserver.nativ.design.CardMenuSheet(
+            at.romeserver.nativ.design.CardMenu("Severance", "S2:E4 · Woe's Hollow", "img://24", listOf(
+                at.romeserver.nativ.design.MenuAction("Zur Serie", androidx.compose.material.icons.Icons.Rounded.Tv) {},
+                at.romeserver.nativ.design.MenuAction("Aus „Weiter ansehen“ entfernen", androidx.compose.material.icons.Icons.Rounded.RemoveCircleOutline, danger = true) {},
+            )),
+        ) {}
+    }
+
+    @Test fun toast() = shot("56-hinweis-rueckgaengig") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            at.romeserver.nativ.design.ToastBar(at.romeserver.nativ.design.Toast("Aus „Weiter ansehen“ entfernt", "Rückgängig") {}, Modifier.padding(bottom = 104.dp, start = 12.dp, end = 12.dp)) {}
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
     /** Romeserver-Intro läuft: keine Zeitleiste, nur der Hinweis */

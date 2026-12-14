@@ -944,6 +944,8 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             played = i.userData?.played == true,
             kind = kindOf(i),
             playable = true,
+            pk = i.userData?.playbackPositionTicks,
+            seriesId = if (ep) i.seriesId?.toString() else null,
         )
     }
 

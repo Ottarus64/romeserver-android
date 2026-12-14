@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,12 +173,33 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         if (graph.rs.me.value?.dienste?.seerr == false) return@LaunchedEffect
         runCatching { graph.rs.get<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ) }.onSuccess { soon = soonOf(it) }
     }
+    // aus „Weiter ansehen“/„Als Nächstes“ Ausgeblendetes weglassen (leere Reihe → ganz weg)
+    val hidden by graph.hide.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { graph.hide.pull() }
+    val shown = androidx.compose.runtime.remember(st, hidden) {
+        st.copy(sections = st.sections.map { sec ->
+            if (sec.key == "resume" || sec.key == "nextup") sec.copy(cards = sec.cards.filterNot { graph.hide.hidden(hidden, sec.key, it) }) else sec
+        }.filter { it.cards.isNotEmpty() || (it.key != "resume" && it.key != "nextup") })
+    }
+    val menu = at.romeserver.nativ.design.LocalCardMenu.current
+    val toast = at.romeserver.nativ.design.LocalToast.current
     HomeContent(
-        st, session?.userName.orEmpty(),
+        shown, session?.userName.orEmpty(),
         // Folgen (Weiterschauen, Nächste Folgen) öffnen die eigene Folgenseite – als Blatt von unten wie bisher
         onCard = {
-            if (it.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(it.id, it.subtitle?.substringAfter(" · ", "").orEmpty(), it.imageUrl))
+            if (it.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(it.id, it.subtitle?.substringAfter(" · ", "").orEmpty(), it.imageUrl, seriesHint = it.seriesId))
             else open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl))
+        },
+        // langes Drücken: Zur Serie · Aus der Reihe entfernen (mit Rückgängig)
+        onLong = { key, card ->
+            val name = if (key == "resume") "Weiter ansehen" else "Als Nächstes"
+            menu(at.romeserver.nativ.design.CardMenu(card.title, card.subtitle, card.imageUrl, buildList {
+                card.seriesId?.let { sid -> add(at.romeserver.nativ.design.MenuAction("Zur Serie", Icons.Rounded.Tv) { open(Route.Detail(sid, card.title, null, null)) }) }
+                if (key == "resume" || key == "nextup") add(at.romeserver.nativ.design.MenuAction("Aus „$name“ entfernen", Icons.Rounded.RemoveCircleOutline, danger = true) {
+                    graph.hide.hide(key, card)
+                    toast(at.romeserver.nativ.design.Toast("Aus „$name“ entfernt", "Rückgängig") { graph.hide.unhide(key, card.id) })
+                })
+            }))
         },
         onSpot = { open(Route.Detail(it.id, it.title, null, it.backdropUrl, it.logoUrl)) },
         onRetry = retry,
@@ -216,6 +239,8 @@ fun HomeContent(
     /** „Bald da“: Angefragtes, das noch kommt – steht über „Kürzlich hinzugefügt“ */
     soon: List<at.romeserver.nativ.data.RsRequest> = emptyList(),
     onSoon: (at.romeserver.nativ.data.RsRequest) -> Unit = {},
+    /** langes Drücken auf eine Querkarte: (Reihe, Karte) */
+    onLong: (String, MediaCard) -> Unit = { _, _ -> },
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -247,13 +272,13 @@ fun HomeContent(
                     val cut = st.sections.indexOfFirst { it.key.startsWith("lat") }.let { if (it < 0) st.sections.size else it }
                     val before = st.sections.take(cut)
                     val after = st.sections.drop(cut)
-                    items(before, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay) }
+                    items(before, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
                     if (soon.isNotEmpty()) item(key = "soon") {
                         at.romeserver.nativ.feature.requests.Shelf("Bald da", soon, key = { it.id }, caption = "angefragt") { r ->
                             at.romeserver.nativ.feature.requests.SoonCard(r, 142.dp) { onSoon(r) }
                         }
                     }
-                    items(after, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay) }
+                    items(after, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
                     item(key = "edit") {
                         Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
                             Row(
@@ -315,6 +340,7 @@ private fun HomeSectionView(
     onLibrary: (MediaCard) -> Unit,
     onMore: (String) -> Unit,
     onPlay: (MediaCard) -> Unit,
+    onLong: (String, MediaCard) -> Unit,
 ) {
     Column {
         MediaRow(
@@ -323,6 +349,7 @@ private fun HomeSectionView(
             onAll = sec.more?.let { k -> { onMore(k) } },
             caption = sec.caption,
             onPlay = onPlay,
+            onLong = if (sec.style == CardStyle.WIDE) { c -> onLong(sec.key, c) } else null,
         )
         if (sec.style == CardStyle.LIBRARY) {
             Box(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))

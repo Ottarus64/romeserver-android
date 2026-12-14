@@ -643,6 +643,8 @@ class PlayerController(
                 PlayMethod.DIRECT_STREAM -> "Direkt (neu verpackt)"
                 PlayMethod.TRANSCODE -> "Umgewandelt vom Server"
             })
+            // Dateiname (ohne Ordner) – welche Fassung gerade läuft
+            src.sourceInfo.path?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }?.let { add("Datei" to it) }
             src.sourceInfo.container?.let { add("Format" to it.uppercase()) }
             v?.let { s ->
                 add("Video" to listOfNotNull(s.codec?.uppercase(), if (s.width != null && s.height != null) "${s.width}×${s.height}" else null,
