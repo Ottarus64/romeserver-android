@@ -1,6 +1,7 @@
 package at.romeserver.nativ
 
 import android.os.Bundle
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -24,6 +25,10 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val graph = (application as RomeserverApp).graph
+        // schon angemeldet, aber noch keine Wege eingerichtet (Update von einer älteren Version): jetzt nachholen
+        graph.sessions.session.value?.let { s ->
+            if (!graph.conn.enabled) graph.scope.launch { runCatching { graph.conn.autoSetup(s.server) } }
+        }
         setContent {
             // Aussehen aus den Einstellungen; bei „Überall“ trägt die ganze App die Farbe des zuletzt besuchten Titels
             val look by graph.look.look.collectAsState()
@@ -34,5 +39,11 @@ class MainActivity : ComponentActivity() {
                 RomeserverRoot(graph)
             }
         }
+    }
+
+    // nach einer Pause neu prüfen: das Handy kann inzwischen im anderen Netz sein (Android meldet das nach dem Schlafen nicht immer)
+    override fun onResume() {
+        super.onResume()
+        (application as RomeserverApp).graph.conn.onForeground()
     }
 }

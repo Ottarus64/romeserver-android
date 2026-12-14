@@ -81,7 +81,11 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
                 return@launch
             }
             runCatching { graph.repo.login(url, st.user.trim(), st.password) }
-                .onSuccess { graph.sessions.save(it) }
+                .onSuccess {
+                    // Wege einrichten: diese Adresse + (falls von außen angemeldet) die Heimadresse, die der Server nennt
+                    graph.scope.launch { runCatching { graph.conn.autoSetup(url) } }
+                    graph.sessions.save(it)
+                }
                 .onFailure { _state.value = _state.value.copy(busy = false, error = it.message ?: "Anmeldung fehlgeschlagen") }
         }
     }
@@ -133,8 +137,9 @@ fun LoginContent(
     }
 }
 
+/** Eingabefeld der App (Anmeldung, Verbindung) – bg: Fläche, z. B. heller innerhalb einer Karte */
 @Composable
-private fun RsField(
+fun RsField(
     value: String,
     onChange: (String) -> Unit,
     placeholder: String,
@@ -142,6 +147,7 @@ private fun RsField(
     ime: ImeAction,
     secret: Boolean = false,
     onDone: () -> Unit = {},
+    bg: androidx.compose.ui.graphics.Color? = null,
 ) {
     val c = Rs.colors
     BasicTextField(
@@ -156,7 +162,7 @@ private fun RsField(
         modifier = Modifier.fillMaxWidth(),
         decorationBox = { inner ->
             Box(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(bg ?: c.surface).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (value.isEmpty()) RsText(placeholder, Rs.type.body, c.textDim)

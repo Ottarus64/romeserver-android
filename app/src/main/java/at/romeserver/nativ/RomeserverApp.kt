@@ -12,7 +12,9 @@ import coil3.request.crossfade
 /** Einfacher App-Graph ohne DI-Rahmenwerk – wenige, langlebige Bausteine */
 class AppGraph(val app: Application) {
     val sessions = SessionStore(app)
-    val repo = JellyfinRepo(app)
+    /** Heimnetz/Tailscale: welcher Weg zum Server gerade gilt */
+    val conn = at.romeserver.nativ.data.Connection(app)
+    val repo = JellyfinRepo(app, conn)
     val lang = at.romeserver.nativ.player.LangMemory(app)
     val look = at.romeserver.nativ.data.Look(app)
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
@@ -34,6 +36,8 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.3).build() }
+            // Bilder aus Reihen, die noch über den anderen Weg (Heimnetz/Tailscale) geladen wurden, kommen trotzdem an
+            .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.OkHttpClient.Builder().addInterceptor(graph.conn.rewrite).build() })) }
             .crossfade(180)
             .build()
 }

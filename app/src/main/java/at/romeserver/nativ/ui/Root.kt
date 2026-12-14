@@ -31,6 +31,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -119,8 +123,65 @@ fun MainScaffold(graph: AppGraph) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
+        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter))
     }
 }
+
+/**
+ * Kurzer Hinweis oben, wenn sich der Weg zum Server ändert: „Über Tailscale verbunden“ / „Wieder im Heimnetz“ (2,6 s),
+ * und solange der Server nicht erreichbar ist (erst nach 1,5 s – ein kurzes Prüfen soll nicht aufblitzen).
+ */
+@Composable
+private fun ConnectionNotice(graph: AppGraph, modifier: Modifier) {
+    val st by graph.conn.state.collectAsStateWithLifecycle()
+    var note by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var lastKind by remember { mutableStateOf<at.romeserver.nativ.data.Connection.Kind?>(null) }
+    androidx.compose.runtime.LaunchedEffect(st) {
+        when (val s = st) {
+            is at.romeserver.nativ.data.Connection.State.Online -> {
+                val before = lastKind
+                lastKind = s.kind
+                if (before != null && before != s.kind || note?.second == 3) {
+                    note = (if (s.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE) "Über Tailscale verbunden" else "Wieder im Heimnetz") to
+                        (if (s.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE) 2 else 1)
+                    kotlinx.coroutines.delay(2_600)
+                    note = null
+                } else if (note?.second != 3) note = null
+            }
+            at.romeserver.nativ.data.Connection.State.Offline -> {
+                kotlinx.coroutines.delay(1_500)
+                note = "Server nicht erreichbar – wird erneut versucht" to 3
+            }
+            else -> Unit
+        }
+    }
+    ConnectionPill(note?.first, note?.second ?: 0, modifier)
+}
+
+/** Die Pille selbst (zustandslos): Punkt in der Farbe des Weges, kurzer Text; gleitet von oben herein */
+@Composable
+fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
+    var shown by remember { mutableStateOf(text ?: "") }
+    var shownKind by remember { mutableStateOf(kind) }
+    if (text != null) { shown = text; shownKind = kind }
+    androidx.compose.animation.AnimatedVisibility(
+        text != null, modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp),
+        enter = androidx.compose.animation.slideInVertically(tween(320, easing = RsMotion.enter)) { -it * 2 } + fadeIn(tween(200)),
+        exit = androidx.compose.animation.slideOutVertically(tween(260, easing = RsMotion.exit)) { -it * 2 } + fadeOut(tween(200)),
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.shadow(10.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Rs.colors.surface2)
+                .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val dot = when (shownKind) { 1 -> androidx.compose.ui.graphics.Color(0xFF2FBF71); 2 -> androidx.compose.ui.graphics.Color(0xFF5B8DEF); else -> androidx.compose.ui.graphics.Color(0xFFE5484D) }
+            Box(Modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
+            androidx.compose.foundation.layout.Spacer(Modifier.width(9.dp))
+            at.romeserver.nativ.design.RsText(shown, Rs.type.cardTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), Rs.colors.text)
+        }
+    }
+}
+
 
 /**
  * Übergänge: Bereich wechseln = kurzes Überblenden. Detailseite öffnen = sie blendet ein und kommt dabei ganz leicht näher,

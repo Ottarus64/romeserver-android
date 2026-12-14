@@ -120,13 +120,15 @@ data class Quality(val label: String, val bitrate: Int?)
  * Eine gemeinsame Verbindung für alle Wiedergaben: Verbindungen zum Server bleiben offen (keine neue Verschlüsselung je Folge,
  * schnellerer Start beim Weiterschalten); großzügige Wartezeit beim Lesen, weil der Server beim Umwandeln erst anlaufen muss.
  */
-private val http: OkHttpClient by lazy {
-    OkHttpClient.Builder()
+private var httpClient: OkHttpClient? = null
+
+private fun http(graph: AppGraph): OkHttpClient = httpClient ?: OkHttpClient.Builder()
+        // Heimnetz ↔ Tailscale: das Video kommt nach einem Wechsel über den neuen Weg
+        .addInterceptor(graph.conn.rewrite)
         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .build()
-}
+        .build().also { httpClient = it }
 
 class PlayerController(
     private val context: Context,
@@ -157,7 +159,7 @@ class PlayerController(
 
     // Anfragen an den eigenen Server bekommen die Anmeldung als Kopfzeile (nicht in der Adresse)
     private val dataSource = ResolvingDataSource.Factory(
-        DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http).setUserAgent("Romeserver/${BuildConfig.VERSION_NAME}")),
+        DefaultDataSource.Factory(context, OkHttpDataSource.Factory(http(graph)).setUserAgent("Romeserver/${BuildConfig.VERSION_NAME}")),
     ) { spec ->
         if (spec.uri.authority == api.baseUrl?.toUri()?.authority) spec.withRequestHeaders(mapOf("Authorization" to authHeader())) else spec
     }
@@ -238,6 +240,31 @@ class PlayerController(
 
     override val mediaSourceOrNull: JellyfinMediaSource? get() = source
     override val playerOrNull: Player get() = player
+
+    // ---- Springen ----
+    // Während eines Sprungs zeigt die Zeitleiste das Ziel, bis der Player dort wirklich spielt. Vorher sprang sie nach dem
+    // Loslassen kurz an die alte Stelle zurück (die Anzeige liest die Zeit nur alle 200 ms) und dann wieder nach vorne.
+    private var seekTarget: Long? = null
+    private var seekAt = 0L
+
+    fun seek(ms: Long) {
+        val d = player.duration
+        val t = if (d > 0) ms.coerceIn(0L, d) else ms.coerceAtLeast(0L)
+        seekTarget = t
+        seekAt = android.os.SystemClock.uptimeMillis()
+        player.seekTo(t)
+    }
+
+    /** ±10 s: mehrmals schnell hintereinander zählt vom letzten Ziel aus, nicht von der noch alten Stelle */
+    fun seekBy(delta: Long) = seek((seekTarget ?: player.currentPosition) + delta)
+
+    fun shownPosition(): Long {
+        val p = player.currentPosition
+        val t = seekTarget ?: return p
+        val settled = player.playbackState == Player.STATE_READY && kotlin.math.abs(p - t) < 1_500
+        if (settled || android.os.SystemClock.uptimeMillis() - seekAt > 4_000) { seekTarget = null; return p }
+        return t
+    }
 
     init {
         scope.launch { load(UUID.fromString(itemId), resume = !fromStart, audioIndex = startAudio, subtitleIndex = startSub, learn = startAudio != null || startSub != null) }

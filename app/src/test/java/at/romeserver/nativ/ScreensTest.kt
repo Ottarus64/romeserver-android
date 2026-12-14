@@ -31,6 +31,8 @@ import at.romeserver.nativ.design.RsColors
 import at.romeserver.nativ.feature.library.LibraryContent
 import at.romeserver.nativ.feature.library.LibraryState
 import at.romeserver.nativ.feature.settings.SettingsContent
+import at.romeserver.nativ.feature.settings.ConnUi
+import at.romeserver.nativ.ui.ConnectionPill
 import at.romeserver.nativ.data.Detail
 import at.romeserver.nativ.data.EpisodeCard
 import at.romeserver.nativ.data.Kind
@@ -270,6 +272,21 @@ class ScreensTest {
 
     @Test fun episodeLoading() = shot("25-folge-laedt") {
         EpisodeContent(EpisodeState(), "Goodbye, Mrs. Selvig", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun settingsConnection() = shot("28-einstellungen-verbindung") {
+        SettingsContent(
+            LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+            conn = ConnUi(
+                status = "Über Tailscale · 84 ms", kind = 2, local = "192.168.68.50:8096", tailscale = "romeserver.tail4f2a.ts.net:8096",
+                testLocal = false to "keine Antwort", testTailscale = true to "erreichbar · 84 ms · Romeserver",
+            ),
+        )
+    }
+
+    @Test fun connectionPill() = shot("29-hinweis-tailscale") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize()) { ConnectionPill("Über Tailscale verbunden", 2, Modifier.align(Alignment.TopCenter)) }
     }
 
     @Test fun detailLoading() = shot("09-detail-laedt") {

@@ -218,7 +218,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     // Zeit regelmäßig ablesen (flüssig genug für die Zeitleiste, ohne den Player zu belasten)
     LaunchedEffect(ctl) {
         while (true) {
-            pos = ctl.player.currentPosition
+            pos = ctl.shownPosition()
             buf = ctl.player.bufferedPosition
             dur = ctl.player.duration.coerceAtLeast(0L)
             delay(if (controls || swipe != null) 200 else 500)
@@ -277,8 +277,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             onDoubleTap = { o ->
                                 if (locked) { unlockPeek++; return@detectTapGestures }
                                 when {
-                                    o.x < w * 0.38f -> { ctl.player.seekBack(); seekHint = -1 to ((seekHint?.takeIf { it.first < 0 }?.second ?: 0) + 1) }
-                                    o.x > w * 0.62f -> { ctl.player.seekForward(); seekHint = 1 to ((seekHint?.takeIf { it.first > 0 }?.second ?: 0) + 1) }
+                                    o.x < w * 0.38f -> { ctl.seekBy(-10_000); pos = ctl.shownPosition(); seekHint = -1 to ((seekHint?.takeIf { it.first < 0 }?.second ?: 0) + 1) }
+                                    o.x > w * 0.62f -> { ctl.seekBy(10_000); pos = ctl.shownPosition(); seekHint = 1 to ((seekHint?.takeIf { it.first > 0 }?.second ?: 0) + 1) }
                                     else -> if (ctl.player.isPlaying) ctl.player.pause() else ctl.player.play()
                                 }
                                 poke++
@@ -293,10 +293,10 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                         detectHorizontalDragGestures(
                             onDragStart = { o ->
                                 edge = o.x < w * 0.06f || o.x > w * 0.94f       // Ränder frei lassen (Zurück-Geste des Systems)
-                                startPos = ctl.player.currentPosition; dx = 0f
+                                startPos = ctl.shownPosition(); dx = 0f
                                 if (!edge) swipe = startPos to 0L
                             },
-                            onDragEnd = { swipe?.let { (t, _) -> ctl.player.seekTo(t) }; swipe = null; poke++ },
+                            onDragEnd = { swipe?.let { (t, _) -> ctl.seek(t); pos = t }; swipe = null; poke++ },
                             onDragCancel = { swipe = null },
                         ) { ch, d ->
                             if (edge) return@detectHorizontalDragGestures
@@ -401,14 +401,14 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                     hasNext = ctl.next != null, hasPrevious = ctl.previous != null, hasEpisodes = ctl.episodes.size > 1, hasChapters = ctl.chapters.size > 1,
                     chapterMarks = if (dur > 0) ctl.chapters.map { it.startMs.toFloat() / dur }.filter { it > 0.005f && it < 0.995f } else emptyList(),
                 ),
-                pos, buf, dur, scrub, onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.player.seekTo(v); scrub = null; poke++ },
+                pos, buf, dur, scrub, onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.seek(v); pos = v; scrub = null; poke++ },
                 zoom = zoom, onZoom = { zoom = !zoom; graph.prefs.edit().putBoolean("rs-zoom", zoom).apply(); poke++ },
                 onMenu = { menu = Menu.entries[it]; poke++ }, back = back,
                 onPlayPause = {
-                    if (ctl.player.isPlaying) ctl.player.pause() else { if (ctl.ended) ctl.player.seekTo(0); ctl.player.play() }
+                    if (ctl.player.isPlaying) ctl.player.pause() else { if (ctl.ended) { ctl.seek(0); pos = 0 }; ctl.player.play() }
                     poke++
                 },
-                onBack10 = { ctl.player.seekBack(); poke++ }, onFwd10 = { ctl.player.seekForward(); poke++ },
+                onBack10 = { ctl.seekBy(-10_000); pos = ctl.shownPosition(); poke++ }, onFwd10 = { ctl.seekBy(10_000); pos = ctl.shownPosition(); poke++ },
                 onNext = { ctl.playNext() }, onPrevious = { ctl.playPrevious() },
                 onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO },
                 onLock = { locked = true; controls = false; unlockPeek++ },
@@ -423,7 +423,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
                     .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
-                    .rsPressable { ctl.player.seekTo(s.endMs) }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
+                    .rsPressable { ctl.seek(s.endMs) }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
@@ -549,9 +549,11 @@ fun Controls(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 12.dp)) {
             val shown = scrub ?: pos
             Row(verticalAlignment = Alignment.CenterVertically) {
-                RsText(time(shown), Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White, Modifier.width(64.dp))
+                // feste Breiten und gleich breite Ziffern: die Leiste ändert ihre Länge nie (auch nicht bei „1:00:00“)
+                val num = Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+                RsText(time(shown), num, Color.White, Modifier.width(70.dp))
                 SeekBar(shown, buf, dur, ui.chapterMarks, scrub != null, Modifier.weight(1f), onScrub, onScrubEnd, scrubPreview)
-                RsText("−" + time((dur - shown).coerceAtLeast(0)), Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.8f), Modifier.width(72.dp).padding(start = 10.dp))
+                RsText("−" + time((dur - shown).coerceAtLeast(0)), num, Color.White.copy(alpha = 0.8f), Modifier.width(82.dp).padding(start = 10.dp))
             }
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (ui.audioCount > 1) Round(Icons.Rounded.Audiotrack, "Tonspur", 44, bg = false) { onMenu(Menu.AUDIO.ordinal) }
@@ -686,7 +688,7 @@ private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Uni
         Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.maxBitrate, { if (q.bitrate != ctl.maxBitrate) ctl.changeQuality(q.bitrate); close() }) }
         Menu.CHAPTERS -> {
             val cur = ctl.chapters.indexOfLast { it.startMs <= pos }
-            ctl.chapters.mapIndexed { i, c -> Triple("${time(c.startMs)}   ${c.name}", i == cur, { ctl.player.seekTo(c.startMs); close() }) }
+            ctl.chapters.mapIndexed { i, c -> Triple("${time(c.startMs)}   ${c.name}", i == cur, { ctl.seek(c.startMs); close() }) }
         }
     }
     val title = when (m) { Menu.AUDIO -> "Tonspur"; Menu.SUBTITLES -> "Untertitel"; Menu.SPEED -> "Geschwindigkeit"; Menu.QUALITY -> "Qualität"; Menu.CHAPTERS -> "Kapitel" }

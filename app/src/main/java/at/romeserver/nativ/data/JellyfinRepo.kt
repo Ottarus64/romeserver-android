@@ -44,7 +44,7 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 
 /** Alles, was die App vom Jellyfin-Server holt. Gibt nur eigene, schlanke Modelle nach außen. */
-class JellyfinRepo(context: Context) {
+class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     private val jellyfin = createJellyfin {
         this.context = context.applicationContext
         clientInfo = ClientInfo(name = "Romeserver", version = BuildConfig.VERSION_NAME)
@@ -55,9 +55,12 @@ class JellyfinRepo(context: Context) {
     /** für den Player (braucht den ganzen Client: Medienquellen, Adressen, Meldungen an den Server) */
     fun client(s: Session): ApiClient = api(s)
 
+    // Ein Client je Sitzung; die Adresse folgt dem gültigen Weg (Heimnetz/Tailscale) – auch der Player hält diesen Client
+    // und spricht nach einem Wechsel so ohne Weiteres über den neuen Weg
     private fun api(s: Session): ApiClient {
-        cached?.let { (cs, c) -> if (cs == s) return c }
-        return jellyfin.createApi(baseUrl = s.server, accessToken = s.token).also { cached = s to it }
+        val base = conn?.current() ?: s.server
+        cached?.let { (cs, c) -> if (cs == s) { if (c.baseUrl != base) c.update(baseUrl = base); return c } }
+        return jellyfin.createApi(baseUrl = base, accessToken = s.token).also { cached = s to it }
     }
 
     /**
