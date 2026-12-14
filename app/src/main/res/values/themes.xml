@@ -15,7 +15,7 @@
     <!-- Startbild des Systems: ruhiger dunkler Grund mit dem Romeserver-Zeichen -->
     <style name="Theme.Romeserver.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/rs_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/rs_splash_empty</item>
         <item name="postSplashScreenTheme">@style/Theme.Romeserver</item>
     </style>
 </resources>

@@ -389,9 +389,10 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 ?: run { val lid = i.parentLogoItemId; val lt = i.parentLogoImageTag; if (lid != null && lt != null) img(api, lid, ImageType.LOGO, lt, 640) else null }
             val poster = if (kind == Kind.EPISODE) {
                 val sid = i.seriesId; val st = i.seriesPrimaryImageTag
-                if (sid != null && st != null) img(api, sid, ImageType.PRIMARY, st, 400) else null
+                if (sid != null && st != null) img(api, sid, ImageType.PRIMARY, st, 420) else null
             } else {
-                i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 400) }
+                // gleiche Breite wie die Karten (420) → dieselbe Adresse, das Poster liegt schon im Speicher
+                i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 420) }
             }
             Detail(
                 id = id,

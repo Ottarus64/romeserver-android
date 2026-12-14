@@ -17,6 +17,8 @@ class AppGraph(val app: Application) {
     val repo = JellyfinRepo(app, conn)
     val lang = at.romeserver.nativ.player.LangMemory(app)
     val look = at.romeserver.nativ.data.Look(app)
+    /** Startseite (oder ihr Offline-Bild) steht – erst dann geht das Startbild weg */
+    val homeReady = kotlinx.coroutines.flow.MutableStateFlow(false)
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
     /** für Arbeit, die eine Seite überdauern muss (z. B. dem Server „Wiedergabe beendet“ melden, nachdem der Player zu ist) */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)

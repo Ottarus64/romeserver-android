@@ -123,7 +123,8 @@ fun MainScaffold(graph: AppGraph) {
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter))
+        // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
+        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = nav.depth == 1 && nav.tab == Tab.START)
     }
 }
 
@@ -132,7 +133,7 @@ fun MainScaffold(graph: AppGraph) {
  * und solange der Server nicht erreichbar ist (erst nach 1,5 s – ein kurzes Prüfen soll nicht aufblitzen).
  */
 @Composable
-private fun ConnectionNotice(graph: AppGraph, modifier: Modifier) {
+private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boolean = false) {
     val st by graph.conn.state.collectAsStateWithLifecycle()
     var note by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var lastKind by remember { mutableStateOf<at.romeserver.nativ.data.Connection.Kind?>(null) }
@@ -155,7 +156,8 @@ private fun ConnectionNotice(graph: AppGraph, modifier: Modifier) {
             else -> Unit
         }
     }
-    ConnectionPill(note?.first, note?.second ?: 0, modifier)
+    val n = note?.takeUnless { homeShown && it.second == 3 }
+    ConnectionPill(n?.first, n?.second ?: 0, modifier)
 }
 
 /** Die Pille selbst (zustandslos): Punkt in der Farbe des Weges, kurzer Text; gleitet von oben herein */

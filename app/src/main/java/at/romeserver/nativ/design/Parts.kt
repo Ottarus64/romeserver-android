@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -192,16 +193,21 @@ fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
 
 /** Profilbild oben rechts mit kleinem Verbindungszeichen (grün = Server erreichbar), wie bisher */
 @Composable
-fun AvatarCircle(url: String?, name: String, onClick: () -> Unit) {
+fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boolean = false) {
     val c = Rs.colors
     Box(Modifier.size(44.dp).rsPressable(onClick)) {
         Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
             if (url != null) RsImage(url, Modifier.fillMaxSize())
             else RsText(name.take(1).uppercase().ifEmpty { "?" }, Rs.type.button, c.accentText)
         }
+        // Zeichen unten rechts: grünes WLAN = verbunden, rote Wolke = Server nicht erreichbar (wie bei Afinity)
+        val bg by androidx.compose.animation.animateColorAsState(if (offline) Color(0xFFE5484D) else Color(0xFF16171A), label = "netz")
         Box(
-            Modifier.align(Alignment.BottomEnd).size(16.dp).clip(CircleShape).background(Color(0xFF16171A)),
+            Modifier.align(Alignment.BottomEnd).size(if (offline) 18.dp else 16.dp).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.Wifi, "Verbunden", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp)) }
+        ) {
+            if (offline) Icon(Icons.Rounded.CloudOff, "Offline", tint = Color.White, modifier = Modifier.size(11.dp))
+            else Icon(Icons.Rounded.Wifi, "Verbunden", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp))
+        }
     }
 }

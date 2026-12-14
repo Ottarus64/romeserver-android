@@ -28,6 +28,8 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionName = rsVersion
         versionCode = rsCode
+        // nur Handys mit ARM (praktisch alle); x86 gibt es nur im Emulator – spart die doppelten FFmpeg-Bibliotheken
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Signatur nur aus der Umgebung (GitHub Secrets) – der Schlüssel liegt nie im Repository
@@ -45,10 +47,10 @@ android {
 
     buildTypes {
         getByName("release") {
-            // (vorerst ohne R8: das Verkleinern kann die Serialisierung des Jellyfin-SDK brechen – kommt zurück, sobald
-            // es mit eigenen Regeln und Tests abgesichert ist)
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 verkleinert die App (ungenutzte Symbole, SDK-Teile, Ressourcen) von ~60 auf wenige MB. Dieselben
+            // Bibliotheken (Jellyfin-SDK, Media3, FFmpeg, slf4j-timber) laufen in der bisherigen App seit Langem mit R8.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }

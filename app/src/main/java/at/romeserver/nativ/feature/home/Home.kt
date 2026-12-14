@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +71,12 @@ data class HomeState(
     val sections: List<HomeSection> = emptyList(),
     val loading: Boolean = true,
     val error: String? = null,
+    /** Server nicht erreichbar (Prüfung von Heimnetz/Tailscale) – Kopf zeigt „Erneut versuchen“, Profilbild die rote Wolke */
+    val offline: Boolean = false,
+    /** gerade wird geprüft */
+    val checking: Boolean = false,
+    /** zwei Wege eingerichtet (Text: „weder im Heimnetz noch über Tailscale“) */
+    val twoWays: Boolean = false,
 )
 
 class HomeViewModel(private val graph: AppGraph) : ViewModel() {
@@ -127,8 +134,28 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 @Composable
 fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
-    val st by vm.state.collectAsStateWithLifecycle()
+    val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
+    val cs by graph.conn.state.collectAsStateWithLifecycle()
+    var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val offline = cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
+    val st = raw.copy(
+        offline = offline,
+        checking = tapped || (offline && cs is at.romeserver.nativ.data.Connection.State.Probing),
+        twoWays = graph.conn.local != null && graph.conn.tailscale != null,
+    )
+    // wieder erreichbar → leise neu laden (die Startseite stand leer oder war veraltet)
+    LaunchedEffect(cs) {
+        if (cs is at.romeserver.nativ.data.Connection.State.Online && raw.error != null) vm.load()
+    }
+    // Splash: wartet auf die erste fertige Startseite (oder ihr Offline-Bild)
+    LaunchedEffect(raw.loading) { if (!raw.loading) graph.homeReady.value = true }
+    val retry: () -> Unit = {
+        tapped = true
+        graph.conn.refreshAsync(force = true)
+        vm.load()
+    }
+    LaunchedEffect(tapped) { if (tapped) { kotlinx.coroutines.delay(1_400); tapped = false } }
     val session = graph.sessions.session.value
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
     HomeContent(
@@ -139,7 +166,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
             else open(Route.Detail(it.id, it.title, it.imageUrl))
         },
         onSpot = { open(Route.Detail(it.id, it.title, it.backdropUrl)) },
-        onRetry = vm::load,
+        onRetry = retry,
         onLogout = { open(Route.Settings) },
         onSpotPlay = { open(Route.Player(it.id)) },
         avatarUrl = avatar,
@@ -172,7 +199,10 @@ fun HomeContent(
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
+    val empty = st.error != null && st.sections.isEmpty() && !st.loading
     Box(Modifier.fillMaxSize()) {
+        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onEdit)
+        else
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
@@ -186,13 +216,6 @@ fun HomeContent(
                     item(key = "sk0") { SpotSkeleton(spotH) }
                     item(key = "sk1") { SkeletonRow(CardStyle.WIDE) }
                     item(key = "sk2") { SkeletonRow(CardStyle.POSTER) }
-                }
-                st.error != null && st.sections.isEmpty() -> item(key = "err") {
-                    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        RsText("Der Server antwortet gerade nicht.", Rs.type.body, Rs.colors.text, align = TextAlign.Center)
-                        RsText(st.error, Rs.type.cardSub, Rs.colors.textDim, Modifier.padding(top = 6.dp, bottom = 18.dp), maxLines = 2, align = TextAlign.Center)
-                        RsButton("Erneut versuchen", primary = false, onClick = onRetry, modifier = Modifier.fillMaxWidth())
-                    }
                 }
                 else -> {
                     items(st.sections, key = { it.key }) { sec ->
@@ -238,8 +261,15 @@ fun HomeContent(
             HeaderCircle(onClick = {}) {
                 Image(painterResource(R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.weight(1f))
-            AvatarCircle(avatarUrl, userName, onClick = onLogout)
+            // offline: „Erneut versuchen“ in der Mitte des Kopfs (wie bei Afinity)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(
+                    st.offline,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.92f),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                ) { RetryPill(st.checking, onRetry) }
+            }
+            AvatarCircle(avatarUrl, userName, onClick = onLogout, offline = st.offline)
         }
     }
 }

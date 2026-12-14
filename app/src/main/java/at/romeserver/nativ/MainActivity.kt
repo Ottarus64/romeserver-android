@@ -2,6 +2,9 @@ package at.romeserver.nativ
 
 import android.os.Bundle
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -18,7 +21,8 @@ import at.romeserver.nativ.ui.RomeserverRoot
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        // Android zeigt nur den ruhigen Grund (ohne Zeichen) und gibt sofort an unser Startbild ab – gleicher Ton, unsichtbar
+        installSplashScreen().setOnExitAnimationListener { it.remove() }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -36,7 +40,34 @@ class MainActivity : ComponentActivity() {
             val base = RsColors.of(Palette.accent(look.accent), Palette.ground(look.ground))
             val colors = if (look.mood == MoodMode.UEBERALL) base.withMood(global, buttons = false) else base
             RsTheme(animated(colors)) {
-                RomeserverRoot(graph)
+                // Startbild nur beim Kaltstart (nicht nach Drehen o. Ä.)
+                var splash by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(savedInstanceState == null) }
+                val appIn = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (splash) 0f else 1f) }
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                val session by graph.sessions.session.collectAsState()
+                val homeReady by graph.homeReady.collectAsState()
+                // nicht angemeldet → nichts zu laden; sonst bis die Startseite steht (höchstens 8 s)
+                var timeUp by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(8_000); timeUp = true }
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    // die Seite unter dem Startbild kommt beim Abgang ganz leicht näher (wie bisher)
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().graphicsLayer {
+                            val t = appIn.value
+                            alpha = 0.3f + 0.7f * t
+                            scaleX = 0.98f + 0.02f * t; scaleY = scaleX
+                        },
+                    ) { RomeserverRoot(graph) }
+                    if (splash) {
+                        val target = at.romeserver.nativ.design.headerLogoCenter()
+                        at.romeserver.nativ.design.Splash(
+                            ready = session == null || homeReady || timeUp,
+                            flyTo = if (session != null && homeReady) target else null,
+                            onLeave = { scope.launch { appIn.animateTo(1f, androidx.compose.animation.core.tween(310, easing = at.romeserver.nativ.design.RsMotion.enter)) } },
+                            onDone = { splash = false },
+                        )
+                    }
+                }
             }
         }
     }

@@ -289,6 +289,23 @@ class ScreensTest {
         Box(Modifier.fillMaxSize()) { ConnectionPill("Über Tailscale verbunden", 2, Modifier.align(Alignment.TopCenter)) }
     }
 
+    @Test fun splash() = shot("30-startbild") {
+        at.romeserver.nativ.design.SplashFrame(ring = 1f, tri = 1f, word = 1f, glow = 1f)
+    }
+
+    @Test fun splashBuilding() = shot("31-startbild-aufbau") {
+        at.romeserver.nativ.design.SplashFrame(ring = 0.8f, tri = 0.35f, word = 0.2f, glow = 0.5f)
+    }
+
+    @Test fun offline() = shot("32-offline") {
+        HomeContent(HomeState(loading = false, error = "keine Antwort", offline = true, twoWays = true), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
+    }
+
+    @Test fun offlineWithContent() = shot("33-offline-mit-inhalt") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false, offline = true), "Romeo", {}, {}, {}, {})
+    }
+
     @Test fun detailLoading() = shot("09-detail-laedt") {
         DetailContent(DetailState(), "Tenet", "img://4", {}, {}, {}, {}, {}, {}, {})
     }

@@ -146,6 +146,10 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         viewModelScope.launch {
             runCatching { graph.repo.detail(s, id, graph.lang) }
                 .onSuccess { d ->
+                    // Beim ersten Öffnen erst Hintergrund, Logo und Poster holen (höchstens 0,9 s), dann umschalten: vorher
+                    // erschien die Seite leer, und die Bilder kamen einzeln nach (Logo, dann Hintergrund, dann Poster).
+                    // Bis dahin bleibt die Vorschau aus der Karte stehen.
+                    prewarm(d)
                     loadedAt = System.currentTimeMillis()
                     _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
                     d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
@@ -155,6 +159,17 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         viewModelScope.launch {
             val sim = graph.repo.similar(s, id)
             _state.value = _state.value.copy(similar = sim)
+        }
+    }
+
+    private suspend fun prewarm(d: Detail) {
+        val loader = coil3.SingletonImageLoader.get(graph.app)
+        kotlinx.coroutines.withTimeoutOrNull(900) {
+            kotlinx.coroutines.coroutineScope {
+                listOfNotNull(d.backdropUrl, d.logoUrl, d.posterUrl).forEach { u ->
+                    launch { runCatching { loader.execute(coil3.request.ImageRequest.Builder(graph.app).data(u).build()) } }
+                }
+            }
         }
     }
 
@@ -380,12 +395,15 @@ private fun TopRound(onClick: () -> Unit, content: @Composable () -> Unit) {
 private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp, posterTop: Dp) {
     val c = Rs.colors
     val bd = d?.backdropUrl ?: hintImage
-    val posterW = 134.dp
-    val posterH = 201.dp
+    // etwas größer als bisher (134 × 201)
+    val posterW = 146.dp
+    val posterH = 219.dp
     val imgH = posterTop + 150.dp
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {
-            RsImage(bd, Modifier.fillMaxSize())
+            // Vorschau (aus der Karte) bleibt liegen, das eigentliche Bild blendet darüber ein – nie ein leerer Moment
+            RsImage(hintImage ?: bd, Modifier.fillMaxSize())
+            if (bd != null && bd != hintImage) RsImage(bd, Modifier.fillMaxSize(), ground = false)
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
@@ -400,7 +418,8 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, screenH: Dp,
                     .shadow(14.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(RoundedCornerShape(12.dp)).background(c.surface2),
             ) {
-                RsImage(d?.posterUrl ?: if (d == null) hintImage else null, Modifier.fillMaxSize())
+                // dieselbe Adresse wie die Karte (420 px) → das Bild bleibt einfach stehen; sonst ist es vorgeladen (prewarm)
+                RsImage(if (d == null) hintImage else d.posterUrl ?: hintImage, Modifier.fillMaxSize())
             }
             Spacer(Modifier.width(22.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
