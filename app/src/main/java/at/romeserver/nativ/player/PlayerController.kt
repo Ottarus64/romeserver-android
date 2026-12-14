@@ -224,15 +224,45 @@ class PlayerController(
     var trick by mutableStateOf<TrickplayInfoDto?>(null)
         private set
     /** Qualitätswahl: 0 = Automatisch (zu Hause Original, unterwegs passend zur Leitung), -1 = Original, sonst Höchstrate */
-    var quality by mutableStateOf(graph.prefs.getInt("rs-max-bitrate", 0))
+    var quality by mutableStateOf(0)
     /** tatsächlich geltende Grenze dieser Wiedergabe (null = keine) */
     var maxBitrate by mutableStateOf<Int?>(null)
         private set
 
-    private suspend fun cap(): Int? = when {
-        quality > 0 -> quality
-        quality < 0 -> null
-        else -> graph.bandwidth.autoCap()
+    // Qualität je nach Weg: zu Hause die Wahl „Zuhause“, über Tailscale die Wahl „Unterwegs“ (Einstellungen → Qualität)
+    private fun away() = (graph.conn.state.value as? at.romeserver.nativ.data.Connection.State.Online)?.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE
+
+    private suspend fun cap(): Int? {
+        val q = if (away()) graph.play.value.qAway else graph.play.value.qHome
+        quality = q
+        return when {
+            q > 0 -> q
+            q < 0 -> null
+            else -> graph.bandwidth.autoCap()
+        }
+    }
+
+    // ---- Kinomodus (Romeserver-Intro): vor einem Film laufen erst die Intros des Plugins „Local Intros“ ----
+    /** gerade läuft ein Intro (Steuerung zeigt nur „Intro überspringen“) */
+    var intro by mutableStateOf(false)
+        private set
+    private val introQueue = ArrayDeque<UUID>()
+    private var introMain: UUID? = null
+    private var introMainResume = false
+    private var introsChecked = false
+
+    /** nächstes Intro oder – wenn keins mehr – der Film */
+    private suspend fun nextIntroOrMain() {
+        val n = introQueue.removeFirstOrNull()
+        if (n != null) { intro = true; load(n, resume = false, asIntro = true); return }
+        intro = false
+        introMain?.let { load(it, resume = introMainResume) }
+    }
+
+    /** „Intro überspringen“: gleich zum Film */
+    fun skipIntros() {
+        introQueue.clear()
+        scope.launch { nextIntroOrMain() }
     }
 
     val currentIndex: Int get() = episodes.indexOfFirst { it.id == currentId }
@@ -288,6 +318,7 @@ class PlayerController(
         subtitleIndex: Int? = null,
         noDirect: Boolean = false,
         learn: Boolean = false,
+        asIntro: Boolean = false,
     ): Unit = coroutineScope {
         error = null
         ended = false
@@ -315,6 +346,35 @@ class PlayerController(
             early.cancel()
             if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return@coroutineScope }
             return@coroutineScope load(ep.id, resume = true)
+        }
+        // Kinomodus: vor einem Film (von Anfang an) erst die Intros
+        if (!asIntro && !introsChecked) {
+            introsChecked = true
+            val fromZero = at == null && (!resume || (item?.userData?.playbackPositionTicks ?: 0L) < 600_000_000L)
+            if (graph.play.value.intro && item?.type == BaseItemKind.MOVIE && fromZero) {
+                val intros = runCatching {
+                    withContext(Dispatchers.IO) { api.userLibraryApi.getIntros(itemId = id, userId = userId).content.items.orEmpty() }
+                }.getOrNull().orEmpty()
+                if (intros.isNotEmpty()) {
+                    early.cancel()
+                    introQueue.clear(); introQueue.addAll(intros.map { it.id })
+                    introMain = id
+                    introMainResume = false
+                    title = item.name.orEmpty()
+                    subtitle = "Romeserver-Intro"
+                    return@coroutineScope nextIntroOrMain()
+                }
+            }
+        }
+        if (asIntro) {
+            // Intro: nur abspielen – Titel, Kapitel, Abschnitte, Folgen bleiben die des Films; nichts an den Server melden
+            val src = early.await().getOrNull() ?: run { return@coroutineScope nextIntroOrMain() }
+            source = src
+            startReported = false
+            player.setMediaItem(mediaItem(src))
+            player.prepare()
+            player.playWhenReady = true
+            return@coroutineScope
         }
         currentItem = item
         currentId = id.toString()
@@ -513,7 +573,8 @@ class PlayerController(
     /** Qualität: Höchst-Datenrate setzen (null = Original) und an derselben Stelle neu starten; wird gemerkt */
     fun changeQuality(q: Int) {
         quality = q
-        graph.prefs.edit().putInt("rs-max-bitrate", q).apply()
+        // gilt für den Weg, über den gerade gespielt wird (zu Hause bzw. unterwegs) – wie in den Einstellungen
+        graph.play.update { if (away()) it.copy(qAway = q) else it.copy(qHome = q) }
         scope.launch { restart(source?.selectedAudioStreamIndex, source?.selectedSubtitleStreamIndex) }
     }
 
@@ -533,7 +594,7 @@ class PlayerController(
             2160 to 80_000_000, 1080 to 40_000_000, 1080 to 20_000_000, 1080 to 10_000_000,
             720 to 8_000_000, 720 to 4_000_000, 480 to 3_000_000, 480 to 1_500_000, 360 to 720_000,
         )
-        val auto = graph.bandwidth.measured()?.let { "Automatisch · unterwegs ~${it / 1_000_000} Mbit/s" } ?: "Automatisch"
+        val auto = if (away()) graph.bandwidth.measured()?.let { "Automatisch · Leitung ~${it / 1_000_000} Mbit/s" } ?: "Automatisch" else "Automatisch (zu Hause = Original)"
         return listOf(Quality(auto, 0), Quality("Original", -1)) + all.filter { it.first <= maxH }.map { (hh, b) ->
             Quality("${if (hh == 2160) "4K" else "${hh}p"} · ${if (b >= 1_000_000) "${b / 1_000_000} Mbit/s" else "${b / 1000} kbit/s"}", b)
         }
@@ -600,14 +661,16 @@ class PlayerController(
     override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
         when (state) {
-            Player.STATE_READY -> if (!startReported) {
+            Player.STATE_READY -> if (!startReported && !intro) {
                 startReported = true
                 tracks.selectInitialTracks()
                 tracksVersion++
                 scope.launch { reportStart() }
                 startProgressLoop()
             }
-            Player.STATE_ENDED -> {
+            Player.STATE_ENDED -> if (intro) {
+                scope.launch { nextIntroOrMain() }
+            } else {
                 ended = true
                 scope.launch { reportStopped(finished = true) }
             }
@@ -618,6 +681,8 @@ class PlayerController(
 
     override fun onPlayerError(e: PlaybackException) {
         Timber.w(e, "Wiedergabefehler")
+        // ein Intro geht nicht → einfach weiter (zum nächsten bzw. zum Film)
+        if (intro) { scope.launch { nextIntroOrMain() }; return }
         val src = source
         // Verbindung kurz weg (Netzwechsel): einmal an derselben Stelle neu verbinden
         val network = e.errorCode in PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED..PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT

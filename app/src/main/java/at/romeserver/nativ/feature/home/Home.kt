@@ -77,6 +77,8 @@ data class HomeState(
     val checking: Boolean = false,
     /** zwei Wege eingerichtet (Text: „weder im Heimnetz noch über Tailscale“) */
     val twoWays: Boolean = false,
+    /** neue App-Version verfügbar → Punkt am Profilbild */
+    val update: Boolean = false,
 )
 
 class HomeViewModel(private val graph: AppGraph) : ViewModel() {
@@ -139,7 +141,9 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val cs by graph.conn.state.collectAsStateWithLifecycle()
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val offline = cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
+    val upd by graph.updater.state.collectAsStateWithLifecycle()
     val st = raw.copy(
+        update = upd is at.romeserver.nativ.update.UpdateState.Available || upd is at.romeserver.nativ.update.UpdateState.Ready,
         offline = offline,
         checking = tapped || (offline && cs is at.romeserver.nativ.data.Connection.State.Probing),
         twoWays = graph.conn.local != null && graph.conn.tailscale != null,
@@ -269,7 +273,7 @@ fun HomeContent(
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
                 ) { RetryPill(st.checking, onRetry) }
             }
-            AvatarCircle(avatarUrl, userName, onClick = onLogout, offline = st.offline)
+            AvatarCircle(avatarUrl, userName, onClick = onLogout, offline = st.offline, dot = st.update)
         }
     }
 }

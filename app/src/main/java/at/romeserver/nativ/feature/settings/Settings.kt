@@ -52,6 +52,9 @@ import at.romeserver.nativ.BuildConfig
 import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.data.LookPrefs
 import at.romeserver.nativ.data.MoodMode
+import at.romeserver.nativ.data.PlaySettings
+import at.romeserver.nativ.data.SkipMode
+import at.romeserver.nativ.update.UpdateState
 import at.romeserver.nativ.design.HeaderCircle
 import at.romeserver.nativ.design.Palette
 import at.romeserver.nativ.design.Rs
@@ -106,6 +109,8 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
     )
     val session = graph.sessions.session.value
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
+    val play by graph.play.state.collectAsStateWithLifecycle()
+    val update by graph.updater.state.collectAsStateWithLifecycle()
     var rows by remember {
         mutableStateOf(graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT)
     }
@@ -133,6 +138,12 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
                 testing = false
             }
         },
+        play = play,
+        onPlay = graph.play::set,
+        update = update,
+        onUpdateCheck = { graph.updater.check(force = true) },
+        onUpdateStart = graph.updater::start,
+        onUpdateCancel = graph.updater::cancel,
     )
 }
 
@@ -152,6 +163,12 @@ fun SettingsContent(
     onLocal: (String) -> Unit = {},
     onTailscale: (String) -> Unit = {},
     onCheck: () -> Unit = {},
+    play: PlaySettings = PlaySettings(),
+    onPlay: (PlaySettings) -> Unit = {},
+    update: UpdateState = UpdateState.Idle,
+    onUpdateCheck: () -> Unit = {},
+    onUpdateStart: () -> Unit = {},
+    onUpdateCancel: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -178,6 +195,10 @@ fun SettingsContent(
             RsButton("Abmelden", Modifier.fillMaxWidth().padding(top = 16.dp), primary = false, onClick = onLogout)
         }
 
+        // App: Version und Updates (aus der App heraus, wie bisher)
+        Section("App")
+        UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
+
         // Verbindung: zu Hause direkt, unterwegs über Tailscale – die App wechselt selbst
         Section("Verbindung")
         Card {
@@ -200,6 +221,61 @@ fun SettingsContent(
                 if (conn.testing) "Wird geprüft …" else if (conn.dirty) "Prüfen & speichern" else "Erneut prüfen",
                 Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,
             )
+        }
+
+        Section("Abspielen")
+        Card {
+            ToggleRow("Romeserver-Intro", "Vor Filmen laufen die Intros (Plugin „Local Intros“)", play.intro) { onPlay(play.copy(intro = !play.intro)) }
+            Divider()
+            ToggleRow("Nächste Folge automatisch", "Nach dem Abspann geht es nach 8 Sekunden weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
+            Divider()
+            ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
+        }
+
+        Section("Überspringen")
+        Card {
+            val modes = SkipMode.entries.map { it to it.label }
+            Pick("Intro", "Vorspann von Serien und Filmen", modes, play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
+            Divider()
+            Pick("Abspann", "Mit „Automatisch“ startet gleich die nächste Folge", modes, play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
+            Divider()
+            Pick("Zurückspringen", "Doppeltippen links", listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
+            Divider()
+            Pick("Vorspringen", "Doppeltippen rechts", listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
+        }
+
+        Section("Qualität")
+        Card {
+            Pick("Zuhause", "Höchste Datenrate im Heimnetz (Mbit/s)", listOf(-1 to "Original", 40_000_000 to "40", 20_000_000 to "20", 10_000_000 to "10"), if (play.qHome == 0) -1 else play.qHome) { onPlay(play.copy(qHome = it)) }
+            Divider()
+            Pick(
+                "Unterwegs", "Über Tailscale (Mbit/s) – „Auto“ misst die Leitung und passt sich an",
+                listOf(0 to "Auto", -1 to "Original", 15_000_000 to "15", 8_000_000 to "8", 4_000_000 to "4"), play.qAway,
+            ) { onPlay(play.copy(qAway = it)) }
+        }
+        RsText(
+            "„Original“ spielt die Datei, wie sie ist. Darunter wandelt der Server Filme mit höherer Datenrate um. Gilt für dieses Gerät.",
+            Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+        )
+
+        Section("Im Player")
+        Card {
+            ToggleRow("Helligkeit und Lautstärke wischen", "Links auf und ab: Helligkeit · rechts: Lautstärke", play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
+            Divider()
+            ToggleRow("Seitlich wischen zum Spulen", "Nach links oder rechts ziehen springt im Film", play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
+            Divider()
+            ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
+            Divider()
+            ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
+        }
+
+        Section("Untertitel")
+        Card {
+            SubPreview(play.subSize, play.subBg)
+            Spacer(Modifier.height(4.dp))
+            Pick("Größe", null, listOf(80 to "Klein", 100 to "Normal", 125 to "Groß", 150 to "Sehr groß"), play.subSize) { onPlay(play.copy(subSize = it)) }
+            Divider()
+            Pick("Hintergrund", null, listOf(0 to "Aus", 35 to "Leicht", 75 to "Kräftig"), play.subBg) { onPlay(play.copy(subBg = it)) }
         }
 
         Section("Akzentfarbe")
@@ -274,7 +350,7 @@ fun SettingsContent(
             }
         }
 
-        RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 20.dp, top = 28.dp))
+        RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 20.dp, top = 28.dp))
     }
 }
 
@@ -290,6 +366,111 @@ private fun ConnField(label: String, value: String, hint: String, result: Pair<B
         if (result != null) {
             val col = if (result.first) Color(0xFF2FBF71) else Color(0xFFE5484D)
             RsText((if (result.first) "✓ " else "✕ ") + result.second, Rs.type.cardSub.copy(fontSize = 12.5.sp), col)
+        }
+    }
+}
+
+/** Zeile mit Titel, Erklärung und Schalter – die ganze Zeile ist antippbar */
+@Composable
+private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            RsText(title, Rs.type.body, c.text)
+            sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+        }
+        Switch(on)
+    }
+}
+
+/** Auswahl in einer Reihe (Kapseln): die gewählte in der Akzentfarbe – wie bisher */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+        RsText(title, Rs.type.body, c.text)
+        sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (v, label) ->
+                val sel = v == current
+                val bg by animateColorAsState(if (sel) c.accentFill else c.button, tween(180), label = "pick")
+                Box(
+                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg).rsPressable { onPick(v) }.padding(horizontal = 15.dp),
+                    contentAlignment = Alignment.Center,
+                ) { RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (sel) Color.White else c.text) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Rs.colors.border))
+
+/** Vorschau der Untertitel auf einem dunklen Bild – so groß wie im Player (Anteil der Bildhöhe) */
+@Composable
+private fun SubPreview(size: Int, bg: Int) {
+    Box(
+        Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp))
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A4A5C), Color(0xFF1C232C), Color(0xFF0E1216)))),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        // Höhe 120 dp steht für ein Bild von ~200 dp Höhe im Querformat: Schrift wie im Player (5,8 % der Bildhöhe)
+        val fs = (200f * 0.058f * size / 100f).sp
+        RsText(
+            "So sehen Untertitel aus.",
+            androidx.compose.ui.text.TextStyle(
+                fontSize = fs, fontWeight = FontWeight.Medium,
+                shadow = if (bg == 0) androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(1.5f, 1.5f), 4f) else null,
+            ),
+            Color.White,
+            Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = bg / 100f)).padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
+}
+
+/** App-Version und Update: verfügbar (mit Neuerungen) · lädt (Balken) · installiert · aktuell · Fehler */
+@Composable
+private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit, onCancel: () -> Unit) {
+    val c = Rs.colors
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME}", Rs.type.button.copy(fontSize = 16.sp), c.text)
+                val (line, col) = when (u) {
+                    UpdateState.Idle -> "Updates kommen direkt aus der App" to c.textDim
+                    UpdateState.Checking -> "Wird gesucht …" to c.textDim
+                    UpdateState.UpToDate -> "Du hast die neueste Version" to Color(0xFF2FBF71)
+                    is UpdateState.Available -> "Version ${u.rel.version} ist da · ${u.rel.size / 1_048_576} MB" to c.accentText
+                    is UpdateState.Downloading -> "Lädt … ${(u.progress * 100).toInt()} %" to c.accentText
+                    is UpdateState.Ready -> (if (u.needsPermission) "Bitte „Unbekannte Apps installieren“ erlauben" else "Bereit zum Installieren") to c.accentText
+                    is UpdateState.Installing -> "Wird installiert …" to c.accentText
+                    is UpdateState.Failed -> u.msg to Color(0xFFE5484D)
+                    is UpdateState.Updated -> "Gerade aktualisiert" to Color(0xFF2FBF71)
+                }
+                RsText(line, Rs.type.cardSub.copy(fontSize = 13.sp), col, Modifier.padding(top = 2.dp), maxLines = 2)
+            }
+        }
+        // Fortschritt: ruhiger Balken in der Akzentfarbe (Platz bleibt reserviert, nichts springt)
+        val p = (u as? UpdateState.Downloading)?.progress
+        if (p != null) {
+            val w by androidx.compose.animation.core.animateFloatAsState(p, tween(120), label = "dl")
+            Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
+                Box(Modifier.fillMaxWidth(w.coerceIn(0.02f, 1f)).height(4.dp).background(c.accentFill))
+            }
+        }
+        val rel = (u as? UpdateState.Available)?.rel
+        if (rel != null && rel.notes.isNotEmpty()) {
+            Column(Modifier.padding(top = 10.dp)) {
+                rel.notes.take(5).forEach { n -> RsText("• $n", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3) }
+            }
+        }
+        when (u) {
+            is UpdateState.Available, is UpdateState.Ready -> RsButton("Aktualisieren", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onStart)
+            is UpdateState.Downloading -> RsButton("Abbrechen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCancel)
+            is UpdateState.Failed -> RsButton(if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
+            UpdateState.Checking, is UpdateState.Installing -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = false, onClick = {})
+            else -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCheck)
         }
     }
 }

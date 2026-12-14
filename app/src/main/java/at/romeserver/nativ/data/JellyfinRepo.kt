@@ -729,10 +729,13 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     }
 
     /** zufällige Folge einer Serie (Zufallsknopf auf der Detailseite) */
-    suspend fun randomEpisode(s: Session, seriesId: String): String? = withContext(Dispatchers.IO) {
+    /** zufällige Folge (ohne Specials); unseen: nur Ungesehenes, falls es welches gibt (Einstellung „Zufällig nur Ungesehenes“) */
+    suspend fun randomEpisode(s: Session, seriesId: String, unseen: Boolean = false): String? = withContext(Dispatchers.IO) {
         runCatching {
-            api(s).tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), enableImages = false))
-                .content.items.orEmpty().filter { (it.parentIndexNumber ?: 1) > 0 }.randomOrNull()?.id?.toString()
+            val all = api(s).tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), enableImages = false))
+                .content.items.orEmpty().filter { (it.parentIndexNumber ?: 1) > 0 }
+            val pool = if (unseen) all.filter { it.userData?.played != true }.ifEmpty { all } else all
+            pool.randomOrNull()?.id?.toString()
         }.getOrNull()
     }
 

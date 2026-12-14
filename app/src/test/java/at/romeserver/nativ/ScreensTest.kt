@@ -332,6 +332,30 @@ class ScreensTest {
         DetailContent(DetailState(detail = movie, similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
+    private fun settingsWith(update: at.romeserver.nativ.update.UpdateState = at.romeserver.nativ.update.UpdateState.Idle) = @Composable {
+        SettingsContent(
+            LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+            play = at.romeserver.nativ.data.PlaySettings(skipIntro = at.romeserver.nativ.data.SkipMode.AUTO, subBg = 35), update = update,
+        )
+    }
+
+    private val rel = at.romeserver.nativ.update.Release(
+        "0.1.21", "x", 11_400_000, "2026-12-14", listOf("Startbild, Offline-Seite und kleinere App", "Folgenseite schlicht, Medieninfo", "Qualität unterwegs automatisch"),
+    )
+
+    @Test fun updateAvailable() = shot("35-update-verfuegbar", content = settingsWith(at.romeserver.nativ.update.UpdateState.Available(rel)))
+
+    @Test fun updateLoading() = shot("36-update-laedt", content = settingsWith(at.romeserver.nativ.update.UpdateState.Downloading(rel, 0.42f)))
+
+    @Test fun settingsPlay() = shot("37-einstellungen-abspielen", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = top + 100f), 900) }
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = bottom - 100f - height * 0.5f), 900) }
+    }, content = settingsWith())
+
+    @Test fun settingsSubs() = shot("38-einstellungen-untertitel", act = {
+        repeat(3) { rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = top + 100f), 900) } }
+    }, content = settingsWith())
+
     @Test fun detailLoading() = shot("09-detail-laedt") {
         DetailContent(DetailState(), "Tenet", "img://4", {}, {}, {}, {}, {}, {}, {})
     }

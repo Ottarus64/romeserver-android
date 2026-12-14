@@ -75,6 +75,10 @@ class MainActivity : ComponentActivity() {
     // nach einer Pause neu prüfen: das Handy kann inzwischen im anderen Netz sein (Android meldet das nach dem Schlafen nicht immer)
     override fun onResume() {
         super.onResume()
-        (application as RomeserverApp).graph.conn.onForeground()
+        val g = (application as RomeserverApp).graph
+        g.conn.onForeground()
+        // Updates: höchstens alle 6 h nachsehen; zurück aus „Unbekannte Apps installieren“ → weiter installieren
+        g.updater.onResume()
+        g.updater.check()
     }
 }

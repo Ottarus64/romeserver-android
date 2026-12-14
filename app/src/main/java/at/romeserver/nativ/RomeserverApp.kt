@@ -24,6 +24,10 @@ class AppGraph(val app: Application) {
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
     /** für Arbeit, die eine Seite überdauern muss (z. B. dem Server „Wiedergabe beendet“ melden, nachdem der Player zu ist) */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    /** Einstellungen fürs Abspielen */
+    val play = at.romeserver.nativ.data.PlayPrefs(prefs)
+    /** Updates aus der App */
+    val updater = at.romeserver.nativ.update.Updater(app)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

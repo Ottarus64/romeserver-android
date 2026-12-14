@@ -236,7 +236,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onFromStart = { open(Route.Player(route.id, fromStart = true)) },
         onShuffle = {
             val s = graph.sessions.session.value
-            if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id)?.let { open(Route.Player(it, fromStart = true)) } }
+            if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id, graph.play.value.shuffleUnseen)?.let { open(Route.Player(it, fromStart = true)) } }
         },
         onAvatar = { open(Route.Settings) },
         onPlayed = vm::togglePlayed,
@@ -246,7 +246,10 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onEpisodePlay = { open(Route.Player(it.id)) },
         onView = vm::toggleView,
         onLink = { url -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
-        onSeasonShuffle = { eps -> eps.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) } },
+        onSeasonShuffle = { eps ->
+            val pool = if (graph.play.value.shuffleUnseen) eps.filter { !it.played }.ifEmpty { eps } else eps
+            pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) }
+        },
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl)) },
         onHome = home,
         avatarUrl = avatar,

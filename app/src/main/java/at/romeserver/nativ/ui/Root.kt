@@ -125,6 +125,11 @@ fun MainScaffold(graph: AppGraph) {
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
         if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = nav.depth == 1 && nav.tab == Tab.START)
+        // nach einem Update einmal kurz: „Aktualisiert auf 0.1.x“
+        val upd by graph.updater.state.collectAsStateWithLifecycle()
+        val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
+        androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }
+        if (nav.top !is Route.Player) ConnectionPill(done?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
     }
 }
 

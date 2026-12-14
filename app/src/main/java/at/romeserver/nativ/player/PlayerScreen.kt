@@ -83,6 +83,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
+import at.romeserver.nativ.data.SkipMode
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,7 @@ import at.romeserver.nativ.design.rsPressable
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.MediaSegmentType
 
 private enum class Menu { AUDIO, SUBTITLES, SPEED, QUALITY, CHAPTERS }
@@ -187,7 +189,8 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
     val look by graph.look.look.collectAsState()
     val mood by graph.look.global.collectAsState()
     val base = at.romeserver.nativ.design.Rs.colors
-    val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) base else base.withMood(graph.look.cached(itemId) ?: mood)
+    val pmood by graph.play.state.collectAsState()
+    val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS || !pmood.playerMood) base else base.withMood(graph.look.cached(itemId) ?: mood)
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
         PlayerScreen(graph, ctl, pip, back)
     }
@@ -196,6 +199,10 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
 @Composable
 private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, back: () -> Unit) {
     val ctx = LocalContext.current
+    // Einstellungen (Überspringen, Sprunglängen, Gesten, Untertitel) – Änderungen gelten sofort
+    val pp by graph.play.state.collectAsState()
+    var fast by remember { mutableStateOf(false) }           // gedrückt halten = 2×
+    val scope = rememberCoroutineScope()
     var controls by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
@@ -233,8 +240,22 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val activity = ctx as? Activity
-    val segment = ctl.segments.firstOrNull { pos >= it.startMs && pos < it.endMs - 1_000 }
-    val outroNext = segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed
+    val segment = ctl.segments.firstOrNull { pos >= it.startMs && pos < it.endMs - 1_000 }?.takeIf { !ctl.intro }
+    val mode = when (segment?.type) {
+        MediaSegmentType.INTRO -> pp.skipIntro
+        MediaSegmentType.OUTRO -> pp.skipOutro
+        else -> SkipMode.KNOPF
+    }
+    val outroNext = segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed && mode != SkipMode.AUS
+    // „Automatisch“: einmal je Abschnitt von selbst überspringen (wer zurückspult, darf ihn ansehen); beim Abspann mit
+    // nächster Folge gleich weiter (wenn „Nächste Folge automatisch“ an ist)
+    var autoDone by remember { mutableStateOf(setOf<Long>()) }
+    LaunchedEffect(segment?.startMs, mode) {
+        val sg = segment ?: return@LaunchedEffect
+        if (mode != SkipMode.AUTO || sg.startMs in autoDone) return@LaunchedEffect
+        autoDone = autoDone + sg.startMs
+        if (sg.type == MediaSegmentType.OUTRO && ctl.next != null && pp.autoNext) ctl.playNext() else { ctl.seek(sg.endMs); pos = sg.endMs }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
@@ -243,17 +264,21 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                     useController = false
                     player = ctl.player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    subtitleView?.setStyle(
-                        CaptionStyleCompat(
-                            android.graphics.Color.WHITE, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, android.graphics.Color.BLACK, null,
-                        ),
-                    )
-                    subtitleView?.setFractionalTextSize(0.058f)
                     subtitleView?.setBottomPaddingFraction(0.06f)
                 }
             },
-            update = { it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT },
+            update = {
+                it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
+                val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
+                it.subtitleView?.setStyle(
+                    CaptionStyleCompat(
+                        android.graphics.Color.WHITE, android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,
+                        if (bgA > 0) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, android.graphics.Color.BLACK, null,
+                    ),
+                )
+                it.subtitleView?.setFractionalTextSize(0.058f * pp.subSize / 100f)
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (pip) return@Box   // im kleinen Fenster nur das Bild
@@ -265,8 +290,19 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             val h = constraints.maxHeight.toFloat()
             Box(
                 Modifier.fillMaxSize()
-                    .pointerInput(locked) {
+                    .pointerInput(locked, pp.holdSpeed) {
                         detectTapGestures(
+                            // gedrückt halten (ohne zu wischen): solange doppelt so schnell – wie bisher
+                            onPress = {
+                                if (locked || !pp.holdSpeed) return@detectTapGestures
+                                val job = scope.launch {
+                                    delay(450)
+                                    if (ctl.player.isPlaying) { fast = true; ctl.player.setPlaybackSpeed(2f * ctl.speed) }
+                                }
+                                tryAwaitRelease()
+                                job.cancel()
+                                if (fast) { fast = false; ctl.player.setPlaybackSpeed(ctl.speed) }
+                            },
                             onTap = {
                                 when {
                                     locked -> unlockPeek++
@@ -277,16 +313,16 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             onDoubleTap = { o ->
                                 if (locked) { unlockPeek++; return@detectTapGestures }
                                 when {
-                                    o.x < w * 0.38f -> { ctl.seekBy(-10_000); pos = ctl.shownPosition(); seekHint = -1 to ((seekHint?.takeIf { it.first < 0 }?.second ?: 0) + 1) }
-                                    o.x > w * 0.62f -> { ctl.seekBy(10_000); pos = ctl.shownPosition(); seekHint = 1 to ((seekHint?.takeIf { it.first > 0 }?.second ?: 0) + 1) }
+                                    o.x < w * 0.38f -> { ctl.seekBy(-pp.backMs.toLong()); pos = ctl.shownPosition(); seekHint = -1 to ((seekHint?.takeIf { it.first < 0 }?.second ?: 0) + 1) }
+                                    o.x > w * 0.62f -> { ctl.seekBy(pp.fwdMs.toLong()); pos = ctl.shownPosition(); seekHint = 1 to ((seekHint?.takeIf { it.first > 0 }?.second ?: 0) + 1) }
                                     else -> if (ctl.player.isPlaying) ctl.player.pause() else ctl.player.play()
                                 }
                                 poke++
                             },
                         )
                     }
-                    .pointerInput(locked) {
-                        if (locked) return@pointerInput
+                    .pointerInput(locked, pp.swipeSeek) {
+                        if (locked || !pp.swipeSeek) return@pointerInput
                         var startPos = 0L
                         var dx = 0f
                         var edge = false
@@ -310,8 +346,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             swipe = target to (target - startPos)
                         }
                     }
-                    .pointerInput(locked) {
-                        if (locked) return@pointerInput
+                    .pointerInput(locked, pp.swipeLevels) {
+                        if (locked || !pp.swipeLevels) return@pointerInput
                         var left = false
                         var start = 0f
                         detectVerticalDragGestures(
@@ -360,7 +396,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             Box(Modifier.fillMaxSize().padding(horizontal = 64.dp), contentAlignment = if (dir < 0) Alignment.CenterStart else Alignment.CenterEnd) {
                 Column(Modifier.clip(RoundedCornerShape(40.dp)).background(Color.Black.copy(alpha = 0.4f)).padding(horizontal = 22.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(if (dir < 0) Icons.Rounded.Replay10 else Icons.Rounded.Forward10, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                    RsText("${if (dir < 0) "−" else "+"}${n * 10} s", Rs.type.cardTitle, Color.White)
+                    RsText("${if (dir < 0) "−" else "+"}${n * (if (dir < 0) pp.backMs else pp.fwdMs) / 1000} s", Rs.type.cardTitle, Color.White)
                 }
             }
         }
@@ -408,7 +444,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                     if (ctl.player.isPlaying) ctl.player.pause() else { if (ctl.ended) { ctl.seek(0); pos = 0 }; ctl.player.play() }
                     poke++
                 },
-                onBack10 = { ctl.seekBy(-10_000); pos = ctl.shownPosition(); poke++ }, onFwd10 = { ctl.seekBy(10_000); pos = ctl.shownPosition(); poke++ },
+                onBack10 = { ctl.seekBy(-pp.backMs.toLong()); pos = ctl.shownPosition(); poke++ }, onFwd10 = { ctl.seekBy(pp.fwdMs.toLong()); pos = ctl.shownPosition(); poke++ },
                 onNext = { ctl.playNext() }, onPrevious = { ctl.playPrevious() },
                 onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO },
                 onLock = { locked = true; controls = false; unlockPeek++ },
@@ -417,7 +453,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         }
 
         // Abschnitt überspringen (Intro, Rückblick …) – unabhängig von der Steuerung sichtbar
-        val skip = segment?.takeIf { !outroNext && !locked }
+        val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
         AnimatedVisibility(skip != null, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
             val s = skip ?: return@AnimatedVisibility
             Row(
@@ -429,6 +465,31 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(6.dp))
                 RsText(s.label, Rs.type.button, Color(0xFF16171A))
+            }
+        }
+
+        // Kinomodus: während der Intros ein ruhiger Hinweis oben und „Überspringen“ unten rechts
+        AnimatedVisibility(ctl.intro && !locked, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+            Row(
+                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
+                    .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
+                    .rsPressable { ctl.skipIntros() }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(6.dp))
+                RsText("Zum Film", Rs.type.button, Color(0xFF16171A))
+            }
+        }
+        // gedrückt halten: kleiner Hinweis „2×“ oben
+        AnimatedVisibility(fast, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(150)), exit = fadeOut(tween(150))) {
+            Row(
+                Modifier.padding(top = 26.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.FastForward, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                RsText("2×", Rs.type.button, Color.White)
             }
         }
 
@@ -461,7 +522,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         // nächste Folge: beim Abspann (wenn bekannt) oder am Ende – mit Countdown
         val nx = ctl.next
         if (nx != null && (outroNext || ctl.ended)) {
-            NextCard(nx, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+            NextCard(nx, auto = pp.autoNext, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
         }
 
         ctl.error?.let { msg ->
@@ -803,9 +864,9 @@ private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
 
 /** nächste Folge: kommt nach 8 s von selbst (beim Abspann oder am Ende); Schließen = weiterschauen bzw. zurück */
 @Composable
-private fun NextCard(n: EpisodeEntry, onPlay: () -> Unit, onCancel: () -> Unit) {
+private fun NextCard(n: EpisodeEntry, auto: Boolean = true, onPlay: () -> Unit, onCancel: () -> Unit) {
     var left by remember(n.id) { mutableIntStateOf(8) }
-    LaunchedEffect(n.id) { while (left > 0) { delay(1_000); left-- }; onPlay() }
+    LaunchedEffect(n.id, auto) { if (!auto) return@LaunchedEffect; while (left > 0) { delay(1_000); left-- }; onPlay() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
         Row(
             Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(14.dp),
@@ -814,7 +875,7 @@ private fun NextCard(n: EpisodeEntry, onPlay: () -> Unit, onCancel: () -> Unit) 
             Box(Modifier.width(168.dp).height(95.dp).clip(RoundedCornerShape(10.dp))) { RsImage(n.imageUrl, Modifier.fillMaxSize()) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.width(230.dp)) {
-                RsText("Nächste Folge in $left s", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
+                RsText(if (auto) "Nächste Folge in $left s" else "Nächste Folge", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
                 RsText(n.number, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp))
                 RsText(n.title, Rs.type.button, Color.White, maxLines = 2)
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
