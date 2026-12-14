@@ -239,7 +239,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             val pool = if (graph.play.value.shuffleUnseen) eps.filter { !it.played }.ifEmpty { eps } else eps
             pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) }
         },
-        onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl)) },
+        onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) },
         onHome = home,
         avatarUrl = avatar,
         userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(),

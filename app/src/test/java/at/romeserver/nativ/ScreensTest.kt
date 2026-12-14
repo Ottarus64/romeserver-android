@@ -281,18 +281,25 @@ class ScreensTest {
         DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {}, seasonSheet = true)
     }
 
-    @Test fun episodePage() = shot("23-folge", moodOf(0x1E3A5A, 0x2E5A84, 0x0E1620, 0x6A8AA8)) {
-        EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    /** Folge als Blatt über der Serienseite (wie in der App: Grund abgedunkelt) */
+    @Composable
+    private fun overSeries(content: @Composable () -> Unit) {
+        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+        content()
     }
 
-    @Test fun episodePageLower() = shot("24-folge-unten", act = {
-        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 500) }
-    }) {
-        EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+    @Test fun episodePage() = shot("23-folge", moodOf(0x1E3A5A, 0x2E5A84, 0x0E1620, 0x6A8AA8)) {
+        overSeries { EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun episodeLong() = shot("24-folge-lang") {
+        val long = episode.copy(overview = episode.overview + " " + episode.overview + " " + episode.overview)
+        overSeries { EpisodeContent(EpisodeState(detail = long, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
 
     @Test fun episodeLoading() = shot("25-folge-laedt") {
-        EpisodeContent(EpisodeState(), "Goodbye, Mrs. Selvig", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        overSeries { EpisodeContent(EpisodeState(), "Goodbye, Mrs. Selvig", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
 
     @Test fun settingsConnection() = shot("28-einstellungen-verbindung") {

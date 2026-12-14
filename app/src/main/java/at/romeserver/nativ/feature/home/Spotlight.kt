@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -82,6 +84,18 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
     val near = pos.roundToInt()
     val off = pos - near
     val cur = items[((near % n) + n) % n]
+    // Fortschritt bis zum nächsten Bild (füllt den aktiven Punkt): läuft nur, solange niemand wischt
+    val prog = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
+        prog.snapTo(0f)
+        if (n > 1 && !pager.isScrollInProgress) prog.animateTo(1f, tween(AUTO_MS.toInt(), easing = androidx.compose.animation.core.LinearEasing))
+    }
+    // das gezeigte Bild schon vorbereiten (wer tippt, landet sofort auf der fertigen Seite)
+    val pre = at.romeserver.nativ.design.LocalPrefetch.current
+    LaunchedEffect(cur.id) {
+        delay(1_200)
+        pre(at.romeserver.nativ.data.MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))
+    }
 
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
@@ -111,7 +125,8 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
                     model = cur.logoUrl,
                     contentDescription = cur.title,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 104.dp).fillMaxWidth(0.72f),
+                    // etwas größer als bisher (280 × 104)
+                    modifier = Modifier.widthIn(max = 330.dp).heightIn(max = 128.dp).fillMaxWidth(0.82f),
                 )
             } else {
                 RsText(
@@ -126,7 +141,7 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
         // Leiste unten: Info links, Punkte in der Mitte, Abspielen rechts (wechselt nicht mit)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
             SpotRound(Modifier.align(Alignment.CenterStart), 44.dp, Color.Black.copy(alpha = 0.32f)) { onOpen(cur) }
-            Dots(n, ((near % n) + n) % n, max(0.15f, 1f - abs(off) * 2.4f), Modifier.align(Alignment.Center))
+            Dots(n, pos, prog.value, Modifier.align(Alignment.Center))
             SpotPlay(Modifier.align(Alignment.CenterEnd)) { onPlay(cur) }
         }
     }
@@ -146,13 +161,25 @@ private fun SpotPlay(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Punkte: der aktive wird zur Kapsel und füllt sich bis zum nächsten Bild; beim Wischen wandert die Kapsel fließend
+ * mit dem Finger von Punkt zu Punkt (Breite und Helligkeit folgen der Position).
+ */
 @Composable
-private fun Dots(n: Int, active: Int, alpha: Float, modifier: Modifier) {
-    Row(modifier.graphicsLayer { this.alpha = alpha }, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Dots(n: Int, pos: Float, progress: Float, modifier: Modifier) {
+    val p = ((pos % n) + n) % n
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(n) { i ->
-            val d = minOf(abs(i - active), n - abs(i - active))
-            val (s, a) = when (d) { 0 -> 1f to 1f; 1 -> 0.8f to 0.55f; 2 -> 0.65f to 0.4f; else -> 0.5f to 0.3f }
-            Box(Modifier.size(8.dp).graphicsLayer { scaleX = s; scaleY = s; this.alpha = a }.clip(CircleShape).background(Color.White))
+            // Nähe zur aktuellen Stelle (im Kreis gerechnet): 1 = aktiv, 0 = weit weg
+            val dist = abs(p - i).let { minOf(it, n - it) }
+            val near = (1f - dist).coerceIn(0f, 1f)
+            val w = 7.dp + 17.dp * near
+            Box(
+                Modifier.width(w).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.32f + 0.18f * near)),
+            ) {
+                // Füllung nur im (fast) ganz aktiven Punkt
+                if (near > 0.5f) Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).graphicsLayer { alpha = (near - 0.5f) * 2f }.background(Color.White))
+            }
         }
     }
 }

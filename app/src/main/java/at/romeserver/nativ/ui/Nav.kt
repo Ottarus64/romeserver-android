@@ -15,7 +15,7 @@ sealed interface Route {
     data object Root : Route { override val key = "root" }
 
     /** imageUrl: Poster der Karte (für das Poster), backdrop: Hintergrund (nie das Poster aufgeblasen) */
-    data class Detail(val id: String, val title: String = "", val imageUrl: String? = null, val backdrop: String? = null) : Route {
+    data class Detail(val id: String, val title: String = "", val imageUrl: String? = null, val backdrop: String? = null, val logo: String? = null) : Route {
         override val key = "d:$id"
     }
 

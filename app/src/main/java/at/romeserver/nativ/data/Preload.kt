@@ -4,8 +4,7 @@ import at.romeserver.nativ.AppGraph
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -25,10 +24,21 @@ class Preload(private val graph: AppGraph) {
 
     private fun fresh(e: Entry?) = e != null && System.currentTimeMillis() - e.at < 60_000
 
-    /** Vorbereitung starten (oder die laufende/fertige nehmen) */
-    fun start(id: String): Deferred<Detail?> = synchronized(map) {
+    /**
+     * Vorbereitung starten (oder die laufende/fertige nehmen). hints: Bilder, deren Adresse die Karte schon kennt
+     * (Hintergrund, Logo, Poster) – die laden sofort mit, gleichzeitig mit den Angaben, statt erst danach.
+     */
+    fun start(id: String, hints: List<String?> = emptyList()): Deferred<Detail?> = synchronized(map) {
         map[id]?.takeIf { fresh(it) && !(it.job.isCompleted && done(it.job) == null) }?.job
-            ?: graph.scope.async { prepare(id) }.also { map[id] = Entry(System.currentTimeMillis(), it) }
+            ?: run {
+                val early = hints.filterNotNull().distinct().associateWith { image(it) }
+                graph.scope.async { prepare(id, early) }.also { map[id] = Entry(System.currentTimeMillis(), it) }
+            }
+    }
+
+    private fun image(u: String): Deferred<Unit> = graph.scope.async {
+        runCatching { coil3.SingletonImageLoader.get(graph.app).execute(coil3.request.ImageRequest.Builder(graph.app).data(u).build()) }
+        Unit
     }
 
     /** schon fertig vorbereitet? (dann zeigt die Seite sich gleich vollständig) */
@@ -42,21 +52,17 @@ class Preload(private val graph: AppGraph) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun done(j: Deferred<Detail?>): Detail? = runCatching { j.getCompleted() }.getOrNull()
 
-    private suspend fun prepare(id: String): Detail? {
+    private suspend fun prepare(id: String, early: Map<String, Deferred<Unit>>): Detail? {
         val s = graph.sessions.session.value ?: return null
         val d = runCatching { graph.repo.detail(s, id, graph.lang) }.getOrNull() ?: return null
-        val loader = coil3.SingletonImageLoader.get(graph.app)
-        // Bilder in voller (vom Server schon passend verkleinerter) Größe: liegen danach im Speicher und erscheinen sofort
-        val images = listOfNotNull(d.backdropUrl, d.logoUrl, d.posterUrl, d.ep?.still).distinct()
-        withTimeoutOrNull(1_600) {
-            coroutineScope {
-                images.forEach { u -> launch { runCatching { loader.execute(coil3.request.ImageRequest.Builder(graph.app).data(u).build()) } } }
-                // Farbstimmung gleich mit (bei Folgen die der Serie) – die Seite erscheint schon in ihren Farben
-                if (graph.look.look.value.mood != MoodMode.AUS) launch {
-                    runCatching { graph.look.moodOf(d.ep?.seriesId?.ifEmpty { null } ?: d.id, d.backdropUrl, d.posterUrl) }
-                }
-            }
-        }
+        // Bilder (vom Server schon passend verkleinert, voll dekodiert → danach sofort aus dem Speicher); was die Karte
+        // schon angestoßen hat, wird nicht doppelt geladen. Farbstimmung gleich mit (bei Folgen die der Serie).
+        val jobs = listOfNotNull(d.backdropUrl, d.logoUrl, d.posterUrl, d.ep?.still).distinct().map { u -> early[u] ?: image(u) }
+        val mood = if (graph.look.look.value.mood != MoodMode.AUS) graph.scope.async {
+            runCatching { graph.look.moodOf(d.ep?.seriesId?.ifEmpty { null } ?: d.id, d.backdropUrl, d.posterUrl) }
+            Unit
+        } else null
+        withTimeoutOrNull(1_500) { (jobs + listOfNotNull(mood)).awaitAll() }
         return d
     }
 }

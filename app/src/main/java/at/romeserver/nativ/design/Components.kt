@@ -59,14 +59,22 @@ import coil3.request.crossfade
 
 /** Druck-Feedback wie im Web: Karte gibt beim Antippen leicht nach (kein Ripple-Fleck) */
 @Composable
-fun Modifier.rsPressable(onClick: () -> Unit): Modifier {
+fun Modifier.rsPressable(onClick: () -> Unit): Modifier = rsPressable(null, onClick)
+
+@Composable
+fun Modifier.rsPressable(onPress: (() -> Unit)?, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    // schon beim Aufsetzen des Fingers (vor dem Loslassen) etwas anstoßen – z. B. die Detailseite vorbereiten
+    if (onPress != null) androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed) onPress() }
     val s by animateFloatAsState(if (pressed) 0.965f else 1f, tween(if (pressed) 90 else 180, easing = RsMotion.standard), label = "press")
     return this
         .graphicsLayer { scaleX = s; scaleY = s }
         .clickable(interactionSource = src, indication = null, onClick = onClick)
 }
+
+/** Detailseite beim Aufsetzen des Fingers vorbereiten (die App setzt das; in Tests/Vorschau tut es nichts) */
+val LocalPrefetch = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) -> Unit> { {} }
 
 @Composable
 fun RsText(
@@ -155,7 +163,8 @@ private val CardSub @Composable get() = Rs.type.cardSub.copy(fontSize = 13.5.sp,
 @Composable
 fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    val pre = LocalPrefetch.current
+    Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
@@ -187,7 +196,8 @@ fun LibraryCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
 @Composable
 fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    val pre = LocalPrefetch.current
+    Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
@@ -207,7 +217,8 @@ fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
 fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     val zone = width * 0.36f
-    Column(Modifier.width(width + zone).rsPressable(onClick)) {
+    val pre = LocalPrefetch.current
+    Column(Modifier.width(width + zone).rsPressable({ pre(card) }, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio((width + zone) / (width * 1.5f))) {
             val big = if (rank >= 10) 0.9f else 1.12f
             androidx.compose.foundation.text.BasicText(

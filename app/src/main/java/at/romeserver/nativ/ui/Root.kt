@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -89,7 +90,11 @@ fun MainScaffold(graph: AppGraph) {
     val bar = remember { BarScroll() }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
-    val screen = Screen(nav.tab, nav.top, nav.depth)
+    // Folgen liegen als Blatt über der Seite darunter: die bleibt stehen und sichtbar (kein Wechsel im Hintergrund)
+    val stack = nav.stack()
+    val sheet = nav.top as? Route.Episode
+    val baseIdx = if (sheet != null) stack.indexOfLast { it !is Route.Episode }.coerceAtLeast(0) else stack.lastIndex
+    val screen = Screen(nav.tab, stack[baseIdx], baseIdx + 1)
     // Detail- und Folgenseiten erst zeigen, wenn sie fertig sind (Angaben, Bilder, Farben – höchstens 0,9 s warten);
     // ein zweites Antippen währenddessen wird ignoriert. Der Bereich lebt außerhalb der Seiten (überdauert den Wechsel).
     val rootScope = rememberCoroutineScope()
@@ -100,12 +105,19 @@ fun MainScaffold(graph: AppGraph) {
         if (id == null || graph.preload.ready(id) != null) { nav.push(r); return@open }
         if (pending) return@open
         pending = true
+        val hints = when (r) { is Route.Detail -> listOf(r.backdrop, r.logo, r.imageUrl); is Route.Episode -> listOf(r.imageUrl); else -> emptyList() }
+        val job = graph.preload.start(id, hints)
         rootScope.launch {
-            kotlinx.coroutines.withTimeoutOrNull(900) { graph.preload.detail(id) }
+            kotlinx.coroutines.withTimeoutOrNull(700) { job.await() }
             pending = false
             nav.push(r)
         }
     }
+    // Finger setzt auf einer Karte auf → Detailseite schon vorbereiten (bis zum Loslassen ist oft schon alles da)
+    val prefetch: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
+        { c -> if (c.kind != at.romeserver.nativ.data.Kind.EPISODE) graph.preload.start(c.id, listOf(c.backdropUrl, c.logoUrl, c.imageUrl)) else graph.preload.start(c.id) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPrefetch provides prefetch) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(
             targetState = screen,
@@ -132,17 +144,50 @@ fun MainScaffold(graph: AppGraph) {
         // Leiste nur auf den Hauptseiten; auf Detailseiten ist sie sofort weg (ohne Bewegung – wie in der bisherigen App).
         // Zurück auf der Hauptseite kommt sie erst, wenn die Seite (bzw. das Folgen-Blatt) weg ist – sonst läge sie darüber.
         var barReady by remember { mutableStateOf(true) }
-        androidx.compose.runtime.LaunchedEffect(nav.depth) {
-            if (nav.depth > 1) barReady = false
+        androidx.compose.runtime.LaunchedEffect(screen.depth) {
+            if (screen.depth > 1) barReady = false
             else if (!barReady) { kotlinx.coroutines.delay(260); barReady = true }
         }
-        if (nav.depth == 1) {
+        if (screen.depth == 1) {
             BottomBar(
                 selected = nav.tab,
                 visible = bar.visible && barReady,
                 onSelect = { nav.select(it); bar.visible = true },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
+        }
+        // Folgen-Blatt: Grund dunkelt ab (Antippen schließt), das Blatt kommt von unten (wie bisher: 360 ms hinein, 250 ms
+        // hinaus); Nachbarfolgen gleiten darin seitlich (nächste von rechts)
+        var lastSheet by remember { mutableStateOf<Route.Episode?>(null) }
+        if (sheet != null) lastSheet = sheet
+        androidx.compose.animation.AnimatedVisibility(
+            sheet != null, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
+        ) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { nav.back() },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            sheet != null,
+            enter = slideInVertically(tween(360, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))) { it },
+            exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            val r0 = lastSheet ?: return@AnimatedVisibility
+            AnimatedContent(
+                targetState = r0,
+                contentKey = { it.key },
+                transitionSpec = {
+                    val d = targetState.dir.let { if (it == 0) 1 else it }
+                    (slideInHorizontally(tween(320, easing = RsMotion.sheet)) { w -> d * w } + fadeIn(tween(200))) togetherWith
+                        (slideOutHorizontally(tween(320, easing = RsMotion.sheet)) { w -> -d * w / 3 } + fadeOut(tween(260)))
+                },
+                label = "folge",
+            ) { er ->
+                holder.SaveableStateProvider("sheet/${er.key}") {
+                    EpisodeRoute(graph, er, open = openPrepared, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
+                }
+            }
         }
         // auf Start zeigt der Kopf selbst „Erneut versuchen“ – dort kein zweiter Offline-Hinweis
         // Seite wird vorbereitet und es dauert (langsame Leitung): nach 250 ms ein feiner Balken ganz oben – sonst nichts
@@ -159,12 +204,13 @@ fun MainScaffold(graph: AppGraph) {
                 drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(size.width * x, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.35f, size.height))
             }
         }
-        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = nav.depth == 1 && nav.tab == Tab.START)
+        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = screen.depth == 1 && nav.tab == Tab.START && sheet == null)
         // nach einem Update einmal kurz: „Aktualisiert auf 0.1.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
         androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }
         if (nav.top !is Route.Player) ConnectionPill(done?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
+    }
     }
 }
 

@@ -18,6 +18,8 @@ data class MediaCard(
     val playable: Boolean = false,
     /** Hintergrund in genau der Adresse der Detailseite – lädt schon beim Antippen, statt das Poster aufzublasen */
     val backdropUrl: String? = null,
+    /** Logo in der Adresse der Detailseite (lädt beim Antippen mit) */
+    val logoUrl: String? = null,
 )
 
 /** Kartenform einer Reihe (wie im Web: Bibliothek, Querformat, Poster, Rangliste) */

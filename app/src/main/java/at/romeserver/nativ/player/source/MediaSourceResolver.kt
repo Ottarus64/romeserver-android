@@ -35,6 +35,8 @@ class MediaSourceResolver(private val apiClient: ApiClient) {
         autoOpenLiveStream: Boolean = true,
         enableDirectPlay: Boolean? = null,
         enableDirectStream: Boolean? = null,
+        /** Romeserver: der Eintrag wird ohnehin gleichzeitig geholt – dann nicht ein zweites Mal hintereinander fragen */
+        itemHint: kotlinx.coroutines.Deferred<org.jellyfin.sdk.model.api.BaseItemDto?>? = null,
     ): Result<RemoteJellyfinMediaSource> {
         // Load media source info
         val playSessionId: String
@@ -75,7 +77,7 @@ class MediaSourceResolver(private val apiClient: ApiClient) {
 
         // Load additional item info if possible
 
-        val item = try {
+        val item = itemHint?.await() ?: try {
             withContext(Dispatchers.IO) {
                 userLibraryApi.getItem(itemId).content
             }

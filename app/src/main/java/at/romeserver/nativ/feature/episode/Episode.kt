@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.verticalDrag
+import at.romeserver.nativ.design.RsMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,6 +60,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -246,7 +251,11 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Die Folge als Blatt von unten, so hoch wie ihr Inhalt (darunter bleibt die Seite sichtbar – keine leere Fläche):
+ * Griff, Standbild, Medien-Kacheln, Titel, Infozeile, Knöpfe, Beschreibung. Nach unten ziehen schließt, seitlich wischen
+ * blättert zur Nachbarfolge. Ist der Inhalt höher als der Bildschirm, scrollt er im Blatt.
+ */
 @Composable
 fun EpisodeContent(
     st: EpisodeState,
@@ -275,100 +284,109 @@ fun EpisodeContent(
     val ep = d?.ep
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val list = rememberLazyListState()
     val density = LocalDensity.current
+    val scroll = androidx.compose.foundation.rememberScrollState()
     val scope = rememberCoroutineScope()
-    // Wischen: Inhalt folgt dem Finger gedämpft (¼, höchstens 70 dp), ab 72 dp oder schnellem Schwung → Nachbarfolge
+    // Wischen: seitlich folgt der Inhalt gedämpft (Nachbarfolge), nach unten das ganze Blatt (Schließen)
     val shift = remember { Animatable(0f) }
+    val drop = remember { Animatable(0f) }
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
-    Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxSize()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 12.dp)
+                .graphicsLayer { translationY = drop.value }
+                .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(shape).background(c.bg)
+                .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
                 .pointerInput(hasPrev, hasNext) {
-                    val edge = maxOf(44.dp.toPx(), size.width * 0.14f)
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        // Ränder gehören der Zurück-Geste des Systems
-                        if (down.position.x < edge || down.position.x > size.width - 28.dp.toPx()) return@awaitEachGesture
                         var dx = 0f
                         var dy = 0f
-                        var locked = false
+                        var mode = 0  // 1 = seitlich, 2 = nach unten
                         val vt = VelocityTracker()
-                        // erst entscheiden: waagrecht (wir) oder senkrecht (Liste scrollt)
-                        while (!locked) {
+                        while (mode == 0) {
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                             if (!ch.pressed || ch.isConsumed) return@awaitEachGesture
                             dx += ch.positionChange().x; dy += ch.positionChange().y
-                            if (abs(dy) > 12.dp.toPx() && abs(dy) > abs(dx)) return@awaitEachGesture
-                            if (abs(dx) > 14.dp.toPx() && abs(dx) > abs(dy) * 1.6f) locked = true
+                            when {
+                                abs(dx) > 14.dp.toPx() && abs(dx) > abs(dy) * 1.6f -> mode = 1
+                                dy > 10.dp.toPx() && dy > abs(dx) && scroll.value == 0 -> mode = 2
+                                abs(dy) > 10.dp.toPx() -> return@awaitEachGesture   // gewöhnliches Scrollen im Blatt
+                            }
                         }
-                        horizontalDrag(down.id) { ch ->
+                        val drag = if (mode == 1) horizontalDrag(down.id) { ch ->
                             dx += ch.positionChange().x
                             vt.addPosition(ch.uptimeMillis, ch.position)
                             ch.consume()
                             val has = if (dx < 0) hasNext else hasPrev
                             val m = if (has) (dx * 0.25f).coerceIn(-70.dp.toPx(), 70.dp.toPx()) else dx * 0.08f
                             scope.launch { shift.snapTo(m) }
+                        } else verticalDrag(down.id) { ch ->
+                            dy += ch.positionChange().y
+                            vt.addPosition(ch.uptimeMillis, ch.position)
+                            ch.consume()
+                            scope.launch { drop.snapTo(dy.coerceAtLeast(0f)) }
                         }
-                        val v = vt.calculateVelocity().x
-                        val dir = if (dx < 0) 1 else -1
-                        val has = if (dir > 0) hasNext else hasPrev
-                        val far = abs(dx) > 72.dp.toPx() || (abs(dx) > 40.dp.toPx() && abs(v) > 1100f)
-                        if (far && has) {
-                            onSwipe(dir)
-                            scope.launch { kotlinx.coroutines.delay(400); shift.snapTo(0f) }
+                        if (mode == 1) {
+                            val v = vt.calculateVelocity().x
+                            val dir = if (dx < 0) 1 else -1
+                            val has = if (dir > 0) hasNext else hasPrev
+                            if ((abs(dx) > 72.dp.toPx() || (abs(dx) > 40.dp.toPx() && abs(v) > 1100f)) && has) {
+                                onSwipe(dir)
+                                scope.launch { kotlinx.coroutines.delay(400); shift.snapTo(0f) }
+                            } else scope.launch { shift.animateTo(0f, tween(220)) }
                         } else {
-                            scope.launch { shift.animateTo(0f, tween(220)) }
+                            val v = vt.calculateVelocity().y
+                            if (dy > 110.dp.toPx() || (dy > 30.dp.toPx() && v > 1200f)) onBack()
+                            else scope.launch { drop.animateTo(0f, tween(240, easing = RsMotion.standard)) }
                         }
+                        @Suppress("UNUSED_EXPRESSION") drag
                     }
                 }
                 .graphicsLayer {
                     translationX = shift.value
                     alpha = 1f - (abs(shift.value) / with(density) { 360.dp.toPx() }).coerceAtMost(0.25f)
                 },
-            contentPadding = PaddingValues(top = top + 70.dp, bottom = bottom + 28.dp),
         ) {
-            item(key = "img") {
-                // Standbild: liegt sofort da (Vorschau aus der Karte), wird beim Laden nicht ersetzt, nur schärfer
-                Box(
-                    Modifier.padding(horizontal = 18.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(c.surface2),
-                ) {
-                    // Vorschau aus der Karte liegt sofort da; das eigentliche Standbild blendet darüber ein (meist dieselbe Adresse)
+            // Griff
+            Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
+            }
+            Column(Modifier.verticalScroll(scroll).padding(bottom = bottom + 22.dp)) {
+                // Standbild: Vorschau aus der Karte sofort, das eigentliche Bild blendet darüber ein (meist dieselbe Adresse)
+                Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(c.surface2)) {
                     RsImage(hintImage ?: ep?.still, Modifier.fillMaxSize())
                     ep?.still?.takeIf { it != hintImage }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
-                    val tag = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em)
-                    ep?.code?.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = tag.copy(color = c.accentText), modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 10.dp)) }
-                    ep?.clock?.let { BasicText(it, style = tag.copy(color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp)) }
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
+                    ep?.clock?.let {
+                        BasicText(it, style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em, color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 10.dp))
+                    }
                     d?.progress?.takeIf { !d.played }?.let { p ->
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0.02f, 1f)).height(3.dp).background(c.accent))
                     }
                 }
-            }
-            // Medieninfo als Kacheln direkt unter dem Bild (Bild · Video · Ton · Sprachen · Untertitel · Größe) –
-            // der Platz ist immer reserviert, damit beim Laden nichts springt
-            item(key = "tiles") {
+                // Medien-Kacheln: nur die Werte (1080p · H.264 · DD 5.1 · DE · EN · 609 MB); Platz immer reserviert
                 val tiles = d?.media?.tiles
                 LazyRow(
-                    Modifier.padding(top = 14.dp).height(54.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    Modifier.padding(top = 12.dp).height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     userScrollEnabled = tiles != null,
                 ) {
-                    if (tiles == null) items(4) { Box(Modifier.width(76.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(c.surface)) }
-                    else items(tiles, key = { it.first }) { (label, value) -> MediaTile(label, value) }
+                    if (tiles == null) items(4) { Box(Modifier.width(70.dp).fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(c.surface)) }
+                    else items(tiles, key = { it.first }) { (_, value) -> MediaTile(value) }
                 }
-            }
-            item(key = "head") {
                 Column(Modifier.padding(horizontal = 18.dp)) {
                     BasicText(
                         d?.title ?: hintTitle,
                         style = TextStyle(fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp),
+                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp),
                     )
-                    // eine ruhige Zeile: S01E01 · Dauer · ★ · Datum (Platz reserviert)
+                    // S01E01 · Dauer · ★ · Datum (Platz reserviert)
                     Row(Modifier.padding(top = 6.dp).height(22.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (ep != null) {
                             val meta = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = c.textDim)
@@ -384,53 +402,34 @@ fun EpisodeContent(
                             ep.date?.let { BasicText(it, style = meta) }
                         }
                     }
-                }
-            }
-            if (d == null) {
-                if (st.error != null) item(key = "err") { RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(18.dp), maxLines = 3) }
-                return@LazyColumn
-            }
-            item(key = "actions") {
-                Column(Modifier.padding(horizontal = 18.dp)) {
-                    Spacer(Modifier.height(18.dp))
-                    EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart)
-                    d.overview?.let {
-                        ExpandableText(
-                            it, Modifier.padding(top = 20.dp), lines = 4,
-                            style = TextStyle(fontSize = 17.sp, lineHeight = 25.5.sp, color = Color(0xFFE8E9EC)),
-                            linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
-                        )
+                    if (d != null) {
+                        Spacer(Modifier.height(18.dp))
+                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart)
+                        d.overview?.let {
+                            ExpandableText(
+                                it, Modifier.padding(top = 18.dp), lines = 4,
+                                style = TextStyle(fontSize = 17.sp, lineHeight = 25.5.sp, color = Color(0xFFE8E9EC)),
+                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                            )
+                        }
+                    } else if (st.error != null) {
+                        RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(top = 18.dp), maxLines = 3)
+                    } else {
+                        // Platzhalter in Knopfhöhe, damit das Blatt beim Laden nicht wächst und springt
+                        Spacer(Modifier.height(18.dp + 52.dp))
                     }
                 }
             }
         }
-
-        // Kopf: wie auf der Detailseite; weiter unten liegt ein ruhiger Verlauf dahinter
-        val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { 24.dp.toPx() } } }
-        val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, tween(200), label = "kopf")
-        // Verlauf: bis unter die Kreise ganz deckend (dort schimmert nichts durch), darunter weich auslaufend
-        val solid = with(density) { (top + 60.dp).toPx() / (top + 92.dp).toPx() }
-        Box(Modifier.fillMaxWidth().height(top + 92.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(0f to c.bg, solid to c.bg, 1f to c.bg.copy(alpha = 0f))))
-        Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(10.dp))
-            HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.weight(1f))
-            AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
-        }
     }
 }
 
-/** Kachel der Medieninfo: oben klein die Bezeichnung, darunter der Wert */
+/** Kachel der Medieninfo: nur der Wert, ruhig auf heller Fläche */
 @Composable
-private fun MediaTile(label: String, value: String) {
+private fun MediaTile(value: String) {
     val c = Rs.colors
-    Column(
-        Modifier.fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(c.surface).padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        BasicText(label, style = TextStyle(fontSize = 11.5.sp, lineHeight = 14.sp, color = c.textDim))
-        BasicText(value, maxLines = 1, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text), modifier = Modifier.padding(top = 1.dp))
+    Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(11.dp)).background(c.surface).padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+        BasicText(value, maxLines = 1, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
     }
 }
 

@@ -84,7 +84,7 @@ private val SORTS = listOf("name" to "A–Z", "neu" to "Neu hinzugefügt", "bewe
 fun LibraryRoute(graph: AppGraph, route: Route.Library, open: (Route) -> Unit, back: () -> Unit) {
     val vm: LibraryViewModel = viewModel(key = "lib:${route.id}", factory = viewModelFactory { initializer { LibraryViewModel(graph, route.id) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    LibraryContent(route.title, st, vm::sort, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl)) }, back = back)
+    LibraryContent(route.title, st, vm::sort, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, back = back)
 }
 
 /** Bibliothek: alle Titel als Poster-Raster, oben Sortierung (gemerkt je Bibliothek) */

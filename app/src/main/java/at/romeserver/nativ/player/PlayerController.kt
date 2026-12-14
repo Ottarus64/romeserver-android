@@ -326,14 +326,16 @@ class PlayerController(
         maxBitrate = cap()
         // Eintrag und Abspiel-Infos gleichzeitig holen (spart beim Start eine ganze Runde zum Server); bei einer Serie
         // wird die vorab gestellte Anfrage einfach verworfen
+        val itemD = async { runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull() }
         val early = async {
             resolver.resolveMediaSource(
                 itemId = id, deviceProfile = profile, maxStreamingBitrate = maxBitrate, startTime = at ?: Duration.ZERO,
                 audioStreamIndex = audioIndex, subtitleStreamIndex = subtitleIndex,
                 enableDirectPlay = if (noDirect) false else null, enableDirectStream = if (noDirect) false else null,
+                itemHint = itemD,
             )
         }
-        val item = runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content } }.getOrNull()
+        val item = itemD.await()
         // Serie: die nächste Folge (sonst die erste) abspielen
         if (item?.type == BaseItemKind.SERIES) {
             val sid = item.id
@@ -351,10 +353,13 @@ class PlayerController(
         if (!asIntro && !introsChecked) {
             introsChecked = true
             val fromZero = at == null && (!resume || (item?.userData?.playbackPositionTicks ?: 0L) < 600_000_000L)
-            if (graph.play.value.intro && item?.type == BaseItemKind.MOVIE && fromZero) {
+            // wie Jellyfin selbst (Kinomodus): vor Filmen und Folgen, wenn von Anfang an gespielt wird; welche Intros es
+            // gibt, entscheidet das Plugin auf dem Server
+            if (graph.play.value.intro && (item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && fromZero) {
                 val intros = runCatching {
                     withContext(Dispatchers.IO) { api.userLibraryApi.getIntros(itemId = id, userId = userId).content.items.orEmpty() }
-                }.getOrNull().orEmpty()
+                }.onFailure { Timber.w(it, "Intros nicht abrufbar") }.getOrNull().orEmpty()
+                Timber.i("Kinomodus: %d Intros für %s", intros.size, id)
                 if (intros.isNotEmpty()) {
                     early.cancel()
                     introQueue.clear(); introQueue.addAll(intros.map { it.id })
@@ -368,7 +373,7 @@ class PlayerController(
         }
         if (asIntro) {
             // Intro: nur abspielen – Titel, Kapitel, Abschnitte, Folgen bleiben die des Films; nichts an den Server melden
-            val src = early.await().getOrNull() ?: run { return@coroutineScope nextIntroOrMain() }
+            val src = early.await().onFailure { Timber.w(it, "Intro %s nicht abspielbar", id) }.getOrNull() ?: run { return@coroutineScope nextIntroOrMain() }
             source = src
             startReported = false
             player.setMediaItem(mediaItem(src))

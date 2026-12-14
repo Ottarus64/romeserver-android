@@ -138,7 +138,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         fun items(req: GetItemsRequest) = suspend { api.itemsApi.getItems(req).content.items.orEmpty() }
         val base = GetItemsRequest(
             userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), fields = fields,
-            enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.THUMB), imageTypeLimit = 1, enableTotalRecordCount = false,
+            enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.THUMB, ImageType.LOGO), imageTypeLimit = 1, enableTotalRecordCount = false,
         )
         coroutineScope {
             val spot = async { if (!withSpotlight) emptyList() else runCatching { spotlight(api, uid, prefs) }.getOrDefault(emptyList()) }
@@ -367,21 +367,23 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         val iid = UUID.fromString(id)
-        val i = api.userLibraryApi.getItem(itemId = iid, userId = uid).content
-        val kind = kindOf(i)
         coroutineScope {
+            // Staffeln und „Als Nächstes“ gleich mit anfragen (gleichzeitig mit dem Eintrag – spart bei Serien eine ganze
+            // Runde zum Server); ist es keine Serie, werden die Antworten einfach verworfen
             val seasons = async {
-                if (kind != Kind.SERIES) emptyList() else runCatching {
+                runCatching {
                     api.tvShowsApi.getSeasons(GetSeasonsRequest(seriesId = iid, userId = uid, fields = listOf(ItemFields.OVERVIEW, ItemFields.CHILD_COUNT))).content.items.orEmpty()
                 }.getOrDefault(emptyList())
             }
             val next = async {
-                if (kind != Kind.SERIES) null else runCatching {
+                runCatching {
                     api.tvShowsApi.getNextUp(GetNextUpRequest(userId = uid, seriesId = iid, limit = 1)).content.items.orEmpty().firstOrNull()
                 }.getOrNull()
             }
-            val ss = seasons.await()
-            val nx = next.await()
+            val i = api.userLibraryApi.getItem(itemId = iid, userId = uid).content
+            val kind = kindOf(i)
+            val ss = if (kind == Kind.SERIES) seasons.await() else { seasons.cancel(); emptyList() }
+            val nx = if (kind == Kind.SERIES) next.await() else { next.cancel(); null }
             val start = nx?.seasonId?.let { sid -> ss.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 } ?: 0
             // Bild: eigenes, sonst das der Serie (Folgen)
             val bdId = if (i.backdropImageTags.isNullOrEmpty()) i.parentBackdropItemId else i.id
@@ -828,6 +830,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         unplayed = i.userData?.unplayedItemCount?.takeIf { i.type == BaseItemKind.SERIES && it > 0 },
         progress = i.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f && it < 1f },
         backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
+        logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
     )
 
     private fun kindOf(i: BaseItemDto) = when (i.type) {
