@@ -412,21 +412,39 @@ class ScreensTest {
     private val rsMe = at.romeserver.nativ.data.RsMe(id = "u", name = "Romeo", admin = true, rechte = at.romeserver.nativ.data.RsRechte("alle", true, true, true, true), v = 7,
         dienste = at.romeserver.nativ.data.RsDienste(true, true, true, true), kategorien = listOf("filme", "serien"))
 
+    private val reqState = at.romeserver.nativ.feature.requests.RequestsState(
+        me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
+        trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) }, kino = seerrRow.reversed(), tvbald = seerrRow,
+        genres = at.romeserver.nativ.data.SeerrGenres(
+            listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie"), at.romeserver.nativ.data.SeerrGenre(18, "Drama")),
+            listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy")),
+        ),
+        fy = at.romeserver.nativ.feature.requests.ForYou.Result(
+            seerrRow.drop(2), "Aus dem, was du schaust",
+            listOf(at.romeserver.nativ.feature.requests.ForYou.Because("Dune", "film", seerrRow.reversed())),
+            at.romeserver.nativ.feature.requests.ForYou.TopGenre(878, "Science-Fiction", "gf-878", seerrRow),
+        ),
+        activeDownloads = 2,
+    )
+
+    @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
+        st, onFilter = {}, onItem = {}, onRequest = {}, onList = { _, _ -> }, onAllRequests = {}, onDownloads = {}, onCalendar = {}, onRetry = {},
+    )
+
     @Test fun requests() = shot("42-anfragen") {
-        at.romeserver.nativ.feature.requests.RequestsContent(
-            at.romeserver.nativ.feature.requests.RequestsState(
-                me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
-                trending = seerrRow, kino = seerrRow.reversed(), tvbald = seerrRow,
-                genres = at.romeserver.nativ.data.SeerrGenres(listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action", "img://20"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie", "img://21")), emptyList()),
-                forYou = seerrRow.drop(2), forYouWhy = "Weil du „Dune“ gesehen hast", activeDownloads = 2,
-            ),
-            {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {},
-        )
+        requestsPage(reqState)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
+    }
+
+    @Test fun requestsBelow() = shot("57-anfragen-unten", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 200f), 500) }
+    }) {
+        requestsPage(reqState)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
     }
 
     @Test fun requestsDown() = shot("43-anfragen-nicht-erreichbar") {
-        at.romeserver.nativ.feature.requests.RequestsContent(at.romeserver.nativ.feature.requests.RequestsState(down = true), {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {})
+        requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
     }
 
@@ -455,14 +473,26 @@ class ScreensTest {
         kontingent = at.romeserver.nativ.data.SeerrQuota(10, 7, 7), trailer = "x",
     )
 
-    private fun sheet(ui: at.romeserver.nativ.feature.requests.SeerrUi) = @Composable {
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
-        at.romeserver.nativ.feature.requests.SeerrSheetContent(ui, {}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}, {})
+    @Composable private fun seerrPage(ui: at.romeserver.nativ.feature.requests.SeerrUi) {
+        at.romeserver.nativ.feature.requests.SeerrPageContent(
+            ui, onBack = {}, avatarUrl = null, userInitial = "R", onRequest = {}, onLibrary = {}, onLink = {}, onMenu = {}, onManage = { _, _ -> },
+            onSeason = {}, onPerson = {}, onCollection = {}, onItem = {},
+        )
+        at.romeserver.nativ.feature.requests.SeerrOverlays(ui, {}, {}, {}, {}, {}, {}, {}, {})
     }
 
-    @Test fun seerrFilmSheet() = shot("46-anfragen-film") {
-        sheet(at.romeserver.nativ.feature.requests.SeerrUi(ref = at.romeserver.nativ.feature.requests.SeerrRef("film", 1, "Sinners", "img://5", "img://20"), d = seerrFilm, similar = seerrRow))()
-    }
+    private val filmUi = at.romeserver.nativ.feature.requests.SeerrUi(
+        ref = at.romeserver.nativ.feature.requests.SeerrRef("film", 1, "Sinners", "img://5", "img://20"),
+        d = seerrFilm.copy(sammlung = at.romeserver.nativ.data.SeerrCollRef(9, "Sinners – Die Sammlung", "img://6", "img://22")), similar = seerrRow, alike = seerrRow.reversed(),
+    )
+
+    @Test fun seerrFilmPage() = shot("46-anfragen-film") { seerrPage(filmUi) }
+
+    @Test fun seerrFilmBelow() = shot("58-anfragen-film-unten", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 200f), 500) }
+    }) { seerrPage(filmUi) }
+
+    @Test fun seerrRequestSheet() = shot("59-anfrage-blatt") { seerrPage(filmUi.copy(sheet = true)) }
 
     @Test fun seerrSeriesSheet() = shot("47-anfragen-serie", act = {
         rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 300f), center.copy(y = top + 300f), 500) }
@@ -477,7 +507,38 @@ class ScreensTest {
             anfragen = listOf(at.romeserver.nativ.data.SeerrTitleReq(7, "wartet", "Anna", false, System.currentTimeMillis() - 3600_000L, false, listOf(3), darfLoeschen = true, darfEntscheiden = true)),
             status = "teilweise",
         )
-        sheet(at.romeserver.nativ.feature.requests.SeerrUi(ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = d, sel = setOf(2, 3)))()
+        seerrPage(at.romeserver.nativ.feature.requests.SeerrUi(ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = d, sel = setOf(2, 3)))
+    }
+
+    private val seriesD = seerrFilm.copy(
+        art = "serie", titel = "The Last of Us", jahr = "2023", laufzeit = 55, status = "teilweise", jf = "abc",
+        staffeln = listOf(
+            at.romeserver.nativ.data.SeerrSeason(1, "Staffel 1", 9, "2023", "img://7", st = "verfuegbar"),
+            at.romeserver.nativ.data.SeerrSeason(2, "Staffel 2", 7, "2025", "img://8"),
+            at.romeserver.nativ.data.SeerrSeason(3, "Staffel 3", 0, null, null),
+        ),
+    )
+
+    @Test fun seerrSeriesRequest() = shot("60-anfrage-blatt-serie") {
+        seerrPage(at.romeserver.nativ.feature.requests.SeerrUi(ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = seriesD, sel = setOf(2, 3), sheet = true))
+    }
+
+    @Test fun seerrSeason() = shot("61-staffel-blatt") {
+        val eps = (1..7).map { at.romeserver.nativ.data.SeerrEpisode(it, listOf("Lang, lang ist's her", "Infiziert", "Ellie", "Bitte halt meine Hand", "Durchhalten", "Verwandte", "Zurückgelassen")[it - 1], "2025-04-${10 + it}",
+            "Joel und Ellie müssen sich einer Entscheidung stellen, die alles verändert – und die Stadt ist nicht so sicher, wie sie scheint.", if (it < 4) "img://${20 + it}" else null, 52 + it, 8.1 + it / 10.0) }
+        seerrPage(at.romeserver.nativ.feature.requests.SeerrUi(
+            ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = seriesD,
+            season = at.romeserver.nativ.feature.requests.SeasonUi(2, "Staffel 2", "img://8", at.romeserver.nativ.data.SeerrSeasonInfo(2, "Staffel 2", "Fünf Jahre später: Joel und Ellie haben sich in Jackson ein neues Leben aufgebaut.", "img://8", eps)),
+        ))
+    }
+
+    @Test fun seerrCollection() = shot("62-sammlung") {
+        at.romeserver.nativ.feature.requests.SeerrCollectionContent(
+            "Dune – Die Sammlung", "img://6", "img://22",
+            at.romeserver.nativ.feature.requests.CollUi(at.romeserver.nativ.data.SeerrCollection(9, "Dune – Die Sammlung", "Die Saga um Paul Atreides und den Wüstenplaneten Arrakis.", "img://6", "img://22",
+                listOf(si(1, "Dune", y = "2021", st = "verfuegbar"), si(2, "Dune: Part Two", y = "2024", st = "verfuegbar"), si(3, "Dune: Part Three", y = "2026")))),
+            onRequestAll = {}, onItem = {}, onBack = {},
+        )
     }
 
     private val dl = at.romeserver.nativ.data.RsDownloads(
@@ -532,28 +593,40 @@ class ScreensTest {
         )
     }
 
-    @Test fun searchRecent() = shot("52-suche") {
-        at.romeserver.nativ.feature.search.SearchContent(
-            at.romeserver.nativ.feature.search.SearchState(recent = listOf("dune", "severance", "christopher nolan")), focus = false,
-            {}, {}, {}, {}, {}, {}, {},
-        )
+    @Composable private fun searchPage(st: at.romeserver.nativ.feature.search.SearchState) {
+        at.romeserver.nativ.feature.search.SearchContent(st, focus = false, onQuery = {}, onFilter = {}, onRecent = {}, onForget = {}, onBrowse = {}, onRow = {}, onAdd = {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.SUCHE, true, {}) }
     }
 
+    @Test fun searchRecent() = shot("52-suche") {
+        val g = listOf("Action", "Komödie", "Drama", "Krimi", "Science-Fiction", "Animation", "Thriller", "Dokumentation")
+        val cols = at.romeserver.nativ.data.genreColors(g)
+        searchPage(at.romeserver.nativ.feature.search.SearchState(
+            recent = listOf("dune", "severance", "christopher nolan"),
+            browse = g.mapIndexed { i, n -> at.romeserver.nativ.feature.search.Browse("g$i", n, cols[i]) },
+        ))
+    }
+
     @Test fun searchResults() = shot("53-suche-treffer") {
-        at.romeserver.nativ.feature.search.SearchContent(
-            at.romeserver.nativ.feature.search.SearchState(
-                query = "du",
-                lib = at.romeserver.nativ.data.LibrarySearch(
-                    titles = (3..8).map { card(it, listOf("Dune", "Dune: Part Two", "Dumbo", "Dunkirk", "Duel", "Durst")[it - 3], "${2000 + it}") },
-                    episodes = listOf(MediaCard("ep1", "Severance", "S2:E4 · Woe's Hollow", "img://24", kind = Kind.EPISODE)),
-                    people = listOf(PersonCard("p1", "Denis Villeneuve", null, "img://21"), PersonCard("p2", "Dua Lipa", null, null)),
-                ),
-                seerr = listOf(si(9, "Dune: Prophecy", "serie"), si(10, "Dune (1984)", y = "1984", st = "wartet"), si(11, "Dude", y = "2018")),
-            ), focus = false,
-            {}, {}, {}, {}, {}, {}, {},
-        )
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.SUCHE, true, {}) }
+        fun lib(n: Int, t: String, y: String, st: Double? = 8.0, rt: Int? = null, seen: Boolean = false, ov: String? = "Kurz, worum es geht – zwei Zeilen Beschreibung aus der Bibliothek, damit man den Titel erkennt.") =
+            at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, ov, "img://$n", id = "i$n")
+        searchPage(at.romeserver.nativ.feature.search.SearchState(
+            query = "dune",
+            chips = listOf("all" to "Alle", "m" to "Filme", "s" to "Serien", "p" to "Personen", "e" to "Folgen"),
+            sections = listOf(
+                at.romeserver.nativ.feature.search.SSection("m", "Filme", "Film", listOf(
+                    lib(3, "Dune", "2021", 8.0, 83, seen = true), lib(4, "Dune: Part Two", "2024", 8.5, 92),
+                    at.romeserver.nativ.feature.search.SRow("q1", at.romeserver.nativ.data.HitKind.MOVIE, "Dune: Part Three", "2026", null, null, false, "Der dritte Teil der Saga um Paul Atreides.", "img://9", seerr = si(1, "Dune: Part Three")),
+                    lib(5, "Dune", "1984", 6.3, 36),
+                ), 6),
+                at.romeserver.nativ.feature.search.SSection("s", "Serien", "Serie", listOf(
+                    at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Dune: Prophecy", "2024", 7.1, null, false, "Zehntausend Jahre vor Paul Atreides: zwei Harkonnen-Schwestern gründen den Orden der Bene Gesserit.", "img://10", seerr = si(9, "Dune: Prophecy", "serie", st = "wartet")),
+                ), 1),
+                at.romeserver.nativ.feature.search.SSection("p", "Personen", "Person", listOf(
+                    at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Denis Villeneuve", "Person", image = "img://21", id = "p1"),
+                ), 1),
+            ),
+        ))
     }
 
     @Test fun person() = shot("54-person") {
@@ -563,8 +636,8 @@ class ScreensTest {
                 "Denis Villeneuve", "img://21",
                 "Denis Villeneuve ist ein kanadischer Filmregisseur und Drehbuchautor. Er wurde mit Filmen wie Incendies, Prisoners, Arrival und Dune international bekannt.",
                 "3. Oktober 1967", null, "Bécancour, Québec, Kanada", (3..8).map { card(it, "Titel $it", "${2010 + it}") },
-            ), loading = false),
-            {}, {},
+            ), loading = false, films = seerrRow.filter { it.art == "film" }, series = seerrRow.filter { it.art == "serie" }),
+            onCard = {}, onSeerr = {}, back = {},
         )
     }
 

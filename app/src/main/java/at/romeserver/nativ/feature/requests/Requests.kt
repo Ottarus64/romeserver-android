@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Inbox
@@ -60,6 +61,7 @@ import at.romeserver.nativ.data.RsDownloads
 import at.romeserver.nativ.data.RsMe
 import at.romeserver.nativ.data.RsRequest
 import at.romeserver.nativ.data.RsRequests
+import at.romeserver.nativ.data.SeerrGenre
 import at.romeserver.nativ.data.SeerrGenres
 import at.romeserver.nativ.data.SeerrItem
 import at.romeserver.nativ.data.SeerrList
@@ -78,9 +80,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /*
- * Anfragen (wie in der bisherigen App): oben die eigenen Anfragen (Admins: die letzten) mit Stand, dann „Für dich“
- * (Empfehlungen aus dem, was man schaut), Reihen von Seerr (gerade beliebt, bald im Kino, bald neue Serien), Genres,
- * Studios und Sender. Oben Downloads und Kalender. Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
+ * Anfragen: oben ein großes Startbild wie auf der Startseite (gerade beliebte Titel, die es noch nicht gibt – + fragt an),
+ * darunter wie in der bisherigen App: verfügbare Anfragen, gerade beliebt, „Für dich“, die eigenen (Admins: die letzten)
+ * Anfragen mit Stand, „Weil du … gesehen hast“, „Top bewertet: Genre“, bald im Kino, bald neue Serien, Genres, Studios
+ * und Sender. Oben Downloads und Kalender. Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
  */
 
 @Immutable
@@ -94,8 +97,7 @@ data class RequestsState(
     val tvbald: List<SeerrItem>? = null,
     val genres: SeerrGenres? = null,
     val sender: SeerrSender? = null,
-    val forYou: List<SeerrItem> = emptyList(),
-    val forYouWhy: String? = null,
+    val fy: ForYou.Result? = null,
     /** „“ alle · „film“ · „serie“ */
     val filter: String = "",
     val activeDownloads: Int = 0,
@@ -115,8 +117,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             tvbald = rs.peek<SeerrList>("/seerr/entdecken?liste=tvbald")?.first?.ergebnisse,
             genres = rs.peek<SeerrGenres>("/seerr/genres")?.first,
             sender = rs.peek<SeerrSender>("/seerr/sender")?.first,
-            forYou = ForYou.cached(graph)?.first.orEmpty(),
-            forYouWhy = ForYou.cached(graph)?.second,
+            fy = ForYou.cached(graph),
             activeDownloads = rs.peek<RsDownloads>("/downloads")?.first?.eintraege?.count { it.zustand == "laedt" || it.zustand == "wartet" } ?: 0,
         )
     }
@@ -149,7 +150,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                     }
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
-                    add(async { ForYou.compute(graph)?.let { (l, why) -> _state.value = _state.value.copy(forYou = l, forYouWhy = why) } })
+                    add(async { ForYou.compute(graph)?.let { r -> _state.value = _state.value.copy(fy = r) } })
                 }
                 if (m.rechte.downloads != "aus" && (m.dienste.sab || m.dienste.sonarr || m.dienste.radarr)) {
                     add(async {
@@ -177,12 +178,12 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         st,
         onFilter = vm::filter,
         onItem = { openSeerr(it.ref()) },
+        onAdd = { openSeerr(it.ref().copy(request = true)) },
         onRequest = { r -> requestTap(r, open, openSeerr) },
         onList = { k, t -> open(Route.SeerrList(k, t)) },
         onAllRequests = { open(Route.MyRequests) },
         onDownloads = { open(Route.Downloads) },
         onCalendar = { open(Route.Calendar) },
-        onSearch = onSearch,
         onRetry = { vm.refresh(force = true) },
     )
 }
@@ -203,101 +204,167 @@ fun RequestsContent(
     st: RequestsState,
     onFilter: (String) -> Unit,
     onItem: (SeerrItem) -> Unit,
+    onAdd: (SeerrItem) -> Unit = onItem,
     onRequest: (RsRequest) -> Unit,
     onList: (String, String) -> Unit,
     onAllRequests: () -> Unit,
     onDownloads: () -> Unit,
     onCalendar: () -> Unit,
-    onSearch: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    // Startbild genau wie auf der Startseite
+    val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
+    val seerrOn = me?.dienste?.seerr != false && !st.down
     val f = st.filter
     fun ok(x: SeerrItem) = f.isEmpty() || x.art == f
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + BarSpace + 16.dp)) {
-        item(key = "head") {
-            Column(Modifier.padding(horizontal = 15.dp)) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val narrow = maxWidth < 400.dp
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RsText("Anfragen", Rs.type.pageTitle, c.text, Modifier.weight(1f))
-                        if (dlOk) ToolPill(Icons.Rounded.Download, if (narrow) null else "Downloads", badge = st.activeDownloads, onClick = onDownloads)
-                        Spacer(Modifier.width(8.dp))
-                        ToolPill(Icons.Rounded.CalendarMonth, if (narrow) null else "Kalender", onClick = onCalendar)
-                    }
+    // oben: gerade beliebt, mit Bild, noch nicht da und nicht angefragt (+ fragt gleich an)
+    val heroItems = remember(st.trending, f) { st.trending.orEmpty().filter { ok(it) && it.hinter != null && it.status.isEmpty() && it.jf == null }.take(6) }
+    val heroKeys = remember(heroItems) { heroItems.map { it.art + it.tmdb }.toSet() }
+    val list = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
+            if (seerrOn) item(key = "hero") {
+                if (heroItems.isNotEmpty()) {
+                    val spots = remember(heroItems) { heroItems.map { it.spot() } }
+                    at.romeserver.nativ.feature.home.Spotlight(
+                        spots, spotH, modifier = Modifier.padding(bottom = 14.dp),
+                        onOpen = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onItem) },
+                        onPlay = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onAdd) },
+                        action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
+                    )
+                } else {
+                    // Platz des Startbilds – nichts springt, wenn die Liste kommt
+                    Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().height(spotH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
                 }
-                // Suche: führt zur Suche (dort Bibliothek und Seerr zusammen)
-                Row(
-                    Modifier.padding(top = 16.dp).fillMaxWidth().height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.surface).rsPressable(onSearch).padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Search, null, tint = c.textDim, modifier = Modifier.size(21.dp))
-                    Spacer(Modifier.width(10.dp))
-                    RsText("Titel suchen und anfragen", Rs.type.body, c.textDim)
-                }
-                Row(Modifier.padding(top = 14.dp, bottom = 20.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            } else item(key = "top") { Spacer(Modifier.height(top + 72.dp)) }
+            item(key = "chips") {
+                Row(Modifier.padding(bottom = 20.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("" to "Alle", "film" to "Filme", "serie" to "Serien").forEach { (k, l) -> Chip(l, f == k) { onFilter(k) } }
                 }
             }
-        }
-        // Hinweise statt Inhalt
-        when {
-            st.down -> item(key = "down") {
-                EmptyNote(
-                    title = "Anfragen sind gerade nicht erreichbar",
-                    text = "Der Romeserver-Vermittler antwortet nicht. Läuft er auf dem Server (Port 8099)?",
-                    action = "Erneut versuchen", onAction = onRetry,
-                )
-            }
-            me != null && !me.dienste.seerr -> item(key = "noseerr") {
-                EmptyNote(icon = Icons.Rounded.LinkOff, title = "Seerr ist nicht eingerichtet", text = "Auf diesem Server gibt es keine Anfragen." + if (dlOk) " Downloads findest du oben." else "")
-            }
-        }
-        val rq = st.req
-        if (rq != null && !rq.verknuepft) item(key = "note") {
-            Box(Modifier.padding(horizontal = 15.dp).padding(bottom = 22.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
-                RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
-            }
-        }
-        if (rq != null) {
-            val mine = rq.eintraege.filter { f.isEmpty() || it.art == f }
-            val open = mine.filter { it.status != "verfuegbar" && it.status != "teilweise" }
-            val ready = mine.filter { it.status == "verfuegbar" || it.status == "teilweise" }
-            item(key = "req") {
-                Shelf(if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", open, key = { it.id }, caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { "$it warten" }, onAll = onAllRequests) { r ->
-                    RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) }
+            // Hinweise statt Inhalt
+            when {
+                st.down -> item(key = "down") {
+                    EmptyNote(
+                        title = "Anfragen sind gerade nicht erreichbar",
+                        text = "Der Romeserver-Vermittler antwortet nicht. Läuft er auf dem Server (Port 8099)?",
+                        action = "Erneut versuchen", onAction = onRetry,
+                    )
+                }
+                me != null && !me.dienste.seerr -> item(key = "noseerr") {
+                    EmptyNote(icon = Icons.Rounded.LinkOff, title = "Seerr ist nicht eingerichtet", text = "Auf diesem Server gibt es keine Anfragen." + if (dlOk) " Downloads findest du oben." else "")
                 }
             }
-            item(key = "ready") {
+            val rq = st.req
+            if (rq != null && !rq.verknuepft) item(key = "note") {
+                Box(Modifier.padding(horizontal = 15.dp).padding(bottom = 22.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
+                    RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
+                }
+            }
+            val mine = rq?.eintraege.orEmpty().filter { f.isEmpty() || it.art == f }
+            val openReq = mine.filter { it.status != "verfuegbar" && it.status != "teilweise" }
+            val ready = mine.filter { it.status == "verfuegbar" || it.status == "teilweise" }
+            // 1) was angefragt war und jetzt da ist
+            if (rq != null) item(key = "ready") {
                 Shelf("Verfügbare Anfragen", ready, key = { it.id }, caption = if (rq.alle) "zuletzt angefragt" else "von dir angefragt", onAll = onAllRequests) { r ->
                     RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) }
                 }
+            } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
+            // 2) gerade beliebt (ohne die Titel oben im Startbild)
+            val tr = st.trending
+            if (tr != null) item(key = "trending") {
+                Shelf("Gerade beliebt", tr.filter { ok(it) && it.art + it.tmdb !in heroKeys }, key = { it.art + it.tmdb }, onAll = { onList("trending", "Gerade beliebt") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
+            } else if (seerrOn) item(key = "sk1") { ShelfSkeleton() }
+            // 3) Für dich
+            val fy = st.fy
+            if (fy != null) item(key = "fy") { Shelf("Für dich", fy.items.filter(::ok), key = { it.art + it.tmdb }, caption = fy.why) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
+            // 4) eigene (Admins: die letzten) Anfragen, die noch laufen
+            if (rq != null) item(key = "req") {
+                Shelf(if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", openReq, key = { it.id }, caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { "$it warten" }, onAll = onAllRequests) { r ->
+                    RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) }
+                }
             }
-        } else if (me?.dienste?.seerr == true || (me == null && !st.down)) {
-            item(key = "sk0") { ShelfSkeleton(wide = true) }
+            // 5) Weil du … gesehen hast · Top bewertet im Lieblingsgenre
+            fy?.weil?.forEachIndexed { i, w ->
+                item(key = "weil$i") {
+                    Shelf("Weil du „${w.titel}“ ${if (w.art == "serie") "schaust" else "gesehen hast"}", w.items.filter(::ok), key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
+                }
+            }
+            fy?.gen?.let { g ->
+                if (f.isEmpty() || (f == "serie") == g.list.startsWith("gs-")) item(key = "fyg") {
+                    Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
+                }
+            }
+            if (f != "serie") st.kino?.let { l -> item(key = "kino") { Shelf("Bald im Kino", l, key = { it.art + it.tmdb }, onAll = { onList("kino", "Bald im Kino") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
+            if (f != "film") st.tvbald?.let { l -> item(key = "tvbald") { Shelf("Bald neue Serien", l, key = { it.art + it.tmdb }, onAll = { onList("tvbald", "Bald neue Serien") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
+            val g = st.genres
+            val s = st.sender
+            if (f != "serie") {
+                g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
+                s?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("st-${x.id}", x.name) } } } }
+            }
+            if (f != "film") {
+                g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
+                s?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("nw-${x.id}", x.name) } } } }
+            }
         }
-        val fy = st.forYou.filter(::ok)
-        item(key = "fy") { Shelf("Für dich", fy, key = { it.art + it.tmdb }, caption = st.forYouWhy) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
-        val tr = st.trending
-        if (tr != null) item(key = "trending") { Shelf("Gerade beliebt", tr.filter(::ok), key = { it.art + it.tmdb }, onAll = { onList("trending", "Gerade beliebt") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
-        else if (me?.dienste?.seerr != false && !st.down) item(key = "sk1") { ShelfSkeleton() }
-        if (f != "serie") st.kino?.let { l -> item(key = "kino") { Shelf("Bald im Kino", l, key = { it.art + it.tmdb }, onAll = { onList("kino", "Bald im Kino") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
-        if (f != "film") st.tvbald?.let { l -> item(key = "tvbald") { Shelf("Bald neue Serien", l, key = { it.art + it.tmdb }, onAll = { onList("tvbald", "Bald neue Serien") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
-        val g = st.genres
-        val s = st.sender
-        if (f != "serie") {
-            g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { Shelf("Film-Genres", l, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 210.dp) { onList("gf-${x.id}", x.name) } } } }
-            s?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("st-${x.id}", x.name) } } } }
-        }
-        if (f != "film") {
-            g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { Shelf("Serien-Genres", l, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 210.dp) { onList("gs-${x.id}", x.name) } } } }
-            s?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("nw-${x.id}", x.name) } } } }
+        // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
+        val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+        val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
+        val bg = c.bg
+        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.92f), bg.copy(alpha = 0f)))))
+        Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            at.romeserver.nativ.design.HeaderCircle(onClick = {}) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            // Titel nur, solange kein Bild dahinter liegt (wie die anderen Bereiche)
+            androidx.compose.animation.AnimatedVisibility(past || !seerrOn, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))) {
+                RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+            }
+            Spacer(Modifier.weight(1f))
+            at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
+                Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
+            }
+            if (dlOk) {
+                Spacer(Modifier.width(10.dp))
+                Box {
+                    at.romeserver.nativ.design.HeaderCircle(onClick = onDownloads) {
+                        Icon(Icons.Rounded.Download, "Downloads", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(22.dp))
+                    }
+                    if (st.activeDownloads > 0) Box(
+                        Modifier.align(Alignment.TopEnd).size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentFill),
+                        contentAlignment = Alignment.Center,
+                    ) { RsText(st.activeDownloads.coerceAtMost(9).toString(), Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White) }
+                }
+            }
         }
     }
+}
+
+/** Seerr-Titel als Bild im Startbild: Titel, Jahr · ★ · Film/Serie, Genres */
+private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
+    id = "$art:$tmdb", title = titel, backdropUrl = hinter?.replace("/w780/", "/w1280/"), logoUrl = null,
+    meta = listOfNotNull(
+        jahr?.let { at.romeserver.nativ.data.Meta.Text(it) },
+        bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { at.romeserver.nativ.data.Meta.Stars(it.toFloat()) },
+        at.romeserver.nativ.data.Meta.Badge(if (art == "serie") "Serie" else "Film"),
+    ),
+    genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
+)
+
+/** Genres: große Farbkacheln nur mit dem Namen (wie Stöbern in der Suche), seitlich scrollbar */
+@Composable
+private fun GenreShelf(title: String, list: List<SeerrGenre>, onGenre: (SeerrGenre) -> Unit) {
+    val cols = remember(list) { at.romeserver.nativ.data.genreColors(list.map { it.name }) }
+    val idx = remember(list) { list.withIndex().associate { it.value.id to it.index } }
+    Shelf(title, list, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 172.dp, cols[idx[x.id] ?: 0]) { onGenre(x) } }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

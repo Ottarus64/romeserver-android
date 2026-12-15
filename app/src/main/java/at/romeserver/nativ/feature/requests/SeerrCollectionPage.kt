@@ -1,0 +1,183 @@
+package at.romeserver.nativ.feature.requests
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import at.romeserver.nativ.AppGraph
+import at.romeserver.nativ.data.Meta
+import at.romeserver.nativ.data.RsOk
+import at.romeserver.nativ.data.SeerrCollection
+import at.romeserver.nativ.data.SeerrItem
+import at.romeserver.nativ.design.ExpandableText
+import at.romeserver.nativ.design.PlayButton
+import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.feature.detail.DetailHero
+import at.romeserver.nativ.feature.detail.DetailTopBar
+import at.romeserver.nativ.ui.Route
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/*
+ * Sammlung bei Seerr (wie in der bisherigen App): Kopf wie eine Detailseite, „Alle anfragen“ fragt alle fehlenden Teile auf
+ * einmal an (einer nach dem anderen), darunter die Filme als Raster.
+ */
+
+@Immutable data class CollUi(val d: SeerrCollection? = null, val err: String? = null, val run: Boolean = false, val msg: String? = null)
+
+class SeerrCollectionViewModel(private val graph: AppGraph, private val id: Int) : ViewModel() {
+    private val _ui = MutableStateFlow(CollUi(d = graph.rs.peek<SeerrCollection>("/seerr/sammlung/$id")?.first))
+    val ui: StateFlow<CollUi> = _ui
+
+    init { load() }
+
+    private fun load() {
+        viewModelScope.launch {
+            runCatching { graph.rs.get<SeerrCollection>("/seerr/sammlung/$id") }
+                .onSuccess { _ui.value = _ui.value.copy(d = it, err = null) }
+                .onFailure { e -> if (_ui.value.d == null) _ui.value = _ui.value.copy(err = e.message ?: "Seerr antwortet gerade nicht") }
+        }
+    }
+
+    fun requestAll() {
+        val d = _ui.value.d ?: return
+        if (_ui.value.run) return
+        val todo = d.teile.filter { it.status.isEmpty() }
+        _ui.value = _ui.value.copy(run = true, msg = null)
+        viewModelScope.launch {
+            var ok = 0; var bad = 0; var last = ""
+            for (x in todo) {
+                runCatching { graph.rs.send<RsOk>("POST", "/seerr/anfrage", mapOf("art" to "film", "tmdb" to x.tmdb)) }
+                    .onSuccess { ok++ }.onFailure { e -> bad++; last = e.message.orEmpty() }
+            }
+            graph.rs.dirty()
+            val m = listOfNotNull(
+                if (ok > 0) (if (ok == 1) "1 Film angefragt" else "$ok Filme angefragt") else null,
+                if (bad > 0) "$bad nicht möglich" + (if (last.isNotEmpty()) " ($last)" else "") else null,
+            ).joinToString(", ") + "."
+            _ui.value = _ui.value.copy(run = false, msg = m)
+            load()
+        }
+    }
+}
+
+@Composable
+fun SeerrCollectionRoute(graph: AppGraph, route: Route.SeerrCollection, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
+    val vm: SeerrCollectionViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrCollectionViewModel(graph, route.id) } })
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    SeerrCollectionContent(route.name, route.poster, route.hinter, ui, onRequestAll = vm::requestAll, onItem = { open(it.ref().route()) }, onBack = back, onHome = home)
+}
+
+@Composable
+fun SeerrCollectionContent(
+    hintName: String, hintPoster: String?, hintBackdrop: String?, ui: CollUi,
+    onRequestAll: () -> Unit, onItem: (SeerrItem) -> Unit, onBack: () -> Unit, onHome: () -> Unit = {},
+) {
+    val c = Rs.colors
+    val d = ui.d
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val list = rememberLazyListState()
+    val parts = d?.teile.orEmpty()
+    val have = parts.count { it.status == "verfuegbar" }
+    val free = parts.filter { it.status.isEmpty() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
+        // Raster wie in der Bibliothek (Kopf randlos, Poster mit Rand): Zeilen selbst gebaut
+        val cols = ((maxWidth - 30.dp + 12.dp) / (108.dp + 12.dp)).toInt().coerceAtLeast(3)
+        androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
+            item(key = "hero") {
+                Column {
+                    DetailHero(
+                        backdrop = d?.hinter ?: hintBackdrop, hintBackdrop = hintBackdrop, poster = d?.poster ?: hintPoster, logo = null,
+                        title = d?.name?.ifBlank { null } ?: hintName, label = "Sammlung",
+                        meta = listOfNotNull(if (parts.isNotEmpty()) Meta.Text("${parts.size} Filme") else null, if (have > 0) Meta.Text("$have davon da") else null),
+                        posterTop = posterTop,
+                    )
+                    Row(Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                        when {
+                            d == null -> Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(c.surface))
+                            ui.run -> StandPill(Icons.Rounded.Schedule, "Wird angefragt …")
+                            free.isNotEmpty() -> PlayButton(
+                                if (free.size == parts.size) "Alle anfragen" else if (free.size == 1) "1 fehlenden anfragen" else "${free.size} fehlende anfragen",
+                                Icons.Rounded.Add, Modifier.height(52.dp), onClick = onRequestAll,
+                            )
+                            else -> StandPill(Icons.Rounded.Check, if (have == parts.size) "Alle da" else "Alle angefragt")
+                        }
+                    }
+                    Column(Modifier.padding(horizontal = 22.dp)) {
+                        ui.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3) }
+                        ui.err?.takeIf { d == null }?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 20.dp), maxLines = 3) }
+                        d?.text?.takeIf { it.isNotBlank() }?.let {
+                            ExpandableText(
+                                it, Modifier.padding(top = 30.dp), lines = 4,
+                                style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                            )
+                        }
+                    }
+                    if (parts.isNotEmpty()) RsText("Filme", Rs.type.sectionTitle, c.text, Modifier.padding(start = 15.dp, top = 30.dp))
+                }
+            }
+            parts.chunked(cols).forEachIndexed { i, row ->
+                item(key = "r$i") {
+                    Row(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { x -> BoxWithConstraints(Modifier.weight(1f)) { SeerrCard(x, maxWidth, showKind = false) { onItem(x) } } }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        DetailTopBar(list, posterTop, onBack, onHome, null, "", {})
+    }
+}
+
+@Composable
+private fun StandPill(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val c = Rs.colors
+    Row(Modifier.height(52.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.07f)).padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.textDim, modifier = Modifier.size(21.dp))
+        Spacer(Modifier.width(8.dp))
+        RsText(text, Rs.type.button.copy(fontSize = 16.sp), c.textDim)
+    }
+}

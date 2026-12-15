@@ -366,27 +366,35 @@ fun DetailContent(
             if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
         }
 
-        // Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter
-        val barAlpha by remember {
-            derivedStateOf {
-                val past = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { (posterTop - 80.dp).toPx() }
-                if (past) 1f else 0f
-            }
-        }
-        val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
-        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
-        // wie bisher: knapp unter der Statusleiste
-        Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(10.dp))
-            HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
-            Spacer(Modifier.weight(1f))
-            AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
-        }
+        DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
         if (d != null && d.seasons.size > 1) {
             androidx.activity.compose.BackHandler(enabled = sheet) { sheet = false }
             SeasonSheet(sheet, d.seasons, st.season, onPick = { onSeason(it); sheet = false }, onDismiss = { sheet = false })
         }
+    }
+}
+
+/** Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter */
+@Composable
+fun DetailTopBar(list: androidx.compose.foundation.lazy.LazyListState, posterTop: Dp, onBack: () -> Unit, onHome: () -> Unit, avatarUrl: String?, userInitial: String, onAvatar: () -> Unit) {
+    val c = Rs.colors
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val density = LocalDensity.current
+    val barAlpha by remember {
+        derivedStateOf {
+            val past = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { (posterTop - 80.dp).toPx() }
+            if (past) 1f else 0f
+        }
+    }
+    val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
+    Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
+    // wie bisher: knapp unter der Statusleiste
+    Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        Spacer(Modifier.width(10.dp))
+        HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
+        Spacer(Modifier.weight(1f))
+        AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
     }
 }
 
@@ -396,13 +404,31 @@ private fun TopRound(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 /** Kopf: Bild randlos von oben, läuft unten in den Hintergrund aus; Poster ab der Bildschirmmitte, daneben Logo und Infozeile */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop: String?, screenH: Dp, posterTop: Dp) {
-    val c = Rs.colors
     // Nur ein echter Hintergrund kommt hierher – nie das Poster (das sah aufgeblasen aus und wurde dann ersetzt).
     // Die Karte kennt meist schon dieselbe Adresse; das Bild lädt so ab dem Antippen und bleibt einfach stehen.
-    val bd = d?.backdropUrl ?: hintBackdrop
+    DetailHero(
+        backdrop = d?.backdropUrl ?: hintBackdrop, hintBackdrop = hintBackdrop,
+        // dieselbe Adresse wie die Karte (420 px) → das Bild bleibt einfach stehen; sonst ist es vorgeladen (prewarm)
+        poster = if (d == null) hintImage else d.posterUrl ?: hintImage,
+        logo = d?.logoUrl?.takeIf { d.kind != Kind.EPISODE }, title = d?.title ?: hintTitle, label = d?.episodeLabel,
+        meta = d?.meta.orEmpty(), posterTop = posterTop,
+    )
+}
+
+/**
+ * Kopf der Detailseiten (Bibliothek und Seerr): Bild randlos von oben, läuft unten in den Hintergrund aus; Poster ab der
+ * Bildschirmmitte, daneben Logo (sonst Titel) mittig in der Höhe und unten die Infozeile. label: kleine Zeile über dem Titel.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DetailHero(
+    backdrop: String?, hintBackdrop: String?, poster: String?, logo: String?, title: String, label: String?, meta: List<Meta>, posterTop: Dp,
+    labelColor: Color = Color.Unspecified, metaSlot: (@Composable () -> Unit)? = null,
+) {
+    val c = Rs.colors
+    val bd = backdrop
     // etwas größer als bisher (134 × 201)
     val posterW = 146.dp
     val posterH = 219.dp
@@ -426,32 +452,31 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop
                     .shadow(14.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(RoundedCornerShape(12.dp)).background(c.surface2),
             ) {
-                // dieselbe Adresse wie die Karte (420 px) → das Bild bleibt einfach stehen; sonst ist es vorgeladen (prewarm)
-                RsImage(if (d == null) hintImage else d.posterUrl ?: hintImage, Modifier.fillMaxSize())
+                RsImage(poster, Modifier.fillMaxSize())
             }
             Spacer(Modifier.width(22.dp))
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     Column {
-                        d?.episodeLabel?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), c.textDim, Modifier.padding(bottom = 4.dp)) }
-                        val logo = d?.logoUrl
-                        if (logo != null && d.kind != Kind.EPISODE) {
+                        label?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 4.dp)) }
+                        if (logo != null) {
                             AsyncImage(
-                                model = logo, contentDescription = d.title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
+                                model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp),
                             )
                         } else {
                             RsText(
-                                d?.title ?: hintTitle,
+                                title,
                                 TextStyle(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
                                 c.text, maxLines = 3,
                             )
                         }
                     }
                 }
-                if (d != null && d.meta.isNotEmpty()) {
+                if (metaSlot != null) metaSlot()
+                else if (meta.isNotEmpty()) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp)) {
-                        d.meta.forEach { m -> DetailMetaItem(m) }
+                        meta.forEach { m -> DetailMetaItem(m) }
                     }
                 }
             }
@@ -461,7 +486,7 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop
 
 /** Infozeile wie bisher: schlichte Schrift, ★ 9.0 und Tomate 100 (ohne Freigabe „NR“) */
 @Composable
-private fun DetailMetaItem(m: Meta) {
+fun DetailMetaItem(m: Meta) {
     // abgemessen an der bisherigen App: etwas kleiner und minimal gedämpft, goldener runder Stern
     val st = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
     when (m) {

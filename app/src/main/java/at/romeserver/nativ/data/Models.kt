@@ -219,10 +219,6 @@ data class RandomItem(
 /** Ausgangstitel für Empfehlungen (art „film“/„serie“, TMDB-Nummer, Gewicht) */
 data class Seed(val art: String, val tmdb: Int, val title: String, val weight: Double)
 
-/** Suche in der Bibliothek */
-@Immutable
-data class LibrarySearch(val titles: List<MediaCard> = emptyList(), val episodes: List<MediaCard> = emptyList(), val people: List<PersonCard> = emptyList())
-
 /** Eintrag im Kalender: Folge aus der Bibliothek (kind EPISODE) oder angefragter Titel (kind OTHER, tmdb gesetzt) */
 @Immutable
 data class CalEntry(
@@ -248,4 +244,8 @@ data class PersonInfo(
     val died: String? = null,
     val place: String? = null,
     val items: List<MediaCard> = emptyList(),
+    /** TMDB-Nummer der Person (für Seerr: was es von ihr sonst noch gibt) */
+    val tmdb: Int? = null,
+    /** Jellyfin-Kennungen der Titel in der Bibliothek (damit Seerr-Titel nicht doppelt stehen) */
+    val ids: Set<String> = emptySet(),
 )

@@ -14,7 +14,12 @@ import kotlinx.serialization.Serializable
  * mehr. Weg fällt, was schon da oder angefragt ist und was schwach bewertet ist. Pro Person gemerkt, alle 6 Stunden neu.
  */
 object ForYou {
-    @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?)
+    /** „Weil du „X“ gesehen hast“: Empfehlungen zu einem der stärksten Ausgangstitel */
+    @Serializable data class Because(val titel: String, val art: String, val items: List<SeerrItem>)
+    /** „Top bewertet: Genre“ – bestbewertet im Lieblingsgenre (aus dem, was man zuletzt geschaut hat) */
+    @Serializable data class TopGenre(val id: Int, val name: String, val list: String, val items: List<SeerrItem>)
+    @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val why: String? = null, val weil: List<Because> = emptyList(), val gen: TopGenre? = null)
+    @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?, val weil: List<Because> = emptyList(), val gen: TopGenre? = null)
 
     private const val KEY = "rs-foryou"
     private const val TTL = 6 * 3600_000L
@@ -24,10 +29,10 @@ object ForYou {
     }.getOrNull()?.takeIf { it.user == graph.sessions.session.value?.userId }
 
     /** zuletzt berechnet (sofort da) */
-    fun cached(graph: AppGraph): Pair<List<SeerrItem>, String?>? = read(graph)?.let { it.items to it.why }
+    fun cached(graph: AppGraph): Result? = read(graph)?.let { Result(it.items, it.why, it.weil, it.gen) }
 
     /** neu berechnen, wenn älter als 6 Stunden; null = nichts Neues */
-    suspend fun compute(graph: AppGraph, force: Boolean = false): Pair<List<SeerrItem>, String?>? {
+    suspend fun compute(graph: AppGraph, force: Boolean = false): Result? {
         val old = read(graph)
         if (!force && old != null && System.currentTimeMillis() - old.t < TTL) return null
         val s = graph.sessions.session.value ?: return null
@@ -60,10 +65,28 @@ object ForYou {
         val sum = by.values.sum()
         val lead = by.maxByOrNull { it.value }
         val why = if (lead != null && sum > 0 && lead.value / sum > 0.5) "Weil du „${lead.key}“ gesehen hast" else "Aus dem, was du schaust"
-        runCatching {
-            graph.prefs.edit().putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), top, why))).apply()
+        // gut passend, schon geprüft: schwach bewertet, schon da oder angefragt fällt weg
+        fun fine(x: SeerrItem) = x.art + x.tmdb !in own && x.status.isEmpty() && x.jf == null && x.poster != null && (x.bewertung ?: 0.0) >= 6.0 && x.stimmen >= 50
+        // zwei Reihen zu den stärksten Ausgangstiteln (Abwechslung: was oben schon vorne steht, nicht noch einmal vorne)
+        val shown = top.take(8).map { it.art + it.tmdb }.toSet()
+        val weil = lists.sortedByDescending { it.first.weight }.mapNotNull { (sd, l) ->
+            val f = l.filter(::fine)
+            val sorted = f.filter { it.art + it.tmdb !in shown } + f.filter { it.art + it.tmdb in shown }
+            if (sorted.size >= 4) Because(sd.title, sd.art, sorted.take(20)) else null
+        }.take(2)
+        // Lieblingsgenre: das häufigste unter den Empfehlungen → dort das Bestbewertete
+        val gid = top.flatMap { it.genres.take(2) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        val gen = gid?.let { id ->
+            val tv = id in setOf(10759, 10762, 10763, 10764, 10765, 10766, 10767, 10768)
+            val list = (if (tv) "gs-" else "gf-") + id
+            val l = runCatching { graph.rs.get<SeerrList>("/seerr/entdecken?liste=$list&sort=bewertung") }.getOrNull()?.ergebnisse.orEmpty().filter(::fine)
+            val name = at.romeserver.nativ.data.TMDB_GENRES[id]
+            if (l.size >= 4 && name != null) TopGenre(id, name, list, l.take(20)) else null
         }
-        return top to why
+        runCatching {
+            graph.prefs.edit().putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), top, why, weil, gen))).apply()
+        }
+        return Result(top, why, weil, gen)
     }
 
 }

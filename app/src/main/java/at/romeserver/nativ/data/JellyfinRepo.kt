@@ -574,31 +574,105 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         }
     }
 
-    /** Suche in der Bibliothek: Filme und Serien, Folgen, Personen (gleichzeitig gefragt) */
-    suspend fun search(s: Session, q: String): LibrarySearch = withContext(Dispatchers.IO) {
+    // ---- eigene Suche (data/SearchEngine.kt) ----
+
+    private fun ixRow(i: BaseItemDto): IxRow? {
+        val k = when (i.type) { BaseItemKind.MOVIE -> "m"; BaseItemKind.SERIES -> "s"; BaseItemKind.BOX_SET -> "c"; else -> return null }
+        return IxRow(
+            id = i.id.toString(), k = k, name = i.name.orEmpty(), orig = i.originalTitle?.takeIf { it != i.name }.orEmpty(), y = i.productionYear ?: 0,
+            pt = i.imageTags?.get(ImageType.PRIMARY).orEmpty(), bt = i.backdropImageTags?.firstOrNull().orEmpty(), lt = i.imageTags?.get(ImageType.LOGO).orEmpty(),
+            played = i.userData?.played == true, cont = i.status == "Continuing", end = i.endDate?.year ?: 0,
+            unplayed = i.userData?.unplayedItemCount ?: 0, cr = i.communityRating?.toDouble() ?: 0.0, rt = i.criticRating?.toDouble() ?: 0.0,
+        )
+    }
+
+    /** Verzeichnis der Bibliothek (Filme, Serien, Sammlungen) – ganz oder nur, was sich seit since geändert hat (auch gesehen/ungesehen) */
+    suspend fun searchIndex(s: Session, since: java.time.LocalDateTime?): List<IxRow> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        fun req(a: java.time.LocalDateTime?, b: java.time.LocalDateTime?) = GetItemsRequest(
+            userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.BOX_SET),
+            fields = listOf(ItemFields.ORIGINAL_TITLE), enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1,
+            enableUserData = true, enableTotalRecordCount = false, sortBy = listOf(ItemSortBy.SORT_NAME), minDateLastSaved = a, minDateLastSavedForUser = b,
+        )
+        if (since == null) api.itemsApi.getItems(req(null, null)).content.items.orEmpty().mapNotNull(::ixRow)
+        else coroutineScope {
+            val a = async { api.itemsApi.getItems(req(since, null)).content.items.orEmpty() }
+            val b = async { api.itemsApi.getItems(req(null, since)).content.items.orEmpty() }
+            (a.await() + b.await()).mapNotNull(::ixRow)
+        }
+    }
+
+    /** Server zu einem Begriff: Titel (Neues seit dem Verzeichnis, mit Beschreibung), Folgen, Personen – gleichzeitig gefragt */
+    suspend fun searchServer(s: Session, q: String): ServerHits = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         coroutineScope {
-            val titles = async {
+            val items = async {
                 runCatching {
-                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
-                        limit = 40, enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty().map { posterCard(api, it) }
-                }.getOrDefault(emptyList())
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.BOX_SET),
+                        limit = 30, fields = listOf(ItemFields.ORIGINAL_TITLE, ItemFields.OVERVIEW), enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO),
+                        imageTypeLimit = 1, enableTotalRecordCount = false)).content.items.orEmpty()
+                }.getOrNull()
             }
             val eps = async {
                 runCatching {
-                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.EPISODE), limit = 12)).content.items.orEmpty().map { wideCard(api, it) }
-                }.getOrDefault(emptyList())
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, searchTerm = q, includeItemTypes = listOf(BaseItemKind.EPISODE), limit = 24, isMissing = false,
+                        fields = listOf(ItemFields.OVERVIEW), enableImageTypes = listOf(ImageType.PRIMARY, ImageType.THUMB, ImageType.BACKDROP), imageTypeLimit = 1,
+                        enableTotalRecordCount = false)).content.items.orEmpty().map { e ->
+                        EpRow(e.id.toString(), e.name.orEmpty(), e.seriesName.orEmpty(), e.parentIndexNumber, e.indexNumber, wideImage(api, e, true), e.overview?.ifBlank { null }, e.userData?.played == true)
+                    }
+                }.getOrNull()
             }
             val people = async {
                 runCatching {
                     api.personsApi.getPersons(org.jellyfin.sdk.model.api.request.GetPersonsRequest(searchTerm = q, limit = 12, userId = uid)).content.items.orEmpty().map { p ->
-                        PersonCard(p.id.toString(), p.name.orEmpty(), null, p.imageTags?.get(ImageType.PRIMARY)?.let { img(api, p.id, ImageType.PRIMARY, it, 300) })
+                        PeRow(p.id.toString(), p.name.orEmpty(), p.imageTags?.get(ImageType.PRIMARY)?.let { img(api, p.id, ImageType.PRIMARY, it, 240) })
                     }
-                }.getOrDefault(emptyList())
+                }.getOrNull()
             }
-            LibrarySearch(titles.await(), eps.await(), people.await())
+            val it = items.await(); val e = eps.await(); val p = people.await()
+            if (it == null && e == null && p == null) throw java.io.IOException("Server antwortet nicht")
+            ServerHits(
+                System.currentTimeMillis(), it.orEmpty().mapNotNull(::ixRow),
+                it.orEmpty().associate { x -> x.id.toString() to x.overview.orEmpty() }, e.orEmpty(), p.orEmpty(),
+            )
         }
+    }
+
+    /** Beschreibungen für gezeigte Treffer (das Verzeichnis kennt sie nicht) – gebündelt */
+    suspend fun overviews(s: Session, ids: List<String>): Map<String, String> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val got = api(s).itemsApi.getItems(GetItemsRequest(userId = UUID.fromString(s.userId), ids = ids.map(UUID::fromString), fields = listOf(ItemFields.OVERVIEW),
+            enableImages = false, enableUserData = false, enableTotalRecordCount = false)).content.items.orEmpty().associate { it.id.toString() to it.overview.orEmpty() }
+        ids.associateWith { got[it].orEmpty() }
+    }
+
+    /** Bildadresse für einen Eintrag des Verzeichnisses (type: Primary, Backdrop, Logo) */
+    fun imageUrl(s: Session, id: String, type: String, tag: String, w: Int): String? {
+        if (tag.isEmpty()) return null
+        val t = when (type) { "Backdrop" -> ImageType.BACKDROP; "Logo" -> ImageType.LOGO; else -> ImageType.PRIMARY }
+        return runCatching { img(api(s), UUID.fromString(id), t, tag, w) }.getOrNull()
+    }
+
+    /** Stöbern: die größten Genres der Bibliothek (Comedy + Komödie → eine Kachel, öffnet das größere) */
+    suspend fun browseGenres(s: Session): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val r = api(s).genresApi.getGenres(org.jellyfin.sdk.model.api.request.GetGenresRequest(userId = UUID.fromString(s.userId),
+            includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), fields = listOf(ItemFields.ITEM_COUNTS), enableImages = false,
+            sortBy = listOf(ItemSortBy.SORT_NAME))).content.items.orEmpty()
+        data class G(var id: String, val name: String, var n: Int, var best: Int)
+        val by = LinkedHashMap<String, G>()
+        r.forEach { g ->
+            val n = ((g.movieCount ?: 0) + (g.seriesCount ?: 0)).takeIf { it > 0 } ?: g.childCount ?: 0
+            val lab = GENRE_DE[g.name.orEmpty().trim().lowercase()] ?: g.name.orEmpty().trim()
+            if (lab.isEmpty()) return@forEach
+            val x = by.getOrPut(lab.lowercase()) { G(g.id.toString(), lab, 0, -1) }
+            x.n += n
+            if (n > x.best) { x.best = n; x.id = g.id.toString() }
+        }
+        val prio = listOf("Action", "Komödie", "Drama", "Krimi", "Science-Fiction", "Animation", "Thriller", "Dokumentation", "Abenteuer", "Horror", "Familie", "Fantasy")
+        by.values.sortedWith(compareByDescending<G> { it.n }.thenBy { prio.indexOf(it.name).let { i -> if (i < 0) 99 else i } })
+            .filter { it.n == 0 || it.n >= 3 }.take(16).map { it.id to it.name }
     }
 
     /** Kalender: kommende Folgen der Serien in der Bibliothek (Jellyfin kennt sie aus den Metadaten) */
@@ -630,8 +704,10 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 runCatching {
                     api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, personIds = listOf(pid), includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
                         sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME), sortOrder = listOf(SortOrder.DESCENDING),
-                        enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty().map { posterCard(api, it) }
-                }.getOrDefault(emptyList())
+                        fields = listOf(ItemFields.PROVIDER_IDS),
+                        enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty()
+                        .let { l -> l.map { posterCard(api, it) } to l.flatMap { x -> listOfNotNull(x.id.toString().replace("-", ""), x.providerIds?.get("Tmdb")?.let { t -> (if (x.type == BaseItemKind.SERIES) "serie:" else "film:") + t }) }.toSet() }
+                }.getOrDefault(emptyList<MediaCard>() to emptySet())
             }
             val i = p.await()
             val fmt = java.time.format.DateTimeFormatter.ofPattern("d. MMMM yyyy", java.util.Locale.GERMAN)
@@ -642,9 +718,22 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 born = i?.premiereDate?.toLocalDate()?.format(fmt),
                 died = i?.endDate?.toLocalDate()?.format(fmt),
                 place = i?.productionLocations?.firstOrNull(),
-                items = items.await(),
+                items = items.await().first,
+                tmdb = i?.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull(),
+                ids = items.await().second,
             )
         }
+    }
+
+    /** Person der Bibliothek zu einer TMDB-Nummer (über den Namen gesucht, an der TMDB-Nummer erkannt) */
+    suspend fun findPerson(s: Session, name: String, tmdb: Int): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            api(s).personsApi.getPersons(org.jellyfin.sdk.model.api.request.GetPersonsRequest(searchTerm = name, limit = 10, userId = UUID.fromString(s.userId), fields = listOf(ItemFields.PROVIDER_IDS)))
+                .content.items.orEmpty().let { l ->
+                    l.firstOrNull { p -> p.providerIds?.entries?.any { it.key.equals("Tmdb", true) && it.value == tmdb.toString() } == true }
+                        ?: l.singleOrNull { it.name.equals(name, true) && it.providerIds.isNullOrEmpty() }
+                }?.id?.toString()
+        }.getOrNull()
     }
 
     /** Medieninfo aus der ersten Version (Medienquelle) des Titels */
@@ -876,8 +965,11 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         }
         api.itemsApi.getItems(
             GetItemsRequest(
-                userId = UUID.fromString(s.userId), parentId = UUID.fromString(parentId), recursive = true,
-                includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.BOX_SET),
+                userId = UUID.fromString(s.userId), recursive = true,
+                // „g:<id>“: alle Titel eines Genres (Stöbern in der Suche) statt einer Bibliothek
+                parentId = if (parentId.startsWith("g:")) null else UUID.fromString(parentId),
+                genreIds = if (parentId.startsWith("g:")) listOf(UUID.fromString(parentId.removePrefix("g:"))) else null,
+                includeItemTypes = if (parentId.startsWith("g:")) listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES) else listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.BOX_SET),
                 sortBy = by, sortOrder = listOf(order), limit = 2000,
                 enableImageTypes = listOf(ImageType.PRIMARY), imageTypeLimit = 1, enableTotalRecordCount = false,
             ),

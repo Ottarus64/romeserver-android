@@ -46,6 +46,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.data.MediaCard
 import at.romeserver.nativ.data.PersonInfo
+import at.romeserver.nativ.data.SeerrItem
+import at.romeserver.nativ.data.SeerrPersonInfo
+import at.romeserver.nativ.feature.requests.SeerrCard
+import at.romeserver.nativ.feature.requests.SeerrRef
+import at.romeserver.nativ.feature.requests.ref
+import at.romeserver.nativ.feature.requests.route
+import androidx.compose.ui.text.font.FontWeight
 import at.romeserver.nativ.design.ExpandableText
 import at.romeserver.nativ.design.HeaderCircle
 import at.romeserver.nativ.design.PosterCard
@@ -59,40 +66,70 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /*
- * Person (aus Besetzung oder Suche): Bild, Lebensdaten, Biografie – darunter alles, was es von ihr in der Bibliothek gibt.
+ * Eine Personenseite für alle (wie in der bisherigen App): egal ob man aus der Bibliothek (Besetzung, Suche) oder aus Seerr
+ * kommt. Oben Bild, Lebensdaten und Biografie, dann was es von ihr in der Bibliothek gibt, darunter die übrigen Filme und
+ * Serien aus Seerr zum Anfragen. Zuordnung über die TMDB-Nummer der Person (steht bei Jellyfin in den Metadaten).
  * Name und Bild der Karte stehen sofort da, der Rest kommt dazu.
  */
 
 @Immutable
-data class PersonState(val info: PersonInfo? = null, val loading: Boolean = true)
+data class PersonState(
+    val info: PersonInfo? = null,
+    val loading: Boolean = true,
+    val seerr: SeerrPersonInfo? = null,
+    /** Seerr-Titel, die es in der Bibliothek (noch) nicht gibt */
+    val films: List<SeerrItem> = emptyList(),
+    val series: List<SeerrItem> = emptyList(),
+)
 
-class PersonViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
+class PersonViewModel(private val graph: AppGraph, private val jfId: String?, private val tmdb0: Int?, private val name: String) : ViewModel() {
     private val _state = MutableStateFlow(PersonState())
     val state: StateFlow<PersonState> = _state
 
     init {
         viewModelScope.launch {
             val s = graph.sessions.session.value ?: return@launch
-            runCatching { graph.repo.person(s, id) }
-                .onSuccess { _state.value = PersonState(it, false) }
-                .onFailure { _state.value = PersonState(null, false) }
+            val id = jfId ?: tmdb0?.let { runCatching { graph.repo.findPerson(s, name, it) }.getOrNull() }
+            val info = id?.let { runCatching { graph.repo.person(s, it) }.getOrNull() }
+            _state.value = _state.value.copy(info = info, loading = false)
+            val tmdb = tmdb0 ?: info?.tmdb ?: return@launch
+            if (graph.rs.me.value?.dienste?.seerr == false) return@launch
+            runCatching { graph.rs.get<SeerrPersonInfo>("/seerr/person/$tmdb") }.onSuccess { p ->
+                val have = info?.ids.orEmpty()
+                val rest = p.rollen.filter { r -> r.poster != null && r.art + ":" + r.tmdb !in have && (r.jf == null || r.jf.replace("-", "") !in have) }.map { it.item() }
+                _state.value = _state.value.copy(seerr = p, films = rest.filter { it.art == "film" }, series = rest.filter { it.art == "serie" })
+            }
         }
     }
 }
 
 @Composable
 fun PersonRoute(graph: AppGraph, route: Route.Person, open: (Route) -> Unit, back: () -> Unit) {
-    val vm: PersonViewModel = viewModel(key = "pe:${route.id}", factory = viewModelFactory { initializer { PersonViewModel(graph, route.id) } })
+    val vm: PersonViewModel = viewModel(key = "pe:${route.id}", factory = viewModelFactory { initializer { PersonViewModel(graph, route.id, null, route.name) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    PersonContent(route.name, route.imageUrl, st, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, back = back)
+    PersonContent(route.name, route.imageUrl, st, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, onSeerr = { open(it.ref().route()) }, back = back)
 }
 
 @Composable
-fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard: (MediaCard) -> Unit, back: () -> Unit) {
+fun SeerrPersonRoute(graph: AppGraph, route: Route.SeerrPerson, open: (Route) -> Unit, back: () -> Unit) {
+    val vm: PersonViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { PersonViewModel(graph, null, route.id, route.name) } })
+    val st by vm.state.collectAsStateWithLifecycle()
+    PersonContent(route.name, route.imageUrl, st, onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, onSeerr = { open(it.ref().route()) }, back = back)
+}
+
+@Composable
+fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard: (MediaCard) -> Unit, onSeerr: (SeerrItem) -> Unit = {}, back: () -> Unit) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val p = st.info
+    val sp = st.seerr
+    // Angaben: Bibliothek zuerst, sonst Seerr. Das Foto bleibt, das zuerst stand (meist das der angetippten Karte).
+    val img = hintImage ?: p?.imageUrl ?: sp?.bild
+    val bio = p?.overview ?: sp?.bio?.ifBlank { null }
+    val born = p?.born ?: sp?.geboren?.let(::dayDe)
+    val died = p?.died ?: sp?.gestorben?.let(::dayDe)
+    val place = p?.place ?: sp?.ort
     LazyVerticalGrid(
         columns = GridCells.Adaptive(108.dp), modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = top + 16.dp, bottom = bottom + 24.dp),
@@ -103,28 +140,48 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
                 HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(112.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
-                        val img = p?.imageUrl ?: hintImage
                         if (img != null) RsImage(img, Modifier.fillMaxSize()) else Icon(Icons.Rounded.Person, null, tint = c.textDim, modifier = Modifier.size(48.dp))
                     }
                     Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
-                        RsText(p?.name?.ifBlank { null } ?: hintName, Rs.type.pageTitle.copy(fontSize = 26.sp, lineHeight = 31.sp), c.text, maxLines = 3)
-                        val life = listOfNotNull(p?.born?.let { "* $it" }, p?.died?.let { "† $it" }).joinToString("   ")
+                        RsText(p?.name?.ifBlank { null } ?: sp?.name?.ifBlank { null } ?: hintName, Rs.type.pageTitle.copy(fontSize = 26.sp, lineHeight = 31.sp), c.text, maxLines = 3)
+                        sp?.bereich?.let { RsText(department(it), Rs.type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 4.dp)) }
+                        val life = listOfNotNull(born?.let { "* $it" }, died?.let { "† $it" }).joinToString("   ")
                         if (life.isNotEmpty()) RsText(life, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 2)
-                        p?.place?.let { RsText(it, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+                        place?.let { RsText(it, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
                     }
                 }
-                p?.overview?.let { ExpandableText(it, Modifier.padding(top = 18.dp), lines = 5) }
-                if (p != null && p.items.isNotEmpty()) {
-                    RsText("In der Bibliothek", Rs.type.sectionTitle, c.text, Modifier.padding(top = 26.dp))
-                    RsText(if (p.items.size == 1) "1 Titel" else "${p.items.size} Titel", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                }
+                bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp), lines = 5) }
+                if (p != null && p.items.isNotEmpty()) Head("In der Bibliothek", if (p.items.size == 1) "1 Titel" else "${p.items.size} Titel")
             }
         }
         if (st.loading) items(6, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
         else items(p?.items.orEmpty(), key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
-        if (!st.loading && p?.items.isNullOrEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
+        // aus Seerr: was es von ihr sonst noch gibt – zum Anfragen
+        listOf("Filme" to st.films, "Serien" to st.series).forEach { (t, l) ->
+            if (l.isNotEmpty()) {
+                item(key = "h$t", span = { GridItemSpan(maxLineSpan) }) { Head(t, "zum Anfragen") }
+                items(l, key = { "s" + it.art + it.tmdb }) { x -> BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(x, maxWidth, showKind = false) { onSeerr(x) } } }
+            }
+        }
+        if (!st.loading && p?.items.isNullOrEmpty() && st.films.isEmpty() && st.series.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
             RsText("In der Bibliothek gibt es nichts mit dieser Person.", Rs.type.body, c.textDim, Modifier.padding(top = 10.dp).height(40.dp))
         }
     }
 }
+
+@Composable
+private fun Head(title: String, caption: String?) {
+    val c = Rs.colors
+    Column(Modifier.padding(top = 26.dp)) {
+        RsText(title, Rs.type.sectionTitle, c.text)
+        caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
+    }
+}
+
+private fun department(d: String) = when (d) {
+    "Acting" -> "Schauspiel"; "Directing" -> "Regie"; "Writing" -> "Drehbuch"; "Production" -> "Produktion"; "Sound" -> "Musik"
+    "Camera" -> "Kamera"; "Editing" -> "Schnitt"; "Art" -> "Ausstattung"; "Creator" -> "Idee"; else -> d
+}
+
+private fun dayDe(iso: String) = at.romeserver.nativ.feature.requests.dayDe(iso)

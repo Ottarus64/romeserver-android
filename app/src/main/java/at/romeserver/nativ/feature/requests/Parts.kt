@@ -162,12 +162,16 @@ fun seasonsText(s: List<Int>): String = when {
 
 /** Genre: große Kachel mit gedimmtem Bild und Namen (wie die Genres der Suche in der bisherigen App) */
 @Composable
-fun GenreTile(g: SeerrGenre, width: Dp, onClick: () -> Unit) {
-    val c = Rs.colors
-    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface2).rsPressable(onClick)) {
-        if (g.bild != null) RsImage(g.bild, Modifier.fillMaxSize(), ground = false)
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c.accentFill.copy(alpha = 0.55f), Color.Black.copy(alpha = 0.55f)))))
-        RsText(g.name, Rs.type.sectionTitle.copy(fontSize = 18.sp, lineHeight = 22.sp), Color.White, Modifier.align(Alignment.Center).padding(horizontal = 12.dp), maxLines = 2, align = TextAlign.Center)
+fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () -> Unit) {
+    // nur Farbe und Name (wie Stöbern in der Suche) – Szenenbilder dahinter machten die Reihe unruhig und den Namen schwer lesbar
+    val col = Color(color)
+    Box(
+        Modifier.width(width).height(92.dp).clip(RsShapes.card)
+            .background(Brush.linearGradient(listOf(col, Color(col.red * 0.72f, col.green * 0.72f, col.blue * 0.72f)))).rsPressable(onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        contentAlignment = Alignment.BottomStart,
+    ) {
+        RsText(g.name, Rs.type.button.copy(fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
     }
 }
 

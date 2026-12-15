@@ -67,7 +67,13 @@ private const val AUTO_MS = 8_000L
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onPlay: (SpotItem) -> Unit, modifier: Modifier = Modifier) {
+fun Spotlight(
+    items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onPlay: (SpotItem) -> Unit, modifier: Modifier = Modifier,
+    /** Knopf rechts: Abspielen (Bibliothek) oder Anfragen (Seerr) */
+    action: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.PlayArrow, actionLabel: String = "Abspielen",
+    /** Titel der Bibliothek: die gezeigte Detailseite schon vorbereiten (bei Seerr gibt es dafür nichts) */
+    warm: Boolean = true,
+) {
     if (items.isEmpty()) return
     val n = items.size
     val pager = rememberPagerState(initialPage = if (n > 1) (LOOP / 2) - (LOOP / 2) % n else 0) { if (n > 1) LOOP else 1 }
@@ -95,7 +101,7 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
     // das gezeigte Bild schon vorbereiten (wer tippt, landet sofort auf der fertigen Seite)
     val pre = at.romeserver.nativ.design.LocalPrefetch.current
     val playWarm = LocalPlayWarm.current
-    LaunchedEffect(cur.id) {
+    if (warm) LaunchedEffect(cur.id) {
         delay(1_200)
         pre(at.romeserver.nativ.data.MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))
         // bleibt man länger auf dem Titel, auch das Abspielen vorbereiten (Knopf ▶ startet dann sofort)
@@ -148,7 +154,7 @@ fun Spotlight(items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onP
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
             SpotRound(Modifier.align(Alignment.CenterStart), 44.dp, Color.Black.copy(alpha = 0.32f)) { onOpen(cur) }
             Dots(n, pos, prog.value, Modifier.align(Alignment.Center))
-            SpotPlay(Modifier.align(Alignment.CenterEnd)) { onPlay(cur) }
+            SpotPlay(Modifier.align(Alignment.CenterEnd), action, actionLabel) { onPlay(cur) }
         }
     }
 }
@@ -161,9 +167,9 @@ private fun SpotRound(modifier: Modifier, size: Dp, bg: Color, onClick: () -> Un
 }
 
 @Composable
-private fun SpotPlay(modifier: Modifier, onClick: () -> Unit) {
+private fun SpotPlay(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Box(modifier.size(48.dp).clip(CircleShape).background(Rs.colors.accentFill).rsPressable(onClick), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(30.dp))
+        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 30.dp else 27.dp))
     }
 }
 

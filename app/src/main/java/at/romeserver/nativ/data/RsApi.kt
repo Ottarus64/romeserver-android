@@ -86,8 +86,25 @@ data class SeerrTitle(
     val naechste: SeerrNext? = null, val zustand: String? = null, val folgen: Int? = null, val anbieter: List<SeerrProvider> = emptyList(),
     val trailer: String? = null, val arr: SeerrArr? = null, val anfragen: List<SeerrTitleReq> = emptyList(), val verknuepft: Boolean = false,
     val darf: SeerrDarf = SeerrDarf(), val auto: Boolean = false, val auto4k: Boolean = false, val kontingent: SeerrQuota? = null,
-    val imdb: String? = null, val tvdb: Int? = null,
+    val imdb: String? = null, val tvdb: Int? = null, val sammlung: SeerrCollRef? = null, val seerr: String? = null, val probleme: Int? = null,
 )
+@Serializable data class SeerrCollRef(val id: Int = 0, val name: String = "", val poster: String? = null, val hinter: String? = null)
+
+// Staffel, Person, Sammlung
+@Immutable @Serializable
+data class SeerrEpisode(val nr: Int = 0, val name: String = "", val datum: String? = null, val text: String = "", val bild: String? = null, val laenge: Int? = null, val wert: Double? = null)
+@Serializable data class SeerrSeasonInfo(val nr: Int = 0, val name: String = "", val text: String = "", val poster: String? = null, val folgen: List<SeerrEpisode> = emptyList())
+@Immutable @Serializable
+data class SeerrRole(
+    val art: String = "film", val tmdb: Int = 0, val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
+    val status: String = "", val jf: String? = null, val bewertung: Double? = null, val stimmen: Int = 0, val beliebt: Double = 0.0, val rolle: String = "",
+) { fun item() = SeerrItem(art, tmdb, titel, jahr, poster, hinter, status, jf, bewertung, stimmen, beliebt) }
+@Serializable
+data class SeerrPersonInfo(
+    val id: Int = 0, val name: String = "", val bio: String = "", val bild: String? = null, val geboren: String? = null, val gestorben: String? = null,
+    val ort: String? = null, val bereich: String? = null, val imdb: String? = null, val rollen: List<SeerrRole> = emptyList(),
+)
+@Serializable data class SeerrCollection(val id: Int = 0, val name: String = "", val text: String = "", val poster: String? = null, val hinter: String? = null, val teile: List<SeerrItem> = emptyList())
 
 // Erweiterte Anfrage
 @Serializable data class SeerrNamed(val id: Int = 0, val name: String = "")

@@ -1,0 +1,972 @@
+package at.romeserver.nativ.feature.requests
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Theaters
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import at.romeserver.nativ.AppGraph
+import at.romeserver.nativ.data.ExtLink
+import at.romeserver.nativ.data.Meta
+import at.romeserver.nativ.data.MoodMode
+import at.romeserver.nativ.data.PersonCard
+import at.romeserver.nativ.data.RsOk
+import at.romeserver.nativ.data.SeerrItem
+import at.romeserver.nativ.data.SeerrList
+import at.romeserver.nativ.data.SeerrOptions
+import at.romeserver.nativ.data.SeerrSeasonInfo
+import at.romeserver.nativ.data.SeerrTitle
+import at.romeserver.nativ.data.seerrStatusText
+import at.romeserver.nativ.design.CircleButton
+import at.romeserver.nativ.design.ExpandableText
+import at.romeserver.nativ.design.PlayButton
+import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.RsImage
+import at.romeserver.nativ.design.RsMotion
+import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.design.animated
+import at.romeserver.nativ.design.rsPressable
+import at.romeserver.nativ.feature.detail.CastRow
+import at.romeserver.nativ.feature.detail.DetailHero
+import at.romeserver.nativ.feature.detail.DetailTopBar
+import at.romeserver.nativ.feature.detail.GoldStar
+import at.romeserver.nativ.feature.detail.LinkChips
+import at.romeserver.nativ.ui.Route
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/*
+ * Seerr-Titel als eigene Seite (wie in der bisherigen App, Abschnitt 15d): sieht aus wie die Detailseite eines Titels der
+ * Bibliothek – Kopfbild, Poster, Titel, Infozeile, Knöpfe, Leitsatz und Text. Statt „Abspielen“ steht „Anfragen“ (öffnet das
+ * Anfrage-Blatt von unten: Staffeln, 4K, Erweitert); ist der Titel schon da, führt „Ansehen“ zur Seite in der Bibliothek.
+ * Darunter alles, was bei der Entscheidung hilft: Anfragen (genehmigen, ablehnen, löschen), Staffeln mit Folgen, Eckdaten,
+ * Besetzung, Sammlung, Empfehlungen und Ähnliches. Bild und Titel der Karte stehen sofort, der Rest blendet ein.
+ */
+
+@Immutable
+data class SeerrRef(val art: String, val tmdb: Int, val titel: String, val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false)
+
+fun SeerrItem.ref() = SeerrRef(art, tmdb, titel, poster, hinter, status)
+fun SeerrRef.route() = Route.Seerr(art, tmdb, titel, poster, hinter, status, request)
+
+@Immutable
+data class AdvUi(
+    val open: Boolean = false, val opts: SeerrOptions? = null, val err: String? = null,
+    val server: Int? = null, val profil: Int? = null, val ordner: String? = null, val sprache: Int? = null, val tags: Set<Int> = emptySet(), val fuer: Int? = null,
+)
+
+/** geöffnete Staffel (Blatt mit Folgen) */
+@Immutable data class SeasonUi(val nr: Int, val name: String, val poster: String?, val info: SeerrSeasonInfo? = null, val err: String? = null)
+
+@Immutable
+data class SeerrUi(
+    val ref: SeerrRef? = null,
+    val d: SeerrTitle? = null,
+    val err: String? = null,
+    val sel: Set<Int> = emptySet(),
+    val k4: Boolean = false,
+    /** Empfehlungen und Ähnliches */
+    val similar: List<SeerrItem> = emptyList(),
+    val alike: List<SeerrItem> = emptyList(),
+    val busy: Boolean = false,
+    /** nach dem Anfragen: „wartet“ oder „genehmigt“ */
+    val done: String? = null,
+    val msg: String? = null,
+    val adv: AdvUi = AdvUi(),
+    /** Anfrage-Blatt offen */
+    val sheet: Boolean = false,
+    val season: SeasonUi? = null,
+)
+
+class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
+    private val _ui = MutableStateFlow(SeerrUi(ref = ref))
+    val ui: StateFlow<SeerrUi> = _ui
+    private var st: SeerrUi
+        get() = _ui.value
+        set(v) { _ui.value = v }
+    private val art = if (ref.art == "serie") "serie" else "film"
+    private val path = "/seerr/titel/$art/${ref.tmdb}"
+
+    init {
+        val cached = graph.rs.peek<SeerrTitle>(path)?.takeIf { it.second < 30_000 }?.first
+        if (cached != null) st = st.copy(d = cached, sel = preselect(cached, false))
+        viewModelScope.launch {
+            runCatching { graph.rs.get<SeerrTitle>(path) }
+                .onSuccess { d -> st = st.copy(d = d, err = null, sel = if (st.d == null || st.done != null) preselect(d, st.k4) else st.sel) }
+                .onFailure { e -> if (st.d == null) st = st.copy(err = e.message ?: "Seerr antwortet gerade nicht") }
+            // „+“ in der Suche: gleich anfragen
+            if (ref.request && st.d?.let { canRequest(it, st.k4) } == true) st = st.copy(sheet = true)
+        }
+        viewModelScope.launch {
+            val l = runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/$art/${ref.tmdb}?typ=empfehlung") }.getOrNull()
+            st = st.copy(similar = l?.ergebnisse.orEmpty().filter { it.poster != null }.take(20))
+            val a = runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/$art/${ref.tmdb}?typ=aehnlich") }.getOrNull()
+            val seen = st.similar.map { it.art + it.tmdb }.toSet()
+            st = st.copy(alike = a?.ergebnisse.orEmpty().filter { it.poster != null && it.art + it.tmdb !in seen }.take(20))
+        }
+    }
+
+    /** vorausgewählt: alle Staffeln, die es noch nicht gibt und die nicht angefragt sind */
+    private fun preselect(d: SeerrTitle, k4: Boolean): Set<Int> =
+        d.staffeln.orEmpty().filter { (if (k4) it.st4k else it.st).isEmpty() }.map { it.nr }.toSet()
+
+    fun openSheet() { st = st.copy(sheet = true, msg = null) }
+    fun closeSheet() { st = st.copy(sheet = false) }
+
+    fun toggle(nr: Int) { st = st.copy(sel = if (nr in st.sel) st.sel - nr else st.sel + nr) }
+
+    fun toggleAll() {
+        val d = st.d ?: return
+        val free = preselect(d, st.k4)
+        st = st.copy(sel = if (st.sel.containsAll(free) && free.isNotEmpty()) emptySet() else free)
+    }
+
+    fun set4k(on: Boolean) {
+        val d = st.d ?: return
+        st = st.copy(k4 = on, sel = preselect(d, on), adv = st.adv.copy(opts = null, server = null, profil = null, ordner = null, sprache = null, tags = emptySet()))
+        if (st.adv.open) loadOptions()
+    }
+
+    fun toggleAdvanced() {
+        st = st.copy(adv = st.adv.copy(open = !st.adv.open))
+        if (st.adv.open && st.adv.opts == null) loadOptions()
+    }
+
+    private fun loadOptions() {
+        val r = st.ref ?: return
+        viewModelScope.launch {
+            runCatching { graph.rs.get<SeerrOptions>("/seerr/optionen?art=${r.art}&vierk=${if (st.k4) 1 else 0}") }
+                .onSuccess { o ->
+                    val s = o.server.firstOrNull { it.standard } ?: o.server.firstOrNull()
+                    st = st.copy(adv = st.adv.copy(opts = o, err = null, server = s?.id, profil = s?.profil, ordner = s?.ordner, sprache = s?.sprache, tags = s?.standardTags.orEmpty().toSet()))
+                }
+                .onFailure { e -> st = st.copy(adv = st.adv.copy(err = e.message)) }
+        }
+    }
+
+    fun setAdv(a: AdvUi) { st = st.copy(adv = a) }
+
+    fun send() {
+        val r = st.ref ?: return
+        val d = st.d ?: return
+        if (st.busy) return
+        val a = st.adv
+        val body = buildMap<String, Any?> {
+            put("art", r.art); put("tmdb", r.tmdb); put("vierk", st.k4)
+            if (r.art == "serie") put("staffeln", st.sel.sorted())
+            if (a.opts != null && d.darf.erweitert) {
+                a.server?.let { put("server", it) }; a.profil?.let { put("profil", it) }; a.ordner?.let { put("ordner", it) }
+                a.sprache?.let { put("sprache", it) }; put("tags", a.tags.toList())
+            }
+            a.fuer?.let { put("fuer", it) }
+        }
+        st = st.copy(busy = true, msg = null)
+        viewModelScope.launch {
+            runCatching { graph.rs.send<RsOk>("POST", "/seerr/anfrage", body) }
+                .onSuccess { o ->
+                    graph.rs.dirty()
+                    st = st.copy(busy = false, done = o.status ?: "wartet")
+                    reload()
+                    // kurz „Angefragt“ zeigen, dann geht das Blatt von selbst
+                    delay(1_300)
+                    st = st.copy(sheet = false)
+                }
+                .onFailure { e -> st = st.copy(busy = false, msg = e.message ?: "Anfrage nicht möglich") }
+        }
+    }
+
+    private fun reload() {
+        viewModelScope.launch {
+            runCatching { graph.rs.get<SeerrTitle>(path) }.onSuccess { d -> st = st.copy(d = d, sel = preselect(d, st.k4)) }
+        }
+    }
+
+    /** Verwalter: genehmigen/ablehnen; löschen (auch die eigene, solange sie wartet) */
+    fun manage(id: Int, what: String) {
+        viewModelScope.launch {
+            runCatching {
+                if (what == "loeschen") graph.rs.raw("DELETE", "/anfragen/$id") else graph.rs.raw("POST", "/anfragen/$id/$what")
+            }.onSuccess { graph.rs.dirty(); reload() }
+                .onFailure { e -> st = st.copy(msg = e.message) }
+        }
+    }
+
+    /** Verwalten: als verfügbar markieren · aus Seerr entfernen */
+    fun media(what: String) {
+        val id = st.d?.medienId ?: return
+        viewModelScope.launch {
+            runCatching {
+                if (what == "verfuegbar") graph.rs.raw("POST", "/seerr/medien/$id/verfuegbar") else graph.rs.raw("DELETE", "/seerr/medien/$id")
+            }.onSuccess { graph.rs.dirty(); st = st.copy(msg = if (what == "verfuegbar") "Als verfügbar markiert" else "Aus Seerr entfernt"); reload() }
+                .onFailure { e -> st = st.copy(msg = e.message) }
+        }
+    }
+
+    /** Sonarr/Radarr gleich suchen lassen */
+    fun arrSearch() {
+        val d = st.d ?: return
+        viewModelScope.launch {
+            runCatching { graph.rs.send<RsOk>("POST", "/arr/suchen", mapOf("art" to d.art, "tmdb" to d.tmdb, "tvdb" to d.tvdb, "imdb" to d.imdb)) }
+                .onSuccess { st = st.copy(msg = "Suche gestartet") }
+                .onFailure { e -> st = st.copy(msg = e.message) }
+        }
+    }
+
+    fun report(typ: Int, text: String, done: (String?) -> Unit) {
+        val d = st.d ?: return
+        viewModelScope.launch {
+            runCatching { graph.rs.send<RsOk>("POST", "/seerr/problem", mapOf("medienId" to d.medienId, "typ" to typ, "text" to text)) }
+                .onSuccess { done(null) }
+                .onFailure { e -> done(e.message ?: "Melden nicht möglich") }
+        }
+    }
+
+    /** Staffel antippen: Folgen ansehen */
+    fun openSeason(nr: Int) {
+        val d = st.d ?: return
+        val s = d.staffeln.orEmpty().firstOrNull { it.nr == nr } ?: return
+        val p = "/seerr/staffel/${d.tmdb}/$nr"
+        st = st.copy(season = SeasonUi(nr, s.name, s.poster ?: d.poster, graph.rs.peek<SeerrSeasonInfo>(p)?.first))
+        viewModelScope.launch {
+            runCatching { graph.rs.get<SeerrSeasonInfo>(p) }
+                .onSuccess { i -> if (st.season?.nr == nr) st = st.copy(season = st.season?.copy(info = i)) }
+                .onFailure { e -> if (st.season?.nr == nr && st.season?.info == null) st = st.copy(season = st.season?.copy(err = e.message ?: "Folgen nicht erreichbar")) }
+        }
+    }
+
+    fun closeSeason() { st = st.copy(season = null) }
+    fun clearMsg() { st = st.copy(msg = null) }
+}
+
+/** Darf man (noch) etwas anfragen? */
+fun canRequest(d: SeerrTitle, k4: Boolean): Boolean {
+    if (!d.verknuepft || !d.darf.anfragen) return false
+    if (d.art == "serie") return d.staffeln.orEmpty().any { (if (k4) it.st4k else it.st).isEmpty() }
+    return (if (k4) d.status4k else d.status).isEmpty()
+}
+
+@Composable
+fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
+    val ref = SeerrRef(route.art, route.tmdb, route.titel, route.poster, route.hinter, route.status, route.request)
+    val vm: SeerrViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrViewModel(graph, ref) } })
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+        value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
+    }
+    // Farbstimmung aus Kopfbild/Poster – wie auf den Detailseiten der Bibliothek
+    val look by graph.look.look.collectAsStateWithLifecycle()
+    val moodKey = "sq:${route.art}:${route.tmdb}"
+    var mood by remember(moodKey) { mutableStateOf(graph.look.cached(moodKey)) }
+    LaunchedEffect(moodKey, look.mood) {
+        if (look.mood == MoodMode.AUS) return@LaunchedEffect
+        val m = graph.look.moodOf(moodKey, route.hinter ?: ui.d?.hinter, route.poster ?: ui.d?.poster)
+        if (m != null) { mood = m; graph.look.visited(m) }
+    }
+    var reporting by remember { mutableStateOf(false) }
+    var reportBusy by remember { mutableStateOf(false) }
+    var reportErr by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = ui.sheet || ui.season != null || reporting || confirm != null) {
+        when { reporting -> reporting = false; confirm != null -> confirm = null; ui.season != null -> vm.closeSeason(); else -> vm.closeSheet() }
+    }
+    val link: (String) -> Unit = { u -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))) } }
+    val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
+        SeerrPageContent(
+            ui,
+            onBack = back, onHome = home, avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(),
+            onAvatar = { open(Route.Settings) },
+            onRequest = vm::openSheet,
+            onLibrary = { jf -> open(Route.Detail(dashed(jf), ui.d?.titel ?: route.titel, ui.d?.poster ?: route.poster, ui.d?.hinterGross ?: route.hinter)) },
+            onLink = link,
+            onMenu = { what ->
+                when (what) {
+                    "melden" -> { reportErr = null; reporting = true }
+                    "suchen" -> vm.arrSearch()
+                    "verfuegbar", "entfernen" -> confirm = what
+                    else -> link(what)
+                }
+            },
+            onManage = vm::manage,
+            onSeason = vm::openSeason,
+            onPerson = { p -> p.id.toIntOrNull()?.let { open(Route.SeerrPerson(it, p.name, p.imageUrl)) } },
+            onCollection = { s -> open(Route.SeerrCollection(s.id, s.name, s.poster, s.hinter)) },
+            onItem = { x -> open(x.ref().route()) },
+            onMsgShown = vm::clearMsg,
+        )
+        SeerrOverlays(
+            ui,
+            onCloseSheet = vm::closeSheet, onToggle = vm::toggle, onToggleAll = vm::toggleAll, on4k = vm::set4k,
+            onAdvanced = vm::toggleAdvanced, onAdv = vm::setAdv, onSend = vm::send, onCloseSeason = vm::closeSeason,
+        )
+        if (reporting) ReportDialog(
+            ui.d?.titel.orEmpty(), busy = reportBusy, error = reportErr, onDismiss = { reporting = false },
+            onSend = { typ, text -> reportBusy = true; vm.report(typ, text) { err -> reportBusy = false; if (err == null) reporting = false else reportErr = err } },
+        )
+        confirm?.let { what ->
+            ConfirmDialog(
+                if (what == "verfuegbar") "Als verfügbar markieren?" else "Aus Seerr entfernen?",
+                if (what == "verfuegbar") "Seerr behandelt „${ui.d?.titel}“ dann als vorhanden – ohne dass etwas geladen wird."
+                else "Seerr vergisst „${ui.d?.titel}“ samt Anfragen. Dateien bleiben, wo sie sind.",
+                if (what == "verfuegbar") "Markieren" else "Entfernen", danger = what != "verfuegbar",
+                onDismiss = { confirm = null }, onOk = { confirm = null; vm.media(what) },
+            )
+        }
+    }
+}
+
+/** Was der große Knopf sagt: Ansehen (schon da), Anfragen, sonst der Stand */
+private enum class Primary { ANSEHEN, ANFRAGEN, STAND }
+
+/**
+ * Seite eines Seerr-Titels – zustandslos (für die Fotos). Aufbau wie die Detailseite der Bibliothek: Kopf (Bild, Poster,
+ * Stand über dem Titel, Infozeile), Knöpfe, Leitsatz, Text, Genres, Links; dann Anfragen, Staffeln, Eckdaten, Besetzung,
+ * Sammlung, Empfehlungen, Ähnliches.
+ */
+@Composable
+fun SeerrPageContent(
+    ui: SeerrUi,
+    onBack: () -> Unit,
+    onHome: () -> Unit = {},
+    avatarUrl: String? = null,
+    userInitial: String = "",
+    onAvatar: () -> Unit = {},
+    onRequest: () -> Unit,
+    onLibrary: (String) -> Unit,
+    onLink: (String) -> Unit,
+    onMenu: (String) -> Unit,
+    onManage: (Int, String) -> Unit,
+    onSeason: (Int) -> Unit,
+    onPerson: (PersonCard) -> Unit,
+    onCollection: (at.romeserver.nativ.data.SeerrCollRef) -> Unit,
+    onItem: (SeerrItem) -> Unit,
+    onMsgShown: () -> Unit = {},
+) {
+    val c = Rs.colors
+    val r = ui.ref ?: return
+    val d = ui.d
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val list = rememberLazyListState()
+    val serie = r.art == "serie"
+    val st = d?.status ?: r.status
+    Box(Modifier.fillMaxSize().background(c.bg)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
+            item(key = "hero") {
+                val meta = seerrMeta(d, serie)
+                val label = when {
+                    st.isEmpty() -> if (d == null) null else "Nicht in deiner Bibliothek"
+                    else -> seerrStatusText(st)
+                }
+                DetailHero(
+                    backdrop = d?.hinterGross ?: d?.hinter ?: r.hinter, hintBackdrop = r.hinter, poster = d?.poster ?: r.poster, logo = null,
+                    title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
+                    labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText),
+                )
+            }
+            if (d == null) {
+                item(key = "wait") {
+                    if (ui.err != null) RsText(ui.err, Rs.type.body, c.textDim, Modifier.padding(horizontal = 22.dp, vertical = 24.dp), maxLines = 4)
+                    else Column(Modifier.padding(horizontal = 15.dp, vertical = 17.dp)) {
+                        // Platz der Knöpfe – nichts springt, wenn die Angaben kommen
+                        Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(c.surface))
+                    }
+                }
+                return@LazyColumn
+            }
+            item(key = "meta") {
+                Column(Modifier.fillMaxWidth()) {
+                    SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
+                    Column(Modifier.padding(horizontal = 22.dp)) {
+                        ui.msg?.let { m ->
+                            LaunchedEffect(m) { delay(4_000); onMsgShown() }
+                            RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
+                        }
+                        if (d.tagline.isNotBlank()) {
+                            RsText(d.tagline, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                        }
+                        if (d.text.isNotBlank()) ExpandableText(
+                            d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
+                            style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                            linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                        )
+                        if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
+                        val links = buildList {
+                            d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
+                            add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
+                            d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
+                        }
+                        LinkChips(links, onLink, Modifier.padding(top = 20.dp))
+                        d.kontingent?.let { k ->
+                            if (canRequest(d, false)) RsText("Noch ${k.rest} von ${k.limit} Anfragen" + (k.tage?.let { " in $it Tagen" } ?: ""), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 14.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(30.dp))
+                }
+            }
+            // Anfragen zu diesem Titel (wer, wann, welche Staffeln – Verwalter: genehmigen, ablehnen, löschen)
+            if (d.anfragen.isNotEmpty()) item(key = "req") {
+                Section("Anfragen") {
+                    d.anfragen.forEachIndexed { i, q ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
+                        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    RsText(if (q.eigen) "Deine Anfrage" else q.von.ifBlank { "Anfrage" }, Rs.type.button.copy(fontSize = 15.sp), c.text)
+                                    RsText(
+                                        listOfNotNull(ago(q.wann), q.staffeln.takeIf { it.isNotEmpty() }?.let { seasonsText(it) }, if (q.vierk) "4K" else null).joinToString(" · "),
+                                        Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim,
+                                    )
+                                }
+                                StatusPill(q.status, text = when (q.status) { "fertig" -> "Erledigt"; "wartet" -> "Wartet"; else -> null })
+                            }
+                            if (q.darfEntscheiden || q.darfLoeschen) {
+                                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (q.darfEntscheiden) {
+                                        SmallButton("Genehmigen", primary = true) { onManage(q.id, "genehmigen") }
+                                        SmallButton("Ablehnen") { onManage(q.id, "ablehnen") }
+                                    }
+                                    if (q.darfLoeschen) SmallButton(if (q.eigen && !q.darfEntscheiden) "Zurückziehen" else "Löschen") { onManage(q.id, "loeschen") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Staffeln: antippen zeigt die Folgen
+            d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
+                item(key = "seasons") {
+                    Section("Staffeln", caption = d.folgen?.let { "$it Folgen" }) {
+                        ss.forEachIndexed { i, s ->
+                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2)) { RsImage(s.poster ?: d.poster, Modifier.fillMaxSize()) }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    RsText(s.name, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+                                    RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                                }
+                                if (s.st.isNotEmpty()) StatusPill(s.st)
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.padding(start = 6.dp).size(20.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            // Eckdaten: nur, was bei der Entscheidung hilft
+            val info = buildList {
+                d.zustand?.let { add("Status" to it) }
+                if (d.regie.isNotEmpty()) add((if (serie) "Erfunden von" else "Regie") to d.regie.joinToString(", "))
+                if (d.studio.isNotEmpty()) add((if (serie) "Sender" else "Studio") to d.studio.joinToString(", "))
+                d.erschienen?.let { add((if (serie) "Erste Folge" else "Erschienen") to dayDe(it)) }
+                d.kino?.let { add("Im Kino" to dayDe(it)) }
+                d.digital?.let { add("Digital" to dayDe(it)) }
+                d.naechste?.datum?.let { add("Nächste Folge" to (dayDe(it) + (if (d.naechste.s != null && d.naechste.e != null) " · S${d.naechste.s}:E${d.naechste.e}" else ""))) }
+            }
+            if (info.isNotEmpty()) item(key = "info") {
+                Section("Details") {
+                    info.forEachIndexed { i, (k, v) ->
+                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
+                        Row(Modifier.padding(vertical = 10.dp)) {
+                            RsText(k, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.width(122.dp))
+                            RsText(v, Rs.type.body.copy(fontSize = 15.sp), c.text, Modifier.weight(1f), maxLines = 3)
+                        }
+                    }
+                }
+            }
+            // Sonarr/Radarr (wer Links sehen oder suchen lassen darf)
+            d.arr?.let { a ->
+                item(key = "arr") {
+                    Row(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            RsText(if (a.dienst == "sonarr") "Sonarr" else "Radarr", Rs.type.button.copy(fontSize = 15.sp), c.text)
+                            RsText(
+                                listOfNotNull(if (a.vorhanden) "Dateien vorhanden" else "Noch keine Datei", a.fehlend?.takeIf { it > 0 }?.let { "$it Folgen fehlen" }, if (a.ueberwacht) "überwacht" else "nicht überwacht").joinToString(" · "),
+                                Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2,
+                            )
+                        }
+                        if (a.suchen) SmallButton("Suchen") { onMenu("suchen") }
+                        a.link?.let { l -> Spacer(Modifier.width(8.dp)); SmallButton("Öffnen") { onLink(l) } }
+                    }
+                }
+            }
+            if (d.besetzung.isNotEmpty()) item(key = "cast") {
+                CastRow("Besetzung", d.besetzung.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
+            }
+            d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 34.dp)) { onCollection(s) } } }
+            if (ui.similar.isNotEmpty()) item(key = "similar") {
+                Shelf("Empfehlungen", ui.similar, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
+            }
+            if (ui.alike.isNotEmpty()) item(key = "alike") {
+                Shelf("Ähnliches", ui.alike, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
+            }
+        }
+        DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
+    }
+}
+
+/** Infozeile wie auf der Detailseite: Jahr, Laufzeit, ★ (IMDb, sonst TMDB), Tomate, Freigabe */
+fun seerrMeta(d: SeerrTitle?, serie: Boolean): List<Meta> {
+    if (d == null) return emptyList()
+    val out = ArrayList<Meta>()
+    d.jahr?.let { out += Meta.Text(it) }
+    d.laufzeit?.let { m -> out += Meta.Text(if (serie) "$m Min." else if (m >= 60) "${m / 60}h ${m % 60}m" else "$m Min.") }
+    val stars = d.bewertungen.imdb?.wert ?: d.bewertung?.takeIf { it > 0 }
+    if (stars != null) out += Meta.Stars(stars.toFloat())
+    d.bewertungen.rt?.kritik?.let { out += Meta.Critics(it) }
+    d.fsk?.let { out += Meta.Badge(it) }
+    return out
+}
+
+/** Abschnitt: Überschrift wie die Reihen, Inhalt auf einer ruhigen Fläche */
+@Composable
+private fun Section(title: String, caption: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
+        at.romeserver.nativ.design.SectionHeader(title, caption = caption)
+        Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 16.dp, vertical = 4.dp), content = content)
+    }
+}
+
+/** Knöpfe wie auf der Detailseite: Anfragen bzw. Ansehen, Trailer, ⋮ (Problem melden, Verwalten) */
+@Composable
+private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (String) -> Unit, onLink: (String) -> Unit, onMenu: (String) -> Unit, modifier: Modifier) {
+    val c = Rs.colors
+    var more by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    val there = d.jf != null && (d.status == "verfuegbar" || d.status == "teilweise")
+    val can = canRequest(d, false) || (d.darf.vierk && canRequest(d, true))
+    val p = when { there -> Primary.ANSEHEN; can -> Primary.ANFRAGEN; else -> Primary.STAND }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (p) {
+            Primary.ANSEHEN -> PlayButton("Ansehen", Icons.Rounded.PlayArrow, Modifier.height(52.dp)) { onLibrary(d.jf!!) }
+            Primary.ANFRAGEN -> PlayButton("Anfragen", Icons.Rounded.Add, Modifier.height(52.dp)) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRequest() }
+            Primary.STAND -> {
+                val t = when {
+                    !d.verknuepft -> "Nicht verbunden"
+                    !d.darf.anfragen && d.status.isEmpty() -> "Nicht freigegeben"
+                    else -> seerrStatusText(d.status) ?: "Angefragt"
+                }
+                Row(
+                    Modifier.height(52.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.07f)).padding(horizontal = 22.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Schedule, null, tint = c.textDim, modifier = Modifier.size(21.dp))
+                    Spacer(Modifier.width(8.dp))
+                    RsText(t, Rs.type.button.copy(fontSize = 16.sp), c.textDim)
+                }
+            }
+        }
+        // schon da, aber es fehlen Staffeln (oder 4K): weitere anfragen
+        if (p == Primary.ANSEHEN && can) CircleButton(Icons.Rounded.Add, "Weitere anfragen", size = 48.dp, onClick = onRequest)
+        d.trailer?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onLink(url) } }
+        val items = buildList {
+            if (d.darf.melden && d.medienId != null) add("melden" to "Problem melden")
+            d.seerr?.let { add(it to "In Seerr öffnen") }
+            if (d.darf.verwalten && d.medienId != null) {
+                if (d.status != "verfuegbar") add("verfuegbar" to "Als verfügbar markieren")
+                add("entfernen" to "Aus Seerr entfernen")
+            }
+        }
+        if (items.isNotEmpty()) Box {
+            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
+            androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(c.surface2)) {
+                items.forEach { (k, l) ->
+                    androidx.compose.material.DropdownMenuItem(onClick = { more = false; onMenu(k) }) {
+                        RsText(l, Rs.type.body, if (k == "entfernen") Color(0xFFE5484D) else c.text)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Sammlung: Hintergrundbild, Poster und Name – führt zu allen Teilen */
+@Composable
+private fun CollectionCard(s: at.romeserver.nativ.data.SeerrCollRef, modifier: Modifier, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(modifier) {
+        RsText("Teil einer Sammlung", Rs.type.sectionTitle, c.text, Modifier.padding(start = 0.dp, bottom = 12.dp))
+        Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable(onClick)) {
+            RsImage(s.hinter, Modifier.fillMaxSize(), ground = false)
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.25f)))))
+            Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(70.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface2)) { RsImage(s.poster, Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    RsText(s.name, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), Color.White, maxLines = 2)
+                    RsText("Alle Filme ansehen und anfragen", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.75f), Modifier.padding(top = 3.dp))
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+    }
+}
+
+/** Blätter über der Seite: Anfragen (Staffeln, 4K, Erweitert) und Staffel (Folgen) */
+@Composable
+fun SeerrOverlays(
+    ui: SeerrUi,
+    onCloseSheet: () -> Unit,
+    onToggle: (Int) -> Unit,
+    onToggleAll: () -> Unit,
+    on4k: (Boolean) -> Unit,
+    onAdvanced: () -> Unit,
+    onAdv: (AdvUi) -> Unit,
+    onSend: () -> Unit,
+    onCloseSeason: () -> Unit,
+) {
+    val open = ui.sheet || ui.season != null
+    AnimatedVisibility(open, enter = fadeIn(tween(260)), exit = fadeOut(tween(220))) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(remember { MutableInteractionSource() }, null) { if (ui.season != null) onCloseSeason() else onCloseSheet() })
+    }
+    // Inhalt bleibt beim Schließen stehen, bis das Blatt unten ist
+    var last by remember { mutableStateOf(ui) }
+    if (open) last = ui
+    AnimatedVisibility(
+        ui.sheet, enter = slideInVertically(tween(360, easing = RsMotion.sheet)) { it },
+        exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+    ) {
+        BottomSheet(onCloseSheet) { scroll -> RequestSheetBody(if (ui.sheet) ui else last, scroll, onToggle, onToggleAll, on4k, onAdvanced, onAdv, onSend) }
+    }
+    AnimatedVisibility(
+        ui.season != null, enter = slideInVertically(tween(360, easing = RsMotion.sheet)) { it },
+        exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+    ) {
+        val s = ui.season ?: last.season
+        if (s != null) BottomSheet(onCloseSeason) { scroll -> SeasonSheetBody(s, scroll) }
+    }
+}
+
+/** Blatt von unten: Griff, nach unten ziehen schließt (nur, wenn oben angekommen) */
+@Composable
+private fun BottomSheet(onClose: () -> Unit, content: @Composable ColumnScope.(androidx.compose.foundation.ScrollState) -> Unit) {
+    val c = Rs.colors
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val scroll = rememberScrollState()
+    val drop = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 40.dp)
+                .graphicsLayer { translationY = drop.value }
+                .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+                .clip(shape).background(c.bg)
+                .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+                .clickable(remember { MutableInteractionSource() }, null) {}
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dy = 0f
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                            if (!ch.pressed || ch.isConsumed) return@awaitEachGesture
+                            dy += ch.positionChange().y
+                            if (dy > 10.dp.toPx() && scroll.value == 0) break
+                            if (abs(dy) > 10.dp.toPx() || abs(ch.positionChange().x) > 14.dp.toPx()) return@awaitEachGesture
+                        }
+                        var total = dy
+                        verticalDrag(down.id) { ch -> total += ch.positionChange().y; ch.consume(); scope.launch { drop.snapTo(total.coerceAtLeast(0f)) } }
+                        if (total > with(density) { 110.dp.toPx() }) onClose()
+                        else scope.launch { drop.animateTo(0f, tween(240, easing = RsMotion.standard)) }
+                    }
+                },
+        ) {
+            Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
+            }
+            content(scroll)
+        }
+    }
+}
+
+/** Was der Knopf unten sagt (und ob er geht) */
+private fun footer(ui: SeerrUi): Pair<String, Boolean> {
+    val d = ui.d ?: return "Anfragen" to false
+    if (ui.done != null) return (if (ui.done == "genehmigt") "Angefragt · wird geladen" else "Angefragt") to false
+    if (!d.verknuepft) return "Nicht mit Seerr verbunden" to false
+    if (!d.darf.anfragen) return "Anfragen nicht freigegeben" to false
+    val st = if (ui.k4) d.status4k else d.status
+    if (d.art == "serie") {
+        val free = d.staffeln.orEmpty().filter { (if (ui.k4) it.st4k else it.st).isEmpty() }
+        if (free.isEmpty()) return (seerrStatusText(st) ?: "Alles angefragt") to false
+        val n = ui.sel.size
+        return when {
+            n == 0 -> "Staffeln auswählen" to false
+            n == free.size && n > 1 -> (if (ui.k4) "Alle in 4K anfragen" else "Alle Staffeln anfragen") to true
+            n == 1 -> "Staffel ${ui.sel.first()} anfragen" to true
+            else -> "$n Staffeln anfragen" to true
+        }
+    }
+    if (st.isNotEmpty()) return (seerrStatusText(st) ?: "Angefragt") to false
+    return (if (ui.k4) "In 4K anfragen" else "Anfragen") to true
+}
+
+/** Anfrage-Blatt (wie in der bisherigen App, 13b): Kopf mit Poster, Staffel-Zeilen zum Ankreuzen, 4K, Erweitert, Knopf unten */
+@Composable
+fun ColumnScope.RequestSheetBody(
+    ui: SeerrUi, scroll: androidx.compose.foundation.ScrollState,
+    onToggle: (Int) -> Unit, onToggleAll: () -> Unit, on4k: (Boolean) -> Unit, onAdvanced: () -> Unit, onAdv: (AdvUi) -> Unit, onSend: () -> Unit,
+) {
+    val c = Rs.colors
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val haptic = LocalHapticFeedback.current
+    val r = ui.ref ?: return
+    val d = ui.d ?: return
+    Box(Modifier.weight(1f, fill = false)) {
+        Column(Modifier.verticalScroll(scroll).padding(horizontal = 18.dp)) {
+            Row(Modifier.padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { RsImage(d.poster ?: r.poster, Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    RsText(if (r.art == "serie") "Serie anfragen" else "Film anfragen", Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText)
+                    RsText(d.titel, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp), c.text, maxLines = 2)
+                    d.jahr?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
+                }
+            }
+            // Staffeln
+            d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
+                val free = ss.filter { (if (ui.k4) it.st4k else it.st).isEmpty() }
+                Row(Modifier.padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RsText("Staffeln", Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text, Modifier.weight(1f))
+                    if (free.size > 1 && ui.done == null) {
+                        val all = ui.sel.containsAll(free.map { it.nr })
+                        RsText(if (all) "Keine" else "Alle", Rs.type.button, c.accentText, Modifier.clip(RoundedCornerShape(8.dp)).rsPressable(onToggleAll).padding(horizontal = 8.dp, vertical = 4.dp))
+                    }
+                }
+                ss.forEach { s ->
+                    val st = if (ui.k4) s.st4k else s.st
+                    val can = st.isEmpty() && ui.done == null
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).rsPressable { if (can) onToggle(s.nr) }.padding(vertical = 8.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(38.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(c.surface)) { RsImage(s.poster ?: d.poster, Modifier.fillMaxSize()) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            RsText(s.name, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+                            RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                        }
+                        if (st.isNotEmpty()) StatusPill(st) else Check(s.nr in ui.sel, enabled = can)
+                    }
+                }
+            }
+            if (d.darf.vierk || d.darf.erweitert) Spacer(Modifier.height(10.dp))
+            if (d.darf.vierk && ui.done == null) ToggleLine("In 4K anfragen", "Eigene 4K-Fassung – getrennt von der normalen", ui.k4) { on4k(!ui.k4) }
+            if (d.darf.erweitert && ui.done == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).rsPressable(onAdvanced).padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        RsText("Erweitert", Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+                        RsText("Server, Qualität, Speicherort, Tags" + if (d.darf.admin) ", für wen" else "", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                    }
+                    val rot by androidx.compose.animation.core.animateFloatAsState(if (ui.adv.open) 180f else 0f, tween(220), label = "pfeil")
+                    Icon(Icons.Rounded.ExpandMore, null, tint = c.textDim, modifier = Modifier.graphicsLayer { rotationZ = rot })
+                }
+                AnimatedVisibility(ui.adv.open, enter = androidx.compose.animation.expandVertically(tween(240)) + fadeIn(tween(200)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + fadeOut(tween(150))) {
+                    Advanced(ui.adv, onAdv)
+                }
+            }
+            d.kontingent?.let { k ->
+                RsText("Noch ${k.rest} von ${k.limit} Anfragen" + (k.tage?.let { " in $it Tagen" } ?: ""), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 12.dp))
+            }
+            if ((if (ui.k4) d.auto4k else d.auto) && ui.done == null) RsText("Wird ohne Freigabe gleich geladen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+    // unten fest: Anfragen
+    Column(Modifier.fillMaxWidth().background(c.bg).padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = bottom + 14.dp)) {
+        ui.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Color(0xFFE5484D), Modifier.padding(bottom = 8.dp), maxLines = 3) }
+        val (label, ok) = footer(ui)
+        val done = ui.done != null
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                .background(if (ok) c.accentFill else if (done) Color(0xFF4CC38A).copy(alpha = 0.18f) else c.button)
+                .graphicsLayer { alpha = if (ui.busy) 0.6f else 1f }
+                .rsPressable { if (ok && !ui.busy) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onSend() } },
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (done) Icons.Rounded.Check else Icons.Rounded.Add, null, tint = if (ok) Color.White else if (done) Color(0xFF4CC38A) else c.textDim, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+            RsText(label, Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), if (ok) Color.White else if (done) Color(0xFF4CC38A) else c.textDim)
+        }
+    }
+}
+
+/** Staffel-Blatt: Kopf mit Poster, Text der Staffel, darunter die Folgen als ruhige Liste (Bild links, Text daneben) */
+@Composable
+fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation.ScrollState) {
+    val c = Rs.colors
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val info = s.info
+    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(start = 18.dp, end = 18.dp, bottom = bottom + 18.dp)) {
+        Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { RsImage(info?.poster ?: s.poster, Modifier.fillMaxSize()) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                RsText(info?.name?.ifBlank { null } ?: s.name, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp), c.text, maxLines = 2)
+                info?.let { RsText("${it.folgen.size} Folgen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
+            }
+        }
+        info?.text?.takeIf { it.isNotBlank() }?.let { ExpandableText(it, Modifier.padding(top = 8.dp, bottom = 6.dp), lines = 3) }
+        when {
+            info != null -> info.folgen.forEach { e ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                        RsText(e.nr.toString(), Rs.type.sectionTitle, c.textDim.copy(alpha = 0.5f))
+                        if (e.bild != null) RsImage(e.bild, Modifier.fillMaxSize())
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        BasicText("${e.nr}. ${e.name}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
+                        // wie bei den Folgen in der Bibliothek: „48 Min. · ★ 8.2 · 16.09.2026“
+                        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val st = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, color = c.textDim)
+                            val parts = listOfNotNull(e.laenge?.let { "$it Min." }, e.wert?.let { "★" }, e.datum?.let { dayShort(it) })
+                            parts.forEachIndexed { i, p ->
+                                if (i > 0) BasicText("  ·  ", style = st)
+                                if (p == "★") {
+                                    Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(12.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    BasicText(String.format(java.util.Locale.GERMAN, "%.1f", e.wert), style = st)
+                                } else BasicText(p, style = st)
+                            }
+                        }
+                        if (e.text.isNotBlank()) BasicText(e.text, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 13.sp, lineHeight = 17.5.sp, color = c.textDim.copy(alpha = 0.9f)))
+                    }
+                }
+            }
+            s.err != null -> RsText(s.err, Rs.type.body, c.textDim, Modifier.padding(vertical = 20.dp), maxLines = 3)
+            // Platzhalter in genau der Form der Folgen – beim Füllen verrutscht nichts
+            else -> repeat(4) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
+                    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(c.surface))
+                        Box(Modifier.fillMaxWidth(0.5f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c.surface))
+                        Box(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(4.dp)).background(c.surface))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun dayDe(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d. MMMM yyyy", java.util.Locale.GERMAN))
+}.getOrDefault(iso)
+
+private fun dayShort(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+}.getOrDefault(iso)
+
+/** Rückfrage vor etwas, das sich nicht einfach zurücknehmen lässt */
+@Composable
+fun ConfirmDialog(title: String, text: String, ok: String, danger: Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
+    val c = Rs.colors
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
+            RsText(title, Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText(text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 5)
+            Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+                SmallButton("Abbrechen", onClick = onDismiss)
+                if (danger) Row(
+                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFFE5484D)).rsPressable(onOk).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { RsText(ok, Rs.type.button.copy(fontSize = 14.sp), Color.White) }
+                else SmallButton(ok, primary = true, onClick = onOk)
+            }
+        }
+    }
+}

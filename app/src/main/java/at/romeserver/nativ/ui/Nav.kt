@@ -52,6 +52,20 @@ sealed interface Route {
     /** Kalender: neue Folgen der eigenen Serien und Angefragtes, das bald erscheint */
     data object Calendar : Route { override val key = "calendar" }
 
+    /**
+     * Seerr-Titel als eigene Seite (wie die Detailseite der Bibliothek, statt „Abspielen“ steht „Anfragen“).
+     * request: gleich das Anfrage-Blatt öffnen (+ in der Suche).
+     */
+    data class Seerr(val art: String, val tmdb: Int, val titel: String = "", val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false) : Route {
+        override val key = "sq:$art:$tmdb"
+    }
+
+    /** Person, die nur Seerr kennt (TMDB-Nummer): Bild, Angaben, Filme und Serien – was es schon gibt, zuerst */
+    data class SeerrPerson(val id: Int, val name: String = "", val imageUrl: String? = null) : Route { override val key = "sp:$id" }
+
+    /** Sammlung bei Seerr (alle Teile, auf einmal anfragen) */
+    data class SeerrCollection(val id: Int, val name: String = "", val poster: String? = null, val hinter: String? = null) : Route { override val key = "sc:$id" }
+
     /** Person: Bild, Angaben und was es von ihr in der Bibliothek gibt */
     data class Person(val id: String, val name: String = "", val imageUrl: String? = null) : Route { override val key = "pe:$id" }
 }
