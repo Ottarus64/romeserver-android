@@ -108,6 +108,11 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         else -> e.javaClass.simpleName + (e.message?.let { ": " + it.take(80) } ?: "")
     }
 
+    /** Anzeigename des Kontos (für übernommene Konten, die nur Id und Token mitbringen) */
+    suspend fun userName(s: Session): String? = withContext(Dispatchers.IO) {
+        runCatching { jellyfin.createApi(baseUrl = s.server, accessToken = s.token).userApi.getCurrentUser().content.name }.getOrNull()
+    }
+
     suspend fun login(server: String, user: String, password: String): Session = withContext(Dispatchers.IO) {
         val api = jellyfin.createApi(baseUrl = server)
         val res = try {

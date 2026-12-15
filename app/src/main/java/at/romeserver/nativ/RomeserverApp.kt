@@ -85,7 +85,14 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) timber.log.Timber.plant(timber.log.Timber.DebugTree())
+        // Update aus der bisherigen Romeserver-App: Anmeldung übernehmen, Reste wegräumen (einmalig, vor dem Graphen)
+        val fromOld = at.romeserver.nativ.data.Legacy.run(this)
         graph = AppGraph(this)
+        if (fromOld) graph.scope.launch {
+            graph.sessions.accounts.value.filter { it.userName.isBlank() }.forEach { s ->
+                graph.repo.userName(s)?.let { graph.sessions.rename(s, it) }
+            }
+        }
         // Leitungsmessung unterwegs sofort beobachten (Wechsel auf Tailscale → im Hintergrund messen)
         graph.bandwidth
     }

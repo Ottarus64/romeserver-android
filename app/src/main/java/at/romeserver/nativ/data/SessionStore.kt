@@ -24,7 +24,7 @@ class SessionStore(context: Context) {
     private val _adding = MutableStateFlow(false)
     val adding: StateFlow<Boolean> = _adding
 
-    private fun key(s: Session) = s.server.trimEnd('/') + "|" + s.userId
+    private fun key(s: Session) = Companion.key(s)
 
     private fun readAll(): List<Session> {
         prefs.getString("accounts", null)?.let { raw ->
@@ -50,10 +50,8 @@ class SessionStore(context: Context) {
     }
 
     private fun persist(all: List<Session>, cur: Session?) {
-        val a = JSONArray()
-        all.forEach { s -> a.put(JSONObject().put("server", s.server).put("token", s.token).put("userId", s.userId).put("userName", s.userName)) }
         prefs.edit {
-            putString("accounts", a.toString())
+            putString("accounts", encode(all))
             if (cur != null) { putString("current", key(cur)); putString("server", cur.server) } else remove("current")
             remove("token"); remove("userId"); remove("userName")
         }
@@ -81,6 +79,12 @@ class SessionStore(context: Context) {
         persist(rest, rest.firstOrNull())
     }
 
+    /** Namen nachtragen (aus der alten App übernommene Konten kennen nur Server, Benutzer-Id und Token) */
+    fun rename(s: Session, name: String) {
+        val all = _accounts.value.map { if (key(it) == key(s)) it.copy(userName = name) else it }
+        persist(all, all.firstOrNull { key(it) == _session.value?.let(::key) })
+    }
+
     fun startAdding() { _adding.value = true }
     fun cancelAdding() { _adding.value = false }
 
@@ -89,6 +93,23 @@ class SessionStore(context: Context) {
 
     /** gleiches Konto? (Server + Benutzer) */
     fun same(a: Session?, b: Session?) = a != null && b != null && key(a) == key(b)
+
+    companion object {
+        private fun key(s: Session) = s.server.trimEnd('/') + "|" + s.userId
+
+        private fun encode(all: List<Session>): String {
+            val a = JSONArray()
+            all.forEach { s -> a.put(JSONObject().put("server", s.server).put("token", s.token).put("userId", s.userId).put("userName", s.userName)) }
+            return a.toString()
+        }
+
+        /** Konten vor dem ersten Lesen hinterlegen (Übernahme aus der alten App, siehe [Legacy]) – nur, wenn noch keine da sind */
+        fun seed(context: Context, all: List<Session>, cur: Session) {
+            val p = context.getSharedPreferences("rs-session", Context.MODE_PRIVATE)
+            if (p.getString("accounts", null) != null || p.getString("token", null) != null) return
+            p.edit(commit = true) { putString("accounts", encode(all)); putString("current", key(cur)); putString("server", cur.server) }
+        }
+    }
 }
 
 /**

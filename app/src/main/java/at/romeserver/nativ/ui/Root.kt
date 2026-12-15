@@ -463,7 +463,7 @@ fun MainScaffold(graph: AppGraph) {
             }
         }
         if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = screen.depth == 1 && nav.tab == Tab.START && sheet == null)
-        // nach einem Update einmal kurz: „Aktualisiert auf 0.1.x“
+        // nach einem Update einmal kurz: „Aktualisiert auf 2.0.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
         androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }

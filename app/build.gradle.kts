@@ -22,8 +22,9 @@ android {
     compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        // eigene App-ID: läuft während des Umbaus neben der bisherigen Romeserver-App
-        applicationId = "at.romeserver.nativ"
+        // App-ID der bisherigen Romeserver-App: die neue kommt dort als Update an (gleicher Schlüssel, höhere Versionsnummer).
+        // Der Code-Namensraum bleibt „nativ“ – Android sieht nur die App-ID.
+        applicationId = "at.romeserver.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionName = rsVersion

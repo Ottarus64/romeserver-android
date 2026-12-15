@@ -130,7 +130,7 @@ class Updater(context: Context) {
 
     @Throws(IOException::class)
     private fun fetch(): Release? {
-        // die Nativ-Versionen sind Vorab-Releases („n-0.1.x“) – darum die Liste statt /latest; Debug-Builds (anderer Schlüssel) zählen nicht
+        // die Nativ-Versionen sind Vorab-Releases („n-2.0.x“) – darum die Liste statt /latest; Debug-Builds (anderer Schlüssel) zählen nicht
         val req = Request.Builder().url("https://api.github.com/repos/$REPO/releases?per_page=20")
             .header("Accept", "application/vnd.github+json").header("User-Agent", "Romeserver-Nativ/$current").build()
         client.newCall(req).execute().use { r ->
