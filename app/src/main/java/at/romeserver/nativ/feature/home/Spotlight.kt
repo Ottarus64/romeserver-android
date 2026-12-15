@@ -73,6 +73,8 @@ fun Spotlight(
     action: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.PlayArrow, actionLabel: String = "Abspielen",
     /** Titel der Bibliothek: die gezeigte Detailseite schon vorbereiten (bei Seerr gibt es dafür nichts) */
     warm: Boolean = true,
+    /** bleibt ein Titel eine Weile stehen (z. B. Seerr-Angaben vorladen) */
+    onSettle: ((SpotItem) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val n = items.size
@@ -101,6 +103,7 @@ fun Spotlight(
     // das gezeigte Bild schon vorbereiten (wer tippt, landet sofort auf der fertigen Seite)
     val pre = at.romeserver.nativ.design.LocalPrefetch.current
     val playWarm = LocalPlayWarm.current
+    if (onSettle != null) LaunchedEffect(cur.id) { delay(1_200); onSettle(cur) }
     if (warm) LaunchedEffect(cur.id) {
         delay(1_200)
         pre(at.romeserver.nativ.data.MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))

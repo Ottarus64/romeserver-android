@@ -170,10 +170,12 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
     private val path = "/seerr/titel/$art/${ref.tmdb}"
 
     init {
-        val cached = graph.rs.peek<SeerrTitle>(path)?.takeIf { it.second < 30_000 }?.first
+        // gemerkt (vorgeladen beim Antippen oder vom letzten Besuch): sofort zeigen, still erneuern
+        val cached = graph.rs.peek<SeerrTitle>(path)?.first
         if (cached != null) st = st.copy(d = cached, sel = preselect(cached, false))
         viewModelScope.launch {
-            runCatching { graph.rs.get<SeerrTitle>(path) }
+            // läuft das Vorladen noch, dessen Antwort nehmen statt ein zweites Mal zu fragen
+            runCatching { (if (cached == null) graph.seerrWarm.start(ref.art, ref.tmdb).await() else null) ?: graph.rs.get<SeerrTitle>(path) }
                 .onSuccess { d -> st = st.copy(d = d, err = null, sel = if (st.d == null || st.done != null) preselect(d, st.k4) else st.sel) }
                 .onFailure { e -> if (st.d == null) st = st.copy(err = e.message ?: "Seerr antwortet gerade nicht") }
             // „+“ in der Suche: gleich anfragen
@@ -273,13 +275,22 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
         }
     }
 
-    /** Verwalten: als verfügbar markieren · aus Seerr entfernen */
+    /** Verwalten: als verfügbar markieren · aus Seerr entfernen · aus Radarr/Sonarr entfernen (samt Dateien) */
     fun media(what: String) {
         val id = st.d?.medienId ?: return
+        val svc = arrName(st.d)
         viewModelScope.launch {
             runCatching {
-                if (what == "verfuegbar") graph.rs.raw("POST", "/seerr/medien/$id/verfuegbar") else graph.rs.raw("DELETE", "/seerr/medien/$id")
-            }.onSuccess { graph.rs.dirty(); st = st.copy(msg = if (what == "verfuegbar") "Als verfügbar markiert" else "Aus Seerr entfernt"); reload() }
+                when (what) {
+                    "verfuegbar" -> graph.rs.raw("POST", "/seerr/medien/$id/verfuegbar")
+                    "arrweg" -> graph.rs.raw("DELETE", "/seerr/medien/$id/datei")
+                    else -> graph.rs.raw("DELETE", "/seerr/medien/$id")
+                }
+            }.onSuccess {
+                graph.rs.dirty()
+                st = st.copy(msg = when (what) { "verfuegbar" -> "Als verfügbar markiert"; "arrweg" -> "Aus $svc entfernt"; else -> "Aus Seerr entfernt" })
+                reload()
+            }
                 .onFailure { e -> st = st.copy(msg = e.message) }
         }
     }
@@ -319,6 +330,9 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
     fun closeSeason() { st = st.copy(season = null) }
     fun clearMsg() { st = st.copy(msg = null) }
 }
+
+/** Radarr (Filme) bzw. Sonarr (Serien) */
+fun arrName(d: SeerrTitle?) = d?.arr?.dienst?.let { if (it == "sonarr") "Sonarr" else "Radarr" } ?: if (d?.art == "serie") "Sonarr" else "Radarr"
 
 /** Darf man (noch) etwas anfragen? */
 fun canRequest(d: SeerrTitle, k4: Boolean): Boolean {
@@ -366,7 +380,7 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
                 when (what) {
                     "melden" -> { reportErr = null; reporting = true }
                     "suchen" -> vm.arrSearch()
-                    "verfuegbar", "entfernen" -> confirm = what
+                    "verfuegbar", "entfernen", "arrweg" -> confirm = what
                     else -> link(what)
                 }
             },
@@ -387,10 +401,15 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
             onSend = { typ, text -> reportBusy = true; vm.report(typ, text) { err -> reportBusy = false; if (err == null) reporting = false else reportErr = err } },
         )
         confirm?.let { what ->
+            val t = ui.d?.titel.orEmpty()
+            val svc = arrName(ui.d)
             ConfirmDialog(
-                if (what == "verfuegbar") "Als verfügbar markieren?" else "Aus Seerr entfernen?",
-                if (what == "verfuegbar") "Seerr behandelt „${ui.d?.titel}“ dann als vorhanden – ohne dass etwas geladen wird."
-                else "Seerr vergisst „${ui.d?.titel}“ samt Anfragen. Dateien bleiben, wo sie sind.",
+                when (what) { "verfuegbar" -> "Als verfügbar markieren?"; "arrweg" -> "Aus $svc entfernen?"; else -> "Aus Seerr entfernen?" },
+                when (what) {
+                    "verfuegbar" -> "Seerr behandelt „$t“ dann als vorhanden."
+                    "arrweg" -> "„$t“ wird aus $svc gelöscht – samt Dateien auf dem Server."
+                    else -> "Seerr vergisst „$t“ samt Anfragen. Dateien bleiben."
+                },
                 if (what == "verfuegbar") "Markieren" else "Entfernen", danger = what != "verfuegbar",
                 onDismiss = { confirm = null }, onOk = { confirm = null; vm.media(what) },
             )
@@ -475,15 +494,13 @@ fun SeerrPageContent(
                             linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                         )
                         if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
+                        Facts(d, serie, Modifier.padding(top = 18.dp))
                         val links = buildList {
                             d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
                             add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
                             d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
                         }
                         LinkChips(links, onLink, Modifier.padding(top = 20.dp))
-                        d.kontingent?.let { k ->
-                            if (canRequest(d, false)) RsText("Noch ${k.rest} von ${k.limit} Anfragen" + (k.tage?.let { " in $it Tagen" } ?: ""), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 14.dp))
-                        }
                     }
                     Spacer(Modifier.height(30.dp))
                 }
@@ -492,7 +509,6 @@ fun SeerrPageContent(
             if (d.anfragen.isNotEmpty()) item(key = "req") {
                 Section("Anfragen") {
                     d.anfragen.forEachIndexed { i, q ->
-                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -520,10 +536,9 @@ fun SeerrPageContent(
             // Staffeln: antippen zeigt die Folgen
             d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
                 item(key = "seasons") {
-                    Section("Staffeln", caption = d.folgen?.let { "$it Folgen" }) {
+                    Section("Staffeln") {
                         ss.forEachIndexed { i, s ->
-                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2)) { RsImage(s.poster ?: d.poster, Modifier.fillMaxSize()) }
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
@@ -531,46 +546,8 @@ fun SeerrPageContent(
                                     RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
                                 }
                                 if (s.st.isNotEmpty()) StatusPill(s.st)
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.padding(start = 6.dp).size(20.dp))
                             }
                         }
-                    }
-                }
-            }
-            // Eckdaten: nur, was bei der Entscheidung hilft
-            val info = buildList {
-                d.zustand?.let { add("Status" to it) }
-                if (d.regie.isNotEmpty()) add((if (serie) "Erfunden von" else "Regie") to d.regie.joinToString(", "))
-                if (d.studio.isNotEmpty()) add((if (serie) "Sender" else "Studio") to d.studio.joinToString(", "))
-                d.erschienen?.let { add((if (serie) "Erste Folge" else "Erschienen") to dayDe(it)) }
-                d.kino?.let { add("Im Kino" to dayDe(it)) }
-                d.digital?.let { add("Digital" to dayDe(it)) }
-                d.naechste?.datum?.let { add("Nächste Folge" to (dayDe(it) + (if (d.naechste.s != null && d.naechste.e != null) " · S${d.naechste.s}:E${d.naechste.e}" else ""))) }
-            }
-            if (info.isNotEmpty()) item(key = "info") {
-                Section("Details") {
-                    info.forEachIndexed { i, (k, v) ->
-                        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.05f)))
-                        Row(Modifier.padding(vertical = 10.dp)) {
-                            RsText(k, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.width(122.dp))
-                            RsText(v, Rs.type.body.copy(fontSize = 15.sp), c.text, Modifier.weight(1f), maxLines = 3)
-                        }
-                    }
-                }
-            }
-            // Sonarr/Radarr (wer Links sehen oder suchen lassen darf)
-            d.arr?.let { a ->
-                item(key = "arr") {
-                    Row(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            RsText(if (a.dienst == "sonarr") "Sonarr" else "Radarr", Rs.type.button.copy(fontSize = 15.sp), c.text)
-                            RsText(
-                                listOfNotNull(if (a.vorhanden) "Dateien vorhanden" else "Noch keine Datei", a.fehlend?.takeIf { it > 0 }?.let { "$it Folgen fehlen" }, if (a.ueberwacht) "überwacht" else "nicht überwacht").joinToString(" · "),
-                                Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2,
-                            )
-                        }
-                        if (a.suchen) SmallButton("Suchen") { onMenu("suchen") }
-                        a.link?.let { l -> Spacer(Modifier.width(8.dp)); SmallButton("Öffnen") { onLink(l) } }
                     }
                 }
             }
@@ -578,11 +555,10 @@ fun SeerrPageContent(
                 CastRow("Besetzung", d.besetzung.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
             }
             d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 34.dp)) { onCollection(s) } } }
-            if (ui.similar.isNotEmpty()) item(key = "similar") {
-                Shelf("Empfehlungen", ui.similar, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
-            }
-            if (ui.alike.isNotEmpty()) item(key = "alike") {
-                Shelf("Ähnliches", ui.alike, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
+            // Empfehlungen und Ähnliches in einer Reihe (Empfehlungen zuerst)
+            val more = (ui.similar + ui.alike).distinctBy { it.art + it.tmdb }.take(20)
+            if (more.isNotEmpty()) item(key = "similar") {
+                Shelf("Ähnliches", more, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
             }
         }
         DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
@@ -608,7 +584,7 @@ private fun Section(title: String, caption: String? = null, content: @Composable
     val c = Rs.colors
     Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
         at.romeserver.nativ.design.SectionHeader(title, caption = caption)
-        Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface).padding(horizontal = 16.dp, vertical = 4.dp), content = content)
+        Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth(), content = content)
     }
 }
 
@@ -644,20 +620,24 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
         // schon da, aber es fehlen Staffeln (oder 4K): weitere anfragen
         if (p == Primary.ANSEHEN && can) CircleButton(Icons.Rounded.Add, "Weitere anfragen", size = 48.dp, onClick = onRequest)
         d.trailer?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onLink(url) } }
+        val svc = arrName(d)
+        val a = d.arr
         val items = buildList {
             if (d.darf.melden && d.medienId != null) add("melden" to "Problem melden")
+            if (a?.suchen == true) add("suchen" to "In $svc suchen")
+            a?.link?.let { add(it to "In $svc öffnen") }
             d.seerr?.let { add(it to "In Seerr öffnen") }
-            if (d.darf.verwalten && d.medienId != null) {
-                if (d.status != "verfuegbar") add("verfuegbar" to "Als verfügbar markieren")
-                add("entfernen" to "Aus Seerr entfernen")
-            }
+            if (d.darf.verwalten && d.medienId != null && d.status != "verfuegbar") add("verfuegbar" to "Als verfügbar markieren")
+            // gibt es ihn in Radarr/Sonarr (geladen, wird geladen, teilweise): dort samt Dateien entfernen
+            if (d.darf.admin && d.medienId != null && (a?.vorhanden == true || d.status == "verfuegbar" || d.status == "teilweise" || d.status == "laedt")) add("arrweg" to "Aus $svc entfernen")
+            if (d.darf.verwalten && d.medienId != null) add("entfernen" to "Aus Seerr entfernen")
         }
         if (items.isNotEmpty()) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(c.surface2)) {
                 items.forEach { (k, l) ->
                     androidx.compose.material.DropdownMenuItem(onClick = { more = false; onMenu(k) }) {
-                        RsText(l, Rs.type.body, if (k == "entfernen") Color(0xFFE5484D) else c.text)
+                        RsText(l, Rs.type.body, if (k == "entfernen" || k == "arrweg") Color(0xFFE5484D) else c.text)
                     }
                 }
             }
@@ -665,23 +645,39 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
     }
 }
 
-/** Sammlung: Hintergrundbild, Poster und Name – führt zu allen Teilen */
+/** Sammlung: breites Bild mit dem Namen – führt zu allen Teilen */
 @Composable
 private fun CollectionCard(s: at.romeserver.nativ.data.SeerrCollRef, modifier: Modifier, onClick: () -> Unit) {
     val c = Rs.colors
     Column(modifier) {
-        RsText("Teil einer Sammlung", Rs.type.sectionTitle, c.text, Modifier.padding(start = 0.dp, bottom = 12.dp))
-        Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable(onClick)) {
-            RsImage(s.hinter, Modifier.fillMaxSize(), ground = false)
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.78f), Color.Black.copy(alpha = 0.25f)))))
-            Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(70.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface2)) { RsImage(s.poster, Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    RsText(s.name, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), Color.White, maxLines = 2)
-                    RsText("Alle Filme ansehen und anfragen", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.75f), Modifier.padding(top = 3.dp))
-                }
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(24.dp))
+        RsText("Sammlung", Rs.type.sectionTitle, c.text, Modifier.padding(bottom = 12.dp))
+        Box(Modifier.fillMaxWidth().aspectRatio(2.4f).clip(RoundedCornerShape(14.dp)).background(c.surface).rsPressable(onClick)) {
+            RsImage(s.hinter ?: s.poster, Modifier.fillMaxSize(), ground = false)
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
+            RsText(s.name, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), Color.White, Modifier.align(Alignment.BottomStart).padding(14.dp), maxLines = 2)
+        }
+    }
+}
+
+/** Eckdaten als ruhige Zeilen: nur, was bei der Entscheidung hilft */
+@Composable
+private fun Facts(d: SeerrTitle, serie: Boolean, modifier: Modifier) {
+    val c = Rs.colors
+    val rows = buildList {
+        if (d.regie.isNotEmpty()) add((if (serie) "Erfunden von" else "Regie") to d.regie.joinToString(", "))
+        if (d.studio.isNotEmpty()) add((if (serie) "Sender" else "Studio") to d.studio.first())
+        if (serie) d.naechste?.datum?.let { add("Nächste Folge" to dayDe(it)) }
+        else {
+            d.kino?.let { add("Im Kino" to dayDe(it)) }
+            d.digital?.let { add("Digital" to dayDe(it)) }
+        }
+    }
+    if (rows.isEmpty()) return
+    Column(modifier) {
+        rows.forEach { (k, v) ->
+            Row(Modifier.padding(vertical = 3.dp)) {
+                RsText(k, Rs.type.body.copy(fontSize = 15.sp), c.textDim, Modifier.width(118.dp))
+                RsText(v, Rs.type.body.copy(fontSize = 15.sp), c.text.copy(alpha = 0.9f), Modifier.weight(1f), maxLines = 2)
             }
         }
     }
@@ -840,16 +836,13 @@ fun ColumnScope.RequestSheetBody(
                 }
             }
             if (d.darf.vierk || d.darf.erweitert) Spacer(Modifier.height(10.dp))
-            if (d.darf.vierk && ui.done == null) ToggleLine("In 4K anfragen", "Eigene 4K-Fassung – getrennt von der normalen", ui.k4) { on4k(!ui.k4) }
+            if (d.darf.vierk && ui.done == null) ToggleLine("In 4K", null, ui.k4) { on4k(!ui.k4) }
             if (d.darf.erweitert && ui.done == null) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).rsPressable(onAdvanced).padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        RsText("Erweitert", Rs.type.button.copy(fontSize = 15.5.sp), c.text)
-                        RsText("Server, Qualität, Speicherort, Tags" + if (d.darf.admin) ", für wen" else "", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                    }
+                    RsText("Erweitert", Rs.type.button.copy(fontSize = 15.5.sp), c.text, Modifier.weight(1f))
                     val rot by androidx.compose.animation.core.animateFloatAsState(if (ui.adv.open) 180f else 0f, tween(220), label = "pfeil")
                     Icon(Icons.Rounded.ExpandMore, null, tint = c.textDim, modifier = Modifier.graphicsLayer { rotationZ = rot })
                 }
@@ -860,7 +853,7 @@ fun ColumnScope.RequestSheetBody(
             d.kontingent?.let { k ->
                 RsText("Noch ${k.rest} von ${k.limit} Anfragen" + (k.tage?.let { " in $it Tagen" } ?: ""), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 12.dp))
             }
-            if ((if (ui.k4) d.auto4k else d.auto) && ui.done == null) RsText("Wird ohne Freigabe gleich geladen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 4.dp))
+            if ((if (ui.k4) d.auto4k else d.auto) && ui.done == null) RsText("Wird gleich geladen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(10.dp))
         }
     }

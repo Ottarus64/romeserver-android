@@ -3,6 +3,7 @@ package at.romeserver.nativ.data
 import androidx.compose.runtime.Immutable
 import at.romeserver.nativ.AppGraph
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -274,4 +275,28 @@ fun dlStateText(z: String): String = when (z) {
     "fehler" -> "Fehlgeschlagen"
     "fertig" -> "Fertig"
     else -> "Wartet"
+}
+
+/**
+ * Seerr-Titel vorladen: schon beim Aufsetzen des Fingers auf eine Karte (bzw. wenn ein Titel im Startbild steht) – bis zum
+ * Loslassen ist die Antwort meist da, und die Seite erscheint fertig (Knöpfe, Text) statt in Stufen. Jede Anfrage läuft
+ * höchstens einmal; was frisch im Speicher liegt, wird nicht neu geholt.
+ */
+class SeerrWarm(private val graph: AppGraph) {
+    private val run = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<SeerrTitle?>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<SeerrTitle?>>?) = size > 30
+    }
+
+    fun path(art: String, tmdb: Int) = "/seerr/titel/${if (art == "serie") "serie" else "film"}/$tmdb"
+
+    fun start(art: String, tmdb: Int): kotlinx.coroutines.Deferred<SeerrTitle?> {
+        val p = path(art, tmdb)
+        graph.rs.peek<SeerrTitle>(p)?.takeIf { it.second < 60_000 }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
+        synchronized(run) {
+            run[p]?.takeIf { it.isActive }?.let { return it }
+            val d = graph.scope.async { runCatching { graph.rs.get<SeerrTitle>(p) }.getOrNull() }
+            run[p] = d
+            return d
+        }
+    }
 }

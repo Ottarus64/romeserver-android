@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
@@ -81,9 +82,9 @@ import kotlinx.coroutines.launch
 
 /*
  * Anfragen: oben ein großes Startbild wie auf der Startseite (gerade beliebte Titel, die es noch nicht gibt – + fragt an),
- * darunter wie in der bisherigen App: verfügbare Anfragen, gerade beliebt, „Für dich“, die eigenen (Admins: die letzten)
- * Anfragen mit Stand, „Weil du … gesehen hast“, „Top bewertet: Genre“, bald im Kino, bald neue Serien, Genres, Studios
- * und Sender. Oben Downloads und Kalender. Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
+ * darunter ruhig und aufs Wesentliche beschränkt: die eigenen (Admins: die letzten) Anfragen mit Stand, gerade beliebt,
+ * „Für dich“, bald im Kino, bald neue Serien, Genres, Studios und Sender. Oben Kalender und Downloads.
+ * Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
  */
 
 @Immutable
@@ -176,11 +177,19 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
     LaunchedEffect(Unit) { vm.refresh() }
     RequestsContent(
         st,
-        onFilter = vm::filter,
         onItem = { openSeerr(it.ref()) },
         onAdd = { openSeerr(it.ref().copy(request = true)) },
         onRequest = { r -> requestTap(r, open, openSeerr) },
-        onList = { k, t -> open(Route.SeerrList(k, t)) },
+        onList = { k, t ->
+            // Studio/Sender: das Logo kommt mit auf die Seite
+            val id = k.substringAfter('-').toIntOrNull()
+            val logo = when {
+                k.startsWith("st-") -> st.sender?.studios?.firstOrNull { it.id == id }?.logo
+                k.startsWith("nw-") -> st.sender?.sender?.firstOrNull { it.id == id }?.logo
+                else -> null
+            }
+            open(Route.SeerrList(k, t, logo))
+        },
         onAllRequests = { open(Route.MyRequests) },
         onDownloads = { open(Route.Downloads) },
         onCalendar = { open(Route.Calendar) },
@@ -202,7 +211,6 @@ fun dashed(id: String): String =
 @Composable
 fun RequestsContent(
     st: RequestsState,
-    onFilter: (String) -> Unit,
     onItem: (SeerrItem) -> Unit,
     onAdd: (SeerrItem) -> Unit = onItem,
     onRequest: (RsRequest) -> Unit,
@@ -221,12 +229,11 @@ fun RequestsContent(
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
-    val f = st.filter
-    fun ok(x: SeerrItem) = f.isEmpty() || x.art == f
     // oben: gerade beliebt, mit Bild, noch nicht da und nicht angefragt (+ fragt gleich an)
-    val heroItems = remember(st.trending, f) { st.trending.orEmpty().filter { ok(it) && it.hinter != null && it.status.isEmpty() && it.jf == null }.take(6) }
+    val heroItems = remember(st.trending) { st.trending.orEmpty().filter { it.hinter != null && it.status.isEmpty() && it.jf == null }.take(6) }
     val heroKeys = remember(heroItems) { heroItems.map { it.art + it.tmdb }.toSet() }
     val list = rememberLazyListState()
+    val warmSeerr = LocalSeerrWarm.current
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
             if (seerrOn) item(key = "hero") {
@@ -237,17 +244,13 @@ fun RequestsContent(
                         onOpen = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onItem) },
                         onPlay = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onAdd) },
                         action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
+                        onSettle = { sp -> heroItems.firstOrNull { it.art + ":" + it.tmdb == sp.id }?.let { warmSeerr(it.art, it.tmdb) } },
                     )
                 } else {
                     // Platz des Startbilds – nichts springt, wenn die Liste kommt
                     Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().height(spotH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
                 }
             } else item(key = "top") { Spacer(Modifier.height(top + 72.dp)) }
-            item(key = "chips") {
-                Row(Modifier.padding(bottom = 20.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("" to "Alle", "film" to "Filme", "serie" to "Serien").forEach { (k, l) -> Chip(l, f == k) { onFilter(k) } }
-                }
-            }
             // Hinweise statt Inhalt
             when {
                 st.down -> item(key = "down") {
@@ -267,52 +270,28 @@ fun RequestsContent(
                     RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
                 }
             }
-            val mine = rq?.eintraege.orEmpty().filter { f.isEmpty() || it.art == f }
-            val openReq = mine.filter { it.status != "verfuegbar" && it.status != "teilweise" }
-            val ready = mine.filter { it.status == "verfuegbar" || it.status == "teilweise" }
-            // 1) was angefragt war und jetzt da ist
-            if (rq != null) item(key = "ready") {
-                Shelf("Verfügbare Anfragen", ready, key = { it.id }, caption = if (rq.alle) "zuletzt angefragt" else "von dir angefragt", onAll = onAllRequests) { r ->
-                    RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) }
-                }
+            // 1) Anfragen – eine Reihe, neueste zuerst; der Stand steht auf dem Bild
+            if (rq != null) item(key = "req") {
+                Shelf(
+                    if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
+                    caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet" else "$it warten" }, onAll = onAllRequests,
+                ) { r -> RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) } }
             } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
             // 2) gerade beliebt (ohne die Titel oben im Startbild)
             val tr = st.trending
             if (tr != null) item(key = "trending") {
-                Shelf("Gerade beliebt", tr.filter { ok(it) && it.art + it.tmdb !in heroKeys }, key = { it.art + it.tmdb }, onAll = { onList("trending", "Gerade beliebt") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
+                Shelf("Gerade beliebt", tr.filter { it.art + it.tmdb !in heroKeys }, key = { it.art + it.tmdb }, onAll = { onList("trending", "Gerade beliebt") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
             } else if (seerrOn) item(key = "sk1") { ShelfSkeleton() }
             // 3) Für dich
-            val fy = st.fy
-            if (fy != null) item(key = "fy") { Shelf("Für dich", fy.items.filter(::ok), key = { it.art + it.tmdb }, caption = fy.why) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
-            // 4) eigene (Admins: die letzten) Anfragen, die noch laufen
-            if (rq != null) item(key = "req") {
-                Shelf(if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", openReq, key = { it.id }, caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { "$it warten" }, onAll = onAllRequests) { r ->
-                    RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) }
-                }
-            }
-            // 5) Weil du … gesehen hast · Top bewertet im Lieblingsgenre
-            fy?.weil?.forEachIndexed { i, w ->
-                item(key = "weil$i") {
-                    Shelf("Weil du „${w.titel}“ ${if (w.art == "serie") "schaust" else "gesehen hast"}", w.items.filter(::ok), key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
-                }
-            }
-            fy?.gen?.let { g ->
-                if (f.isEmpty() || (f == "serie") == g.list.startsWith("gs-")) item(key = "fyg") {
-                    Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } }
-                }
-            }
-            if (f != "serie") st.kino?.let { l -> item(key = "kino") { Shelf("Bald im Kino", l, key = { it.art + it.tmdb }, onAll = { onList("kino", "Bald im Kino") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
-            if (f != "film") st.tvbald?.let { l -> item(key = "tvbald") { Shelf("Bald neue Serien", l, key = { it.art + it.tmdb }, onAll = { onList("tvbald", "Bald neue Serien") }) { x -> SeerrCard(x, 142.dp, showKind = false) { onItem(x) } } } }
+            st.fy?.items?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "fy") { Shelf("Für dich", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
+            st.kino?.let { l -> item(key = "kino") { Shelf("Bald im Kino", l, key = { it.art + it.tmdb }, onAll = { onList("kino", "Bald im Kino") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
+            st.tvbald?.let { l -> item(key = "tvbald") { Shelf("Bald neue Serien", l, key = { it.art + it.tmdb }, onAll = { onList("tvbald", "Bald neue Serien") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
             val g = st.genres
             val s = st.sender
-            if (f != "serie") {
-                g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
-                s?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("st-${x.id}", x.name) } } } }
-            }
-            if (f != "film") {
-                g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
-                s?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 210.dp) { onList("nw-${x.id}", x.name) } } } }
-            }
+            g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
+            g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
+            s?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("st-${x.id}", x.name) } } } }
+            s?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
         val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
@@ -364,7 +343,7 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
 private fun GenreShelf(title: String, list: List<SeerrGenre>, onGenre: (SeerrGenre) -> Unit) {
     val cols = remember(list) { at.romeserver.nativ.data.genreColors(list.map { it.name }) }
     val idx = remember(list) { list.withIndex().associate { it.value.id to it.index } }
-    Shelf(title, list, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 172.dp, cols[idx[x.id] ?: 0]) { onGenre(x) } }
+    Shelf(title, list, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 240.dp, cols[idx[x.id] ?: 0]) { onGenre(x) } }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -411,11 +390,11 @@ private val LIST_SORTS = listOf("" to "Beliebt", "neu" to "Neu", "bewertung" to 
 fun SeerrListRoute(graph: AppGraph, route: Route.SeerrList, openSeerr: (SeerrRef) -> Unit, back: () -> Unit) {
     val vm: SeerrListViewModel = viewModel(key = "sl:${route.key}", factory = viewModelFactory { initializer { SeerrListViewModel(graph, route.list) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    SeerrListContent(route.title, st, onSort = vm::sort, onMore = vm::more, onItem = { openSeerr(it.ref()) }, back = back)
+    SeerrListContent(route.title, st, onSort = vm::sort, onMore = vm::more, onItem = { openSeerr(it.ref()) }, back = back, logo = route.logo)
 }
 
 @Composable
-fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit, onMore: () -> Unit, onItem: (SeerrItem) -> Unit, back: () -> Unit) {
+fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit, onMore: () -> Unit, onItem: (SeerrItem) -> Unit, back: () -> Unit, logo: String? = null) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -430,7 +409,13 @@ fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                PageHead(title, null, back)
+                if (logo != null) {
+                    // Studio/Sender: das Logo statt der Überschrift – mittig, immer gleich viel Platz (nichts springt, wenn es lädt)
+                    at.romeserver.nativ.design.HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(24.dp)) }
+                    Box(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 40.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        coil3.compose.AsyncImage(model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                } else PageHead(title, null, back)
                 if (st.sortable) {
                     Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LIST_SORTS.forEach { (k, l) -> Chip(l, st.sort == k) { onSort(k) } }

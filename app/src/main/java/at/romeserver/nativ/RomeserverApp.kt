@@ -36,6 +36,7 @@ class AppGraph(val app: Application) {
     val rs = at.romeserver.nativ.data.RsApi(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
+    val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {

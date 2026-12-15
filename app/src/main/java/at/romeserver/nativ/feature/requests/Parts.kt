@@ -55,6 +55,9 @@ import at.romeserver.nativ.design.rsPressable
  * mit farbigem Punkt auf dem Bild – Farbe nur als Hinweis, nie als Fläche.
  */
 
+/** Seerr-Titel vorladen (beim Aufsetzen des Fingers) – kommt aus Root */
+val LocalSeerrWarm = androidx.compose.runtime.staticCompositionLocalOf<(String, Int) -> Unit> { { _, _ -> } }
+
 /** Farbe je Stand (Downloads und Anfragen teilen sich die Bedeutung) */
 fun stateColor(s: String, accent: Color): Color = when (s) {
     "verfuegbar", "fertig" -> Color(0xFF4CC38A)
@@ -93,11 +96,12 @@ fun StatusPill(status: String, modifier: Modifier = Modifier, text: String? = nu
 /** Bewertung kurz („★ 7,3“) – erst ab ein paar Stimmen aussagekräftig */
 fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { "★ " + String.format(java.util.Locale.GERMAN, "%.1f", it) }
 
-/** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links; Unterzeile Art · Jahr · ★ */
+/** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links, darunter Titel und Jahr */
 @Composable
-fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = true, onClick: () -> Unit) {
+fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, onClick: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    val warm = LocalSeerrWarm.current
+    Column(Modifier.width(width).rsPressable({ warm(x.art, x.tmdb) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
             if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
             else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
@@ -105,7 +109,7 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = true, onClick: () -> 
         }
         Spacer(Modifier.height(9.dp))
         RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
-        val sub = listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr, x.stars()).joinToString(" · ")
+        val sub = listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
@@ -130,20 +134,15 @@ fun dateDe(t: Long): String = java.text.SimpleDateFormat("d. MMMM", java.util.Lo
 @Composable
 fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    val warm = LocalSeerrWarm.current
+    Column(Modifier.width(width).rsPressable({ r.tmdb?.let { warm(r.art, it) } }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.05f), 0.55f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black.copy(alpha = 0.7f))))
-            if (r.poster != null) {
-                Box(Modifier.align(Alignment.BottomStart).padding(10.dp).width(46.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))) {
-                    RsImage(r.poster, Modifier.fillMaxSize())
-                }
-            }
-            StatusMark(r.status, Modifier.align(Alignment.TopEnd).padding(8.dp), text = statusLine(r))
+            StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(8.dp), text = statusLine(r))
         }
         Spacer(Modifier.height(9.dp))
         RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
-        val sub = listOfNotNull(r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) }, if (showWho) r.von.name.ifBlank { null } else null, ago(r.wann)).joinToString(" · ")
+        val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, ago(r.wann)).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
@@ -160,18 +159,14 @@ fun seasonsText(s: List<Int>): String = when {
     else -> "${s.size} Staffeln"
 }
 
-/** Genre: große Kachel mit gedimmtem Bild und Namen (wie die Genres der Suche in der bisherigen App) */
+/** Genre: große ruhige Farbkachel nur mit dem Namen (wie Stöbern in der Suche) */
 @Composable
 fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () -> Unit) {
-    // nur Farbe und Name (wie Stöbern in der Suche) – Szenenbilder dahinter machten die Reihe unruhig und den Namen schwer lesbar
-    val col = Color(color)
     Box(
-        Modifier.width(width).height(92.dp).clip(RsShapes.card)
-            .background(Brush.linearGradient(listOf(col, Color(col.red * 0.72f, col.green * 0.72f, col.blue * 0.72f)))).rsPressable(onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(Color(color)).rsPressable(onClick).padding(16.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
-        RsText(g.name, Rs.type.button.copy(fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
+        RsText(g.name, Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 23.sp), Color.White, maxLines = 2)
     }
 }
 
@@ -179,14 +174,13 @@ fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () ->
 @Composable
 fun LogoTile(l: SeerrLogo, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
-    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface).border(1.dp, Color.White.copy(alpha = 0.05f), RsShapes.card).rsPressable(onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface).rsPressable(onClick), contentAlignment = Alignment.Center) {
         if (l.logo != null) {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 22.dp)) {
-                coil3.compose.AsyncImage(
-                    model = l.logo, contentDescription = l.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                )
-            }
-        } else RsText(l.name, Rs.type.button, c.text, align = TextAlign.Center)
+            coil3.compose.AsyncImage(
+                model = l.logo, contentDescription = l.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 30.dp),
+            )
+        } else RsText(l.name, Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text, align = TextAlign.Center)
     }
 }
 

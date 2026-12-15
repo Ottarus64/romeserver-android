@@ -38,7 +38,7 @@ sealed interface Route {
     data object Settings : Route { override val key = "settings" }
 
     /** Seerr-Liste („Alle“, Genre gf-28, Studio st-2, Sender nw-213 …) */
-    data class SeerrList(val list: String, val title: String) : Route { override val key = "sl:$list" }
+    data class SeerrList(val list: String, val title: String, val logo: String? = null) : Route { override val key = "sl:$list" }
 
     /** alle Anfragen (mit Filter, Verwalten) */
     data object MyRequests : Route { override val key = "requests" }

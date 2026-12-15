@@ -428,7 +428,7 @@ class ScreensTest {
     )
 
     @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
-        st, onFilter = {}, onItem = {}, onRequest = {}, onList = { _, _ -> }, onAllRequests = {}, onDownloads = {}, onCalendar = {}, onRetry = {},
+        st, onItem = {}, onRequest = {}, onList = { _, _ -> }, onAllRequests = {}, onDownloads = {}, onCalendar = {}, onRetry = {},
     )
 
     @Test fun requests() = shot("42-anfragen") {
@@ -451,6 +451,14 @@ class ScreensTest {
     @Test fun seerrList() = shot("44-anfragen-liste") {
         at.romeserver.nativ.feature.requests.SeerrListContent(
             "Action", at.romeserver.nativ.feature.requests.SeerrListState(items = seerrRow + seerrRow.map { it.copy(tmdb = it.tmdb + 50) }, page = 1, pages = 3, loading = false, sortable = true), {}, {}, {}, {},
+        )
+    }
+
+    /** Studio-Seite: Logo statt Überschrift */
+    @Test fun studioList() = shot("63-studio") {
+        at.romeserver.nativ.feature.requests.SeerrListContent(
+            "A24", at.romeserver.nativ.feature.requests.SeerrListState(items = seerrRow + seerrRow.map { it.copy(tmdb = it.tmdb + 50) }, page = 1, pages = 3, loading = false, sortable = true),
+            {}, {}, {}, {}, logo = "img://25",
         )
     }
 

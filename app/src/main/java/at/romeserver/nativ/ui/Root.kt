@@ -104,6 +104,19 @@ fun MainScaffold(graph: AppGraph) {
     val rootScope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     val openPrepared: (Route) -> Unit = open@{ r ->
+        // Seerr-Titel: kurz auf die (meist schon beim Antippen gestartete) Antwort warten – die Seite erscheint dann fertig
+        if (r is Route.Seerr) {
+            val d = graph.seerrWarm.start(r.art, r.tmdb)
+            if (d.isCompleted) { nav.push(r); return@open }
+            if (pending) return@open
+            pending = true
+            rootScope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(650) { d.await() }
+                pending = false
+                nav.push(r)
+            }
+            return@open
+        }
         val id = when (r) { is Route.Detail -> r.id; is Route.Episode -> r.id; else -> null }
         if (r is Route.Player) graph.preload.forget(r.id)
         if (id == null || graph.preload.ready(id) != null) { nav.push(r); return@open }
@@ -143,6 +156,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
+        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int -> graph.seerrWarm.start(art, tmdb); Unit },
     ) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(
