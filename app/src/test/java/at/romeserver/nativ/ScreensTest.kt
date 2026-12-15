@@ -228,12 +228,28 @@ class ScreensTest {
         DetailContent(DetailState(detail = series.copy(backdropUrl = "img://4"), season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
+    private val accts = listOf(
+        at.romeserver.nativ.feature.settings.AccountUi("Romeo", "192.168.68.50:8096", true, "a"),
+        at.romeserver.nativ.feature.settings.AccountUi("Anna", "192.168.68.50:8096", false, "b"),
+    )
+
     @Test fun settings() = shot("16-einstellungen") {
-        SettingsContent(LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {})
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+            conn = ConnUi(status = "Im Heimnetz · 12 ms", kind = 1),
+            lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
+    }
+
+    @Test fun settingsPlay() = shot("65-einstellungen-wiedergabe") {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "wiedergabe")
+    }
+
+    @Test fun settingsLang() = shot("66-einstellungen-sprache") {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "sprache",
+            lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none"), at.romeserver.nativ.player.LangMemory.Rule("jpn", "deu")), true, 12))
     }
 
     @Test fun settingsTerrakotta() = shot("17-einstellungen-terrakotta", RsColors.of(Palette.accent("Terrakotta"), Palette.ground("schwarz"))) {
-        SettingsContent(LookPrefs(accent = "Terrakotta", ground = "schwarz", mood = MoodMode.UEBERALL), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {})
+        SettingsContent(LookPrefs(accent = "Terrakotta", ground = "schwarz", mood = MoodMode.UEBERALL), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen")
     }
 
     @Test fun library() = shot("18-bibliothek") {
@@ -299,7 +315,7 @@ class ScreensTest {
 
     @Test fun settingsConnection() = shot("28-einstellungen-verbindung") {
         SettingsContent(
-            LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+            LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "verbindung",
             conn = ConnUi(
                 status = "Über Tailscale · 84 ms", kind = 2, local = "192.168.68.50:8096", tailscale = "romeserver.tail4f2a.ts.net:8096",
                 testLocal = false to "keine Antwort", testTailscale = true to "erreichbar · 84 ms · Romeserver",
@@ -337,7 +353,7 @@ class ScreensTest {
 
     private fun settingsWith(update: at.romeserver.nativ.update.UpdateState = at.romeserver.nativ.update.UpdateState.Idle) = @Composable {
         SettingsContent(
-            LookPrefs(accent = "Stahlblau"), "Romeo", "http://192.168.68.50:8096", null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+            LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "app",
             play = at.romeserver.nativ.data.PlaySettings(skipIntro = at.romeserver.nativ.data.SkipMode.AUTO, subBg = 35), update = update,
         )
     }
@@ -349,11 +365,6 @@ class ScreensTest {
     @Test fun updateAvailable() = shot("35-update-verfuegbar", content = settingsWith(at.romeserver.nativ.update.UpdateState.Available(rel)))
 
     @Test fun updateLoading() = shot("36-update-laedt", content = settingsWith(at.romeserver.nativ.update.UpdateState.Downloading(rel, 0.42f)))
-
-    @Test fun settingsPlay() = shot("37-einstellungen-abspielen", act = {
-        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = top + 100f), 900) }
-        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = bottom - 100f - height * 0.5f), 900) }
-    }, content = settingsWith())
 
     @Test fun settingsSubs() = shot("38-einstellungen-untertitel", act = {
         repeat(3) { rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 100f), center.copy(y = top + 100f), 900) } }

@@ -84,7 +84,9 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
                 .onSuccess {
                     // Wege einrichten: diese Adresse + (falls von außen angemeldet) die Heimadresse, die der Server nennt
                     graph.scope.launch { runCatching { graph.conn.autoSetup(url) } }
+                    val switching = graph.sessions.session.value != null
                     graph.sessions.save(it)
+                    if (switching) graph.userChanged()
                 }
                 .onFailure { _state.value = _state.value.copy(busy = false, error = it.message ?: "Anmeldung fehlgeschlagen") }
         }
@@ -92,10 +94,11 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
 }
 
 @Composable
-fun LoginRoute(graph: AppGraph) {
+fun LoginRoute(graph: AppGraph, onCancel: (() -> Unit)? = null) {
     val vm: LoginViewModel = viewModel(factory = viewModelFactory { initializer { LoginViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    LoginContent(st, vm::server, vm::user, vm::password, vm::submit)
+    if (onCancel != null) androidx.activity.compose.BackHandler(onBack = onCancel)
+    LoginContent(st, vm::server, vm::user, vm::password, vm::submit, onCancel = onCancel)
 }
 
 @Composable
@@ -105,6 +108,8 @@ fun LoginContent(
     onUser: (String) -> Unit,
     onPassword: (String) -> Unit,
     onSubmit: () -> Unit,
+    /** „Benutzer hinzufügen“: zurück zur App, ohne jemanden anzumelden */
+    onCancel: (() -> Unit)? = null,
 ) {
     Box(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().verticalScroll(rememberScrollState()),
@@ -117,7 +122,7 @@ fun LoginContent(
         ) {
             Image(painterResource(R.drawable.rs_logo_mark), contentDescription = null, modifier = Modifier.size(76.dp))
             Spacer(Modifier.height(6.dp))
-            RsText("Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
+            RsText(if (onCancel != null) "Benutzer hinzufügen" else "Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
             RsText("Adresse deines Jellyfin-Servers und deine Anmeldung", Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2)
             Spacer(Modifier.height(10.dp))
             RsField(st.server, onServer, "Server-Adresse (z. B. 192.168.1.5:8096)", KeyboardType.Uri, ImeAction.Next)

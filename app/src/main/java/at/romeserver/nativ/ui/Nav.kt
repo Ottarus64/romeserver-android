@@ -36,6 +36,8 @@ sealed interface Route {
     }
 
     data object Settings : Route { override val key = "settings" }
+    /** Einstellungen gleich auf einer Seite (z. B. „Startseite anpassen“ → Aussehen, offline → Verbindung) */
+    data class SettingsAt(val page: String) : Route { override val key = "settings:$page" }
 
     /** Seerr-Liste („Alle“, Genre gf-28, Studio st-2, Sender nw-213 …) */
     data class SeerrList(val list: String, val title: String, val logo: String? = null) : Route { override val key = "sl:$list" }

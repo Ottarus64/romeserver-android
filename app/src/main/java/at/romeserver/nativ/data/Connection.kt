@@ -62,6 +62,10 @@ class Connection(context: Context) {
     private val _state = MutableStateFlow<State>(State.Off)
     val state: StateFlow<State> = _state
 
+    /** hat das Gerät überhaupt ein Netz? (Flugmodus, kein WLAN/Mobilfunk → sofort offline, ohne auf Zeitüberschreitungen zu warten) */
+    private val _net = MutableStateFlow(true)
+    val net: StateFlow<Boolean> = _net
+
     // Prüfen immer über eine frische Verbindung: eine alte (z. B. noch aus dem WLAN) wäre nach einem Netzwechsel tot
     private val probeClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
@@ -122,6 +126,9 @@ class Connection(context: Context) {
         val s = _state.value
         if (s is State.Online && s.base == base && SystemClock.elapsedRealtime() - lastProbe > 1_500) refreshAsync()
     }
+
+    /** „Erneut versuchen“: jetzt prüfen und das Ergebnis abwarten (höchstens ein paar Sekunden) */
+    suspend fun checkNow() { if (enabled) withTimeoutOrNull(5_000) { refresh(force = true) } }
 
     fun refreshAsync(force: Boolean = false) {
         if (!enabled) return
@@ -220,10 +227,11 @@ class Connection(context: Context) {
 
     private fun watchNetwork() {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+        _net.value = cm.activeNetwork != null
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) = changed()
-                override fun onLost(network: Network) = changed()
+                override fun onAvailable(network: Network) { _net.value = true; changed() }
+                override fun onLost(network: Network) { _net.value = cm.activeNetwork != null; changed() }
                 override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                     // nur echte Wechsel (WLAN ↔ mobil, VPN an/aus) – Signalstärke & Co. lösen das hier dauernd aus
                     val sig = buildString {

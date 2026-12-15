@@ -142,6 +142,10 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), fields = fields,
             enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.THUMB, ImageType.LOGO), imageTypeLimit = 1, enableTotalRecordCount = false,
         )
+        // scheitern alle Reihen mit einem Fehler, ist der Server nicht erreichbar → als Fehler melden (sonst stünde eine leere,
+        // „geladene“ Startseite da, die sich nach dem Wiederverbinden nie neu lädt)
+        val fails = java.util.concurrent.atomic.AtomicInteger(0)
+        var firstErr: Throwable? = null
         coroutineScope {
             val spot = async { if (!withSpotlight) emptyList() else runCatching { spotlight(api, uid, prefs) }.getOrDefault(emptyList()) }
             val jobs = rows.associateWith { k ->
@@ -179,13 +183,15 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                             }
                             else -> null
                         }
-                    }.getOrNull()
+                    }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { fails.incrementAndGet(); if (firstErr == null) firstErr = e } }.getOrNull()
                 }
             }
-            HomeData(
+            val out = HomeData(
                 spotlight = spot.await(),
                 sections = rows.mapNotNull { jobs[it]?.await() }.filter { it.cards.isNotEmpty() },
             )
+            if (rows.isNotEmpty() && fails.get() >= rows.size && out.spotlight.isEmpty()) throw firstErr ?: java.io.IOException("Server nicht erreichbar")
+            out
         }
     }
 

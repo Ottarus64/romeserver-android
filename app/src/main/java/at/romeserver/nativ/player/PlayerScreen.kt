@@ -97,6 +97,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -490,19 +492,33 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             )
         }
 
-        // Abschnitt überspringen (Intro, Rückblick …) – unabhängig von der Steuerung sichtbar
+        // Abschnitt überspringen (Intro, Rückblick …): Kapsel in der Akzentfarbe; die Füllung läuft in 8 s ab, dann geht der
+        // Knopf. Mit der Steuerung (Tippen) ist er wieder da – dann ohne Ablauf, solange sie zu sehen ist.
         val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
-        AnimatedVisibility(skip != null, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)), exit = fadeOut(tween(200))) {
+        val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(1f) }
+        LaunchedEffect(skip?.startMs) {
+            if (skip != null) drain.animateTo(0f, tween(8_000, easing = androidx.compose.animation.core.LinearEasing))
+        }
+        val skipShown = skip != null && (drain.value > 0f || controls)
+        AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
             val s = skip ?: return@AnimatedVisibility
+            val accent = Rs.colors.accentFill
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
-                    .clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.94f))
+                    .clip(RoundedCornerShape(22.dp))
+                    // Grund: die Akzentfarbe gedämpft; darüber die volle Farbe, die von rechts nach links abläuft
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .drawBehind {
+                        drawRect(accent.copy(alpha = 0.42f))
+                        val f = if (controls) 1f else drain.value
+                        drawRect(accent, size = androidx.compose.ui.geometry.Size(size.width * f, size.height))
+                    }
                     .rsPressable { ctl.seek(s.endMs) }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF16171A), modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(6.dp))
-                RsText(s.label, Rs.type.button, Color(0xFF16171A))
+                RsText(s.label, Rs.type.button, Color.White)
             }
         }
 

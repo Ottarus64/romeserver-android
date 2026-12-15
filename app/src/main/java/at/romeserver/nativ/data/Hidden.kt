@@ -67,6 +67,12 @@ class HideStore(private val graph: AppGraph) {
         }
     }
 
+    /** anderer Benutzer: Gemerktes des bisherigen vergessen (danach holt pull() das des neuen) */
+    fun reset() {
+        graph.prefs.edit().remove("rs-hx-hide").apply()
+        _state.value = HiddenSet()
+    }
+
     /** aus dem Konto holen (anderes Gerät hat etwas entfernt oder zurückgeholt – das Konto gilt) */
     fun pull() {
         val s = graph.sessions.session.value ?: return

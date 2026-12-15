@@ -68,7 +68,7 @@ fun RetryPill(checking: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
 
 /** Ganzer Bildschirm, wenn die Startseite nichts zeigen kann */
 @Composable
-fun OfflineContent(twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun OfflineContent(twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier, noNet: Boolean = false) {
     val c = Rs.colors
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(horizontal = 36.dp).padding(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -83,8 +83,11 @@ fun OfflineContent(twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onS
             Spacer(Modifier.height(18.dp))
             RsText("Du bist offline", TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp), c.text, align = TextAlign.Center)
             RsText(
-                if (twoWays) "Der Server antwortet gerade nicht – weder im Heimnetz noch über Tailscale. Sobald er wieder da ist, geht es hier von selbst weiter."
-                else "Der Server antwortet gerade nicht. Sobald er wieder da ist, geht es hier von selbst weiter.",
+                when {
+                    noNet -> "Dein Gerät hat gerade kein Netz. Sobald WLAN oder mobile Daten wieder da sind, geht es hier von selbst weiter."
+                    twoWays -> "Der Server antwortet gerade nicht – weder im Heimnetz noch über Tailscale. Sobald er wieder da ist, geht es hier von selbst weiter."
+                    else -> "Der Server antwortet gerade nicht. Sobald er wieder da ist, geht es hier von selbst weiter."
+                },
                 TextStyle(fontSize = 16.sp, lineHeight = 23.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 4, align = TextAlign.Center,
             )
             // leiser Hinweis, dass weiter geprüft wird: ein Punkt, der ruhig atmet

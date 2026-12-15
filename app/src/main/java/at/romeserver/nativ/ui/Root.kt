@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,9 +67,28 @@ import at.romeserver.nativ.feature.settings.SettingsRoute
 @Composable
 fun RomeserverRoot(graph: AppGraph) {
     val session by graph.sessions.session.collectAsStateWithLifecycle()
+    val adding by graph.sessions.adding.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Rs.colors.bg)) {
-        if (session == null) LoginRoute(graph) else MainScaffold(graph)
+        val s = session
+        when {
+            s == null -> LoginRoute(graph)
+            adding -> UserScope("add") { LoginRoute(graph, onCancel = graph.sessions::cancelAdding) }
+            // je Konto eigene Seiten und Zustände: beim Wechsel fängt alles für den neuen Benutzer von vorn an
+            else -> androidx.compose.runtime.key(s.server + "|" + s.userId) { UserScope(s.server + "|" + s.userId) { MainScaffold(graph) } }
+        }
     }
+}
+
+/** eigener Speicher für die ViewModels eines Kontos – geht der Benutzer, gehen seine Seiten mit */
+@Composable
+private fun UserScope(key: String, content: @Composable () -> Unit) {
+    val owner = remember(key) {
+        object : androidx.lifecycle.ViewModelStoreOwner {
+            override val viewModelStore = androidx.lifecycle.ViewModelStore()
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(owner) { onDispose { owner.viewModelStore.clear() } }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides owner, content = content)
 }
 
 /** Leiste unten fährt beim Hinunterscrollen weg und kommt beim Hinaufscrollen wieder (Schwelle gegen Zittern) */
@@ -152,6 +172,21 @@ fun MainScaffold(graph: AppGraph) {
     var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
+    // Hinweis, wenn die Verbindung wegfällt oder wiederkommt (in jedem Bereich, nicht nur auf Start) – kurz entprellt,
+    // damit ein Netzwechsel (WLAN → mobil) nicht zweimal meldet
+    val net by graph.conn.net.collectAsState()
+    val connState by graph.conn.state.collectAsState()
+    val down by graph.serverDown.collectAsState()
+    val isOff = !net || connState is at.romeserver.nativ.data.Connection.State.Offline || down
+    var wasOff by remember { mutableStateOf<Boolean?>(null) }
+    androidx.compose.runtime.LaunchedEffect(isOff) {
+        kotlinx.coroutines.delay(800)
+        val prev = wasOff
+        wasOff = isOff
+        if (prev == isOff || (prev == null && !isOff)) return@LaunchedEffect
+        toast = if (isOff) at.romeserver.nativ.design.Toast(if (!net) "Kein Netz – du bist offline" else "Server nicht erreichbar – du bist offline")
+        else at.romeserver.nativ.design.Toast("Wieder verbunden")
+    }
     BackHandler(enabled = cardMenu != null) { cardMenu = null }
     androidx.compose.runtime.CompositionLocalProvider(
         at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm,
@@ -178,6 +213,7 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, back = { nav.back() })
+                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page)
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })

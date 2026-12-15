@@ -3,6 +3,7 @@ package at.romeserver.nativ.feature.settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,8 +95,21 @@ data class ConnUi(
 
 private fun shortAddr(a: String?) = a?.removePrefix("http://").orEmpty()
 
+/** ein gemerktes Konto für die Anzeige */
+data class AccountUi(val name: String, val server: String, val current: Boolean, val key: String)
+
+/** Seiten der Einstellungen (null = Übersicht) */
+object SettingsPage {
+    const val PLAY = "wiedergabe"
+    const val LANG = "sprache"
+    const val LOOK = "aussehen"
+    const val CONN = "verbindung"
+    const val APP = "app"
+    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; else -> "App & Updates" }
+}
+
 @Composable
-fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
+fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
     val look by graph.look.look.collectAsStateWithLifecycle()
     val cs by graph.conn.state.collectAsStateWithLifecycle()
     var local by remember { mutableStateOf(shortAddr(graph.conn.local)) }
@@ -94,6 +118,9 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var api by remember { mutableStateOf(graph.rs.override) }
     var testApi by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(start) }
+    // direkt auf einer Seite geöffnet: Zurück führt dorthin zurück, woher man kam
+    androidx.activity.compose.BackHandler(enabled = page != null && start == null) { page = null }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun res(p: at.romeserver.nativ.data.Connection.Probe?): Pair<Boolean, String>? = p?.let {
         if (it.ok) true to "erreichbar · ${it.ms} ms" + (it.name.takeIf { n -> n.isNotBlank() }?.let { n -> " · $n" } ?: "") else false to (it.why ?: "nicht erreichbar")
@@ -115,22 +142,28 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
             api.trim() != graph.rs.override,
         api = api, apiAuto = graph.rs.base()?.takeIf { graph.rs.override.isBlank() }.orEmpty(), testApi = testApi,
     )
-    val session = graph.sessions.session.value
-    val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
+    val session by graph.sessions.session.collectAsStateWithLifecycle()
+    val all by graph.sessions.accounts.collectAsStateWithLifecycle()
+    val avatar by produceState<String?>(null, session) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
     val play by graph.play.state.collectAsStateWithLifecycle()
     val update by graph.updater.state.collectAsStateWithLifecycle()
+    val lang by graph.lang.state.collectAsStateWithLifecycle()
     var rows by remember {
         mutableStateOf(graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT)
     }
+    val accounts = all.map { a -> AccountUi(a.userName, shortAddr(a.server.removePrefix("https://")), graph.sessions.same(a, session), a.server + "|" + a.userId) }
     SettingsContent(
+        page = page,
+        onPage = { if (it == null && start != null) back() else page = it },
         look = look,
-        userName = session?.userName.orEmpty(),
-        server = session?.server.orEmpty(),
+        accounts = accounts,
         avatarUrl = avatar,
         rows = rows,
         onLook = graph.look::set,
         onRows = { r -> rows = r; graph.prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply() },
-        onLogout = { graph.rs.reset(); graph.sessions.clear() },
+        onSwitch = { k -> all.firstOrNull { it.server + "|" + it.userId == k }?.let { graph.switchUser(it) } },
+        onAddUser = graph.sessions::startAdding,
+        onLogout = { graph.logout() },
         back = back,
         conn = conn,
         onLocal = { local = it; test = null to test.second },
@@ -144,7 +177,6 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
                 val (a, b) = graph.conn.test(local, ts)
                 test = res(a) to res(b)
                 graph.conn.save(local, ts)
-                // Vermittler: eintragen (leer = automatisch) und gleich nachsehen, ob er antwortet
                 graph.rs.override = api.trim().let { v -> if (v.isEmpty() || v.startsWith("http")) v else "http://$v" }
                 api = graph.rs.override
                 val t0 = android.os.SystemClock.elapsedRealtime()
@@ -158,6 +190,10 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
         },
         play = play,
         onPlay = graph.play::set,
+        lang = lang,
+        onRules = graph.lang::setRules,
+        onLearn = graph.lang::setLearn,
+        onForget = graph.lang::forget,
         update = update,
         onUpdateCheck = { graph.updater.check(force = true) },
         onUpdateStart = graph.updater::start,
@@ -165,18 +201,24 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Einstellungen: oben das Konto (mehrere Benutzer, wechseln, hinzufügen), darunter fünf Bereiche – jeder mit einer Zeile,
+ * die sagt, was gerade gilt. Ein Bereich öffnet seine eigene Seite; so bleibt die Übersicht kurz und alles ist auffindbar.
+ */
 @Composable
 fun SettingsContent(
     look: LookPrefs,
-    userName: String,
-    server: String,
+    accounts: List<AccountUi>,
     avatarUrl: String?,
     rows: List<String>,
     onLook: (LookPrefs) -> Unit,
     onRows: (List<String>) -> Unit,
     onLogout: () -> Unit,
     back: () -> Unit,
+    page: String? = null,
+    onPage: (String?) -> Unit = {},
+    onSwitch: (String) -> Unit = {},
+    onAddUser: () -> Unit = {},
     conn: ConnUi = ConnUi(),
     onLocal: (String) -> Unit = {},
     onTailscale: (String) -> Unit = {},
@@ -184,6 +226,10 @@ fun SettingsContent(
     onCheck: () -> Unit = {},
     play: PlaySettings = PlaySettings(),
     onPlay: (PlaySettings) -> Unit = {},
+    lang: at.romeserver.nativ.player.LangMemory.Prefs = at.romeserver.nativ.player.LangMemory.Prefs(),
+    onRules: (List<at.romeserver.nativ.player.LangMemory.Rule>) -> Unit = {},
+    onLearn: (Boolean) -> Unit = {},
+    onForget: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onUpdateCheck: () -> Unit = {},
     onUpdateStart: () -> Unit = {},
@@ -192,188 +238,351 @@ fun SettingsContent(
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = top + 16.dp, bottom = bottom + 32.dp)) {
-        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
-            Spacer(Modifier.width(14.dp))
-            RsText("Einstellungen", Rs.type.pageTitle, c.text)
+    androidx.compose.animation.AnimatedContent(
+        page, label = "seite",
+        transitionSpec = {
+            val fwd = targetState != null
+            (androidx.compose.animation.slideInHorizontally(tween(280, easing = at.romeserver.nativ.design.RsMotion.standard)) { w -> if (fwd) w / 5 else -w / 5 } +
+                androidx.compose.animation.fadeIn(tween(220))) togetherWith
+                (androidx.compose.animation.slideOutHorizontally(tween(240, easing = at.romeserver.nativ.design.RsMotion.standard)) { w -> if (fwd) -w / 6 else w / 6 } +
+                    androidx.compose.animation.fadeOut(tween(160)))
+        },
+    ) { p ->
+        Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(top = top + 16.dp, bottom = bottom + 32.dp)) {
+            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                HeaderCircle(if (p == null) back else ({ onPage(null) })) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                Spacer(Modifier.width(14.dp))
+                RsText(if (p == null) "Einstellungen" else SettingsPage.title(p), Rs.type.pageTitle, c.text, maxLines = 1)
+            }
+            when (p) {
+                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onSwitch, onAddUser, onLogout)
+                SettingsPage.PLAY -> PlayPage(play, onPlay)
+                SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
+                SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows)
+                SettingsPage.CONN -> ConnPage(conn, onLocal, onTailscale, onApi, onCheck)
+                else -> {
+                    Spacer(Modifier.height(22.dp))
+                    UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
+                    RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
+                }
+            }
         }
+    }
+}
 
-        // Profil
-        Card(Modifier.padding(top = 22.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                    if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(userName.take(1).uppercase(), Rs.type.pageTitle, c.accentText)
+@Composable
+private fun Overview(
+    look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings,
+    lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState,
+    onPage: (String?) -> Unit, onSwitch: (String) -> Unit, onAddUser: () -> Unit, onLogout: () -> Unit,
+) {
+    val c = Rs.colors
+    val me = accounts.firstOrNull { it.current }
+    // Konto: der aktuelle groß, die anderen darunter zum Wechseln, dann „Benutzer hinzufügen“
+    Card(Modifier.padding(top = 22.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(me?.name?.take(1)?.uppercase().orEmpty(), Rs.type.pageTitle, c.accentText)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                RsText(me?.name.orEmpty(), Rs.type.button.copy(fontSize = 17.sp), c.text)
+                RsText(me?.server.orEmpty(), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+            }
+        }
+        accounts.filter { !it.current }.forEach { a ->
+            Divider()
+            Row(Modifier.fillMaxWidth().clickable { onSwitch(a.key) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    RsText(a.name.take(1).uppercase(), Rs.type.button, c.accentText)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    RsText(a.name, Rs.type.body, c.text)
+                    RsText(a.server, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
+                }
+                RsText("Wechseln", Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText)
+            }
+        }
+        Divider()
+        Row(Modifier.fillMaxWidth().clickable(onClick = onAddUser).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PersonAdd, null, tint = c.accentText, modifier = Modifier.size(19.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            RsText("Benutzer hinzufügen", Rs.type.body, c.text, Modifier.weight(1f))
+        }
+        RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth().padding(top = 10.dp), primary = false, onClick = onLogout)
+    }
+
+    // Bereiche: je eine Zeile mit dem, was gerade gilt
+    Card(Modifier.padding(top = 18.dp), pad = 6.dp) {
+        NavRow(Icons.Rounded.PlayCircle, Color(0xFF3E8C5A), "Wiedergabe",
+            listOf(if (play.skipIntro == SkipMode.AUTO) "Intro überspringen automatisch" else "Intro: ${play.skipIntro.label}", if (play.autoNext) "Nächste Folge automatisch" else null).filterNotNull().joinToString(" · ")) { onPage(SettingsPage.PLAY) }
+        NavRow(Icons.Rounded.Translate, Color(0xFF3F7FA0), "Sprache & Untertitel",
+            lang.rules.firstOrNull()?.let { r -> at.romeserver.nativ.player.LangMemory.langName(r.audio) + ", " + at.romeserver.nativ.player.LangMemory.subName(r.sub) + if (lang.rules.size > 1) " (+${lang.rules.size - 1})" else "" }
+                ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus") { onPage(SettingsPage.LANG) }
+        NavRow(Icons.Rounded.Palette, Color(0xFFB4523A), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite") { onPage(SettingsPage.LOOK) }
+        NavRow(Icons.Rounded.Wifi, Color(0xFF59609A), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Color(0xFF2FBF71); 2 -> Color(0xFF5B8DEF); 3 -> Color(0xFFE5484D); else -> null }) { onPage(SettingsPage.CONN) }
+        NavRow(Icons.Rounded.SystemUpdate, Color(0xFF7B4D8E), "App & Updates",
+            when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${BuildConfig.VERSION_NAME}" },
+            dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }
+    }
+}
+
+/** Zeile der Übersicht: farbiges Zeichen, Titel, was gerade gilt, Pfeil */
+@Composable
+private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String, dot: Color? = null, last: Boolean = false, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(tint), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                RsText(title, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    dot?.let { Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(it)) }
+                    RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
+                }
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
+        }
+        if (!last) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(c.border))
+    }
+}
+
+@Composable
+private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
+    val c = Rs.colors
+    Section("Abspielen")
+    Card {
+        ToggleRow("Romeserver-Intro", "Vor Filmen laufen die Intros (Plugin „Local Intros“)", play.intro) { onPlay(play.copy(intro = !play.intro)) }
+        Divider()
+        ToggleRow("Nächste Folge automatisch", "Nach dem Abspann geht es nach 8 Sekunden weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
+        Divider()
+        ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
+    }
+    Section("Überspringen")
+    Card {
+        val modes = SkipMode.entries.map { it to it.label }
+        Pick("Intro", "Vorspann von Serien und Filmen", modes, play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
+        Divider()
+        Pick("Abspann", "Mit „Automatisch“ startet gleich die nächste Folge", modes, play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
+        Divider()
+        Pick("Doppeltippen links", null, listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
+        Divider()
+        Pick("Doppeltippen rechts", null, listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
+    }
+    Section("Qualität")
+    Card {
+        Pick("Zu Hause", "Höchste Datenrate im Heimnetz (Mbit/s)", listOf(-1 to "Original", 40_000_000 to "40", 20_000_000 to "20", 10_000_000 to "10"), if (play.qHome == 0) -1 else play.qHome) { onPlay(play.copy(qHome = it)) }
+        Divider()
+        Pick(
+            "Unterwegs", "Über Tailscale (Mbit/s) – „Auto“ misst die Leitung und passt sich an",
+            listOf(0 to "Auto", -1 to "Original", 15_000_000 to "15", 8_000_000 to "8", 4_000_000 to "4"), play.qAway,
+        ) { onPlay(play.copy(qAway = it)) }
+    }
+    RsText(
+        "„Original“ spielt die Datei, wie sie ist. Darunter wandelt der Server Filme mit höherer Datenrate um. Gilt für dieses Gerät.",
+        Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+    )
+    Section("Im Player")
+    Card {
+        ToggleRow("Helligkeit und Lautstärke wischen", "Links auf und ab: Helligkeit · rechts: Lautstärke", play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
+        Divider()
+        ToggleRow("Seitlich wischen zum Spulen", "Nach links oder rechts ziehen springt im Film", play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
+        Divider()
+        ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
+        Divider()
+        ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
+        Divider()
+        ToggleRow("HDR hell darstellen", "HDR und Dolby Vision folgen dem Helligkeitsregler, statt dunkel zu wirken", play.hdrBright) { onPlay(play.copy(hdrBright = !play.hdrBright)) }
+    }
+}
+
+/**
+ * Sprache: Regeln von oben nach unten (die erste, deren Tonsprache der Titel hat, gewinnt), pro Serie merken, Vergessen.
+ * Darunter das Aussehen der Untertitel.
+ */
+@Composable
+private fun LangPage(
+    lang: at.romeserver.nativ.player.LangMemory.Prefs, play: PlaySettings, onPlay: (PlaySettings) -> Unit,
+    onRules: (List<at.romeserver.nativ.player.LangMemory.Rule>) -> Unit, onLearn: (Boolean) -> Unit, onForget: () -> Unit,
+) {
+    val c = Rs.colors
+    val L = at.romeserver.nativ.player.LangMemory
+    var adding by remember { mutableStateOf(false) }
+    var newAudio by remember { mutableStateOf("deu") }
+    var newSub by remember { mutableStateOf(L.SUB_NONE) }
+    Section("Ton und Untertitel wählen")
+    Card {
+        RsText(
+            "Beim Start wählt die App selbst: die erste Regel, deren Sprache der Titel hat, gewinnt. Passt keine, gilt die Vorgabe des Servers.",
+            Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, maxLines = 4,
+        )
+        lang.rules.forEachIndexed { i, r ->
+            Divider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(26.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    RsText("${i + 1}", Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), c.accentText)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    RsText(L.langName(r.audio), Rs.type.body, c.text)
+                    RsText(L.subName(r.sub).replaceFirstChar { it.uppercase() }, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                }
+                if (i > 0) SmallIcon(Icons.Rounded.KeyboardArrowUp, "Nach oben") { onRules(lang.rules.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
+                SmallIcon(Icons.Rounded.Close, "Entfernen") { onRules(lang.rules.filterIndexed { j, _ -> j != i }) }
+            }
+        }
+        Divider()
+        if (!adding) {
+            Row(Modifier.fillMaxWidth().clickable(enabled = lang.rules.size < 8) { adding = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Add, null, tint = c.accentText, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                RsText(if (lang.rules.isEmpty()) "Erste Regel anlegen" else "Regel hinzufügen", Rs.type.body, c.accentText)
+            }
+        } else {
+            Pick("Ton", null, L.LANGS.take(8).map { it.first to it.second }, newAudio) { newAudio = it }
+            Pick("Untertitel", null, listOf(L.SUB_NONE to "Aus", L.SUB_FORCED to "Nur erzwungene") + L.LANGS.take(4).map { it.first to it.second }, newSub) { newSub = it }
+            Row(Modifier.padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RsButton("Hinzufügen", Modifier.weight(1f)) {
+                    onRules(lang.rules.filterNot { it.audio == newAudio } + at.romeserver.nativ.player.LangMemory.Rule(newAudio, newSub))
+                    adding = false
+                }
+                RsButton("Abbrechen", Modifier.weight(1f), primary = false) { adding = false }
+            }
+        }
+    }
+    Section("Pro Serie merken")
+    Card {
+        ToggleRow("Wahl pro Serie merken", "Wechselst du in einer Folge Ton oder Untertitel, starten die nächsten Folgen dieser Serie genauso", lang.learn) { onLearn(!lang.learn) }
+        if (lang.learned > 0) {
+            Divider()
+            Row(Modifier.fillMaxWidth().clickable(onClick = onForget).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                RsText("Gemerktes vergessen", Rs.type.body, c.text, Modifier.weight(1f))
+                RsText(if (lang.learned == 1) "1 Serie" else "${lang.learned} Serien", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+            }
+        }
+    }
+    Section("Aussehen der Untertitel")
+    Card {
+        SubPreview(play.subSize, play.subBg)
+        Spacer(Modifier.height(4.dp))
+        Pick("Größe", null, listOf(80 to "Klein", 100 to "Normal", 125 to "Groß", 150 to "Sehr groß"), play.subSize) { onPlay(play.copy(subSize = it)) }
+        Divider()
+        Pick("Hintergrund", null, listOf(0 to "Aus", 35 to "Leicht", 75 to "Kräftig"), play.subBg) { onPlay(play.copy(subBg = it)) }
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(38.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = Rs.colors.textDim, modifier = Modifier.size(20.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<String>, onRows: (List<String>) -> Unit) {
+    val c = Rs.colors
+    Section("Akzentfarbe")
+    Card {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Palette.accents.forEach { a ->
+                val sel = a.name == look.accent
+                val ring by animateDpAsState(if (sel) 3.dp else 0.dp, tween(200), label = "ring")
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).border(ring, Color.White.copy(alpha = 0.9f), CircleShape)
+                        .padding(if (sel) 5.dp else 0.dp).clip(CircleShape).background(a.fill)
+                        .rsPressable { onLook(look.copy(accent = a.name)) },
+                    contentAlignment = Alignment.Center,
+                ) { if (sel) Icon(Icons.Rounded.Check, a.name, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            }
+        }
+        RsText(look.accent, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 12.dp))
+    }
+    Section("Farbstimmung")
+    Card {
+        MoodMode.entries.forEachIndexed { i, m ->
+            val sel = m == look.mood
+            Row(Modifier.fillMaxWidth().clickable { onLook(look.copy(mood = m)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (sel) c.accent else c.textDim, CircleShape), contentAlignment = Alignment.Center) {
+                    if (sel) Box(Modifier.size(11.dp).clip(CircleShape).background(c.accent))
                 }
                 Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    RsText(userName, Rs.type.button.copy(fontSize = 17.sp), c.text)
-                    RsText(server, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                Column {
+                    RsText(m.label, Rs.type.button, c.text)
+                    RsText(m.hint, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2)
                 }
             }
-            RsButton("Abmelden", Modifier.fillMaxWidth().padding(top = 16.dp), primary = false, onClick = onLogout)
+            if (i < MoodMode.entries.lastIndex) Divider()
         }
-
-        // App: Version und Updates (aus der App heraus, wie bisher)
-        Section("App")
-        UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
-
-        // Verbindung: zu Hause direkt, unterwegs über Tailscale – die App wechselt selbst
-        Section("Verbindung")
-        Card {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val dot by animateColorAsState(
-                    when (conn.kind) { 1 -> Color(0xFF2FBF71); 2 -> Color(0xFF5B8DEF); 3 -> Color(0xFFE5484D); else -> c.textDim },
-                    tween(250), label = "punkt",
-                )
-                Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
-                Spacer(Modifier.width(10.dp))
-                RsText(conn.status, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+    }
+    Section("Hintergrund")
+    Card {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Palette.grounds.forEach { g ->
+                val sel = g.key == look.ground
+                val bc by animateColorAsState(if (sel) c.accent else c.border, tween(200), label = "b")
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).border(2.dp, bc, RoundedCornerShape(14.dp)).background(g.bg)
+                        .clickable { onLook(look.copy(ground = g.key)) }.padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(7.dp)).background(g.surface2))
+                    RsText(g.label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (sel) c.accentText else c.text, Modifier.padding(top = 8.dp))
+                }
             }
-            RsText(
-                "Zu Hause nimmt die App die Heimnetz-Adresse, unterwegs Tailscale. Gewechselt wird von selbst – Reihen und Wiedergaben laufen weiter.",
-                Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 4,
+        }
+    }
+    Section("Reihen auf der Startseite")
+    Card {
+        JellyfinRepo.ALL.forEachIndexed { i, (k, label) ->
+            val on = k in rows
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    // Reihenfolge bleibt die feste (wie im Web), nur an/aus
+                    onRows(JellyfinRepo.ALL.map { it.first }.filter { key -> if (key == k) !on else key in rows })
+                }.padding(vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RsText(label, Rs.type.body, c.text, Modifier.weight(1f))
+                Switch(on)
+            }
+            if (i < JellyfinRepo.ALL.lastIndex) Divider()
+        }
+    }
+}
+
+@Composable
+private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (String) -> Unit, onApi: (String) -> Unit, onCheck: () -> Unit) {
+    val c = Rs.colors
+    Spacer(Modifier.height(22.dp))
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val dot by animateColorAsState(
+                when (conn.kind) { 1 -> Color(0xFF2FBF71); 2 -> Color(0xFF5B8DEF); 3 -> Color(0xFFE5484D); else -> c.textDim },
+                tween(250), label = "punkt",
             )
-            ConnField("Heimnetz", conn.local, "z. B. 192.168.68.50:8096", conn.testLocal, onLocal)
-            ConnField("Tailscale", conn.tailscale, "z. B. 100.101.102.103:8096 oder server.tail1234.ts.net", conn.testTailscale, onTailscale)
-            // Vermittler für Anfragen und Downloads: meist automatisch (gleicher Rechner, Port 8099)
-            ConnField("Vermittler (Anfragen & Downloads)", conn.api, if (conn.apiAuto.isNotEmpty()) "Automatisch · ${conn.apiAuto}" else "Automatisch · Port 8099", conn.testApi, onApi)
-            RsButton(
-                if (conn.testing) "Wird geprüft …" else if (conn.dirty) "Prüfen & speichern" else "Erneut prüfen",
-                Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,
-            )
-        }
-
-        Section("Abspielen")
-        Card {
-            ToggleRow("Romeserver-Intro", "Vor Filmen laufen die Intros (Plugin „Local Intros“)", play.intro) { onPlay(play.copy(intro = !play.intro)) }
-            Divider()
-            ToggleRow("Nächste Folge automatisch", "Nach dem Abspann geht es nach 8 Sekunden weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
-            Divider()
-            ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
-        }
-
-        Section("Überspringen")
-        Card {
-            val modes = SkipMode.entries.map { it to it.label }
-            Pick("Intro", "Vorspann von Serien und Filmen", modes, play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
-            Divider()
-            Pick("Abspann", "Mit „Automatisch“ startet gleich die nächste Folge", modes, play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
-            Divider()
-            Pick("Zurückspringen", "Doppeltippen links", listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
-            Divider()
-            Pick("Vorspringen", "Doppeltippen rechts", listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
-        }
-
-        Section("Qualität")
-        Card {
-            Pick("Zuhause", "Höchste Datenrate im Heimnetz (Mbit/s)", listOf(-1 to "Original", 40_000_000 to "40", 20_000_000 to "20", 10_000_000 to "10"), if (play.qHome == 0) -1 else play.qHome) { onPlay(play.copy(qHome = it)) }
-            Divider()
-            Pick(
-                "Unterwegs", "Über Tailscale (Mbit/s) – „Auto“ misst die Leitung und passt sich an",
-                listOf(0 to "Auto", -1 to "Original", 15_000_000 to "15", 8_000_000 to "8", 4_000_000 to "4"), play.qAway,
-            ) { onPlay(play.copy(qAway = it)) }
+            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(10.dp))
+            RsText(conn.status, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
         }
         RsText(
-            "„Original“ spielt die Datei, wie sie ist. Darunter wandelt der Server Filme mit höherer Datenrate um. Gilt für dieses Gerät.",
-            Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+            "Zu Hause nimmt die App die Heimnetz-Adresse, unterwegs Tailscale. Gewechselt wird von selbst – Reihen und Wiedergaben laufen weiter.",
+            Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 4,
         )
-
-        Section("Im Player")
-        Card {
-            ToggleRow("Helligkeit und Lautstärke wischen", "Links auf und ab: Helligkeit · rechts: Lautstärke", play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
-            Divider()
-            ToggleRow("Seitlich wischen zum Spulen", "Nach links oder rechts ziehen springt im Film", play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
-            Divider()
-            ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
-            Divider()
-            ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
-            Divider()
-            ToggleRow("HDR hell darstellen", "HDR und Dolby Vision folgen dem Helligkeitsregler, statt dunkel zu wirken", play.hdrBright) { onPlay(play.copy(hdrBright = !play.hdrBright)) }
-        }
-
-        Section("Untertitel")
-        Card {
-            SubPreview(play.subSize, play.subBg)
-            Spacer(Modifier.height(4.dp))
-            Pick("Größe", null, listOf(80 to "Klein", 100 to "Normal", 125 to "Groß", 150 to "Sehr groß"), play.subSize) { onPlay(play.copy(subSize = it)) }
-            Divider()
-            Pick("Hintergrund", null, listOf(0 to "Aus", 35 to "Leicht", 75 to "Kräftig"), play.subBg) { onPlay(play.copy(subBg = it)) }
-        }
-
-        Section("Akzentfarbe")
-        Card {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Palette.accents.forEach { a ->
-                    val sel = a.name == look.accent
-                    val ring by animateDpAsState(if (sel) 3.dp else 0.dp, tween(200), label = "ring")
-                    Box(
-                        Modifier.size(46.dp).clip(CircleShape).border(ring, Color.White.copy(alpha = 0.9f), CircleShape)
-                            .padding(if (sel) 5.dp else 0.dp).clip(CircleShape).background(a.fill)
-                            .rsPressable { onLook(look.copy(accent = a.name)) },
-                        contentAlignment = Alignment.Center,
-                    ) { if (sel) Icon(Icons.Rounded.Check, a.name, tint = Color.White, modifier = Modifier.size(20.dp)) }
-                }
-            }
-            RsText(look.accent, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 12.dp))
-        }
-
-        Section("Hintergrund")
-        Card {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Palette.grounds.forEach { g ->
-                    val sel = g.key == look.ground
-                    val bc by animateColorAsState(if (sel) c.accent else c.border, tween(200), label = "b")
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).border(2.dp, bc, RoundedCornerShape(14.dp)).background(g.bg)
-                            .clickable { onLook(look.copy(ground = g.key)) }.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(7.dp)).background(g.surface2))
-                        RsText(g.label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (sel) c.accentText else c.text, Modifier.padding(top = 8.dp))
-                    }
-                }
-            }
-        }
-
-        Section("Farbstimmung")
-        Card {
-            MoodMode.entries.forEachIndexed { i, m ->
-                val sel = m == look.mood
-                Row(Modifier.fillMaxWidth().clickable { onLook(look.copy(mood = m)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (sel) c.accent else c.textDim, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) { if (sel) Box(Modifier.size(11.dp).clip(CircleShape).background(c.accent)) }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        RsText(m.label, Rs.type.button, c.text)
-                        RsText(m.hint, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2)
-                    }
-                }
-                if (i < MoodMode.entries.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-            }
-        }
-
-        Section("Startseite")
-        Card {
-            JellyfinRepo.ALL.forEachIndexed { i, (k, label) ->
-                val on = k in rows
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        // Reihenfolge bleibt die feste (wie im Web), nur an/aus
-                        onRows(JellyfinRepo.ALL.map { it.first }.filter { key -> if (key == k) !on else key in rows })
-                    }.padding(vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RsText(label, Rs.type.body, c.text, Modifier.weight(1f))
-                    Switch(on)
-                }
-                if (i < JellyfinRepo.ALL.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
-            }
-        }
-
-        RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 20.dp, top = 28.dp))
+        ConnField("Heimnetz", conn.local, "z. B. 192.168.68.50:8096", conn.testLocal, onLocal)
+        ConnField("Tailscale", conn.tailscale, "z. B. 100.101.102.103:8096 oder server.tail1234.ts.net", conn.testTailscale, onTailscale)
+        // Vermittler für Anfragen und Downloads: meist automatisch (gleicher Rechner, Port 8099)
+        ConnField("Vermittler (Anfragen & Downloads)", conn.api, if (conn.apiAuto.isNotEmpty()) "Automatisch · ${conn.apiAuto}" else "Automatisch · Port 8099", conn.testApi, onApi)
+        RsButton(
+            if (conn.testing) "Wird geprüft …" else if (conn.dirty) "Prüfen & speichern" else "Erneut prüfen",
+            Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,
+        )
     }
 }
 
@@ -504,8 +713,8 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface).padding(16.dp)) { content() }
+private fun Card(modifier: Modifier = Modifier, pad: androidx.compose.ui.unit.Dp = 16.dp, content: @Composable () -> Unit) {
+    Column(modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface).padding(pad)) { content() }
 }
 
 /** Schalter in der Akzentfarbe, gleitet weich */

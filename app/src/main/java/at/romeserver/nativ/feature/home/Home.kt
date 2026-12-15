@@ -80,6 +80,8 @@ data class HomeState(
     val checking: Boolean = false,
     /** zwei Wege eingerichtet (Text: „weder im Heimnetz noch über Tailscale“) */
     val twoWays: Boolean = false,
+    /** das Gerät selbst hat kein Netz */
+    val noNet: Boolean = false,
     /** neue App-Version verfügbar → Punkt am Profilbild */
     val update: Boolean = false,
 )
@@ -95,17 +97,43 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     private fun rows(): List<String> =
         graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT
 
-    fun load() {
-        val s = graph.sessions.session.value ?: return
-        viewModelScope.launch {
-            _state.value = _state.value.copy(loading = _state.value.sections.isEmpty(), error = null)
+    private var loadJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Startseite laden. Offline geht es schnell: ohne Netz am Gerät sofort, sonst fragt eine kurze Prüfung (2,5 s) nebenher,
+     * ob der Server überhaupt antwortet – die Startseite wartet so nicht auf lange Zeitüberschreitungen. Während eines erneuten
+     * Versuchs bleibt das Offline-Bild stehen (kein Gerüst, nichts springt); klappt es, stehen die Reihen da.
+     */
+    fun load(): kotlinx.coroutines.Job {
+        val s = graph.sessions.session.value ?: return kotlinx.coroutines.Job()
+        loadJob?.cancel()
+        return viewModelScope.launch {
+            val st = _state.value
+            _state.value = st.copy(loading = st.sections.isEmpty() && st.error == null)
+            if (!graph.conn.net.value) { fail("Kein Netz"); return@launch }
+            val quick = launch {
+                val base = graph.conn.current() ?: s.server
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { graph.conn.probe(base, 2_500).ok }
+                if (!ok && _state.value.sections.isEmpty()) fail("Server nicht erreichbar")
+            }
             runCatching { graph.repo.home(s, rows(), graph.prefs) }
                 .onSuccess {
+                    quick.cancel()
                     loadedAt = System.currentTimeMillis(); liveAt = loadedAt
                     _state.value = HomeState(spotlight = it.spotlight, sections = it.sections, loading = false)
+                    graph.serverDown.value = false
                 }
-                .onFailure { _state.value = _state.value.copy(loading = false, error = it.message ?: "Server nicht erreichbar") }
-        }
+                .onFailure {
+                    if (it is kotlinx.coroutines.CancellationException) throw it
+                    quick.cancel()
+                    fail(it.message ?: "Server nicht erreichbar")
+                }
+        }.also { loadJob = it }
+    }
+
+    private fun fail(why: String) {
+        _state.value = _state.value.copy(loading = false, error = why)
+        graph.serverDown.value = true
     }
 
     /**
@@ -115,6 +143,8 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
      */
     fun refresh() {
         val now = System.currentTimeMillis()
+        // stand die Startseite im Fehler (offline), beim Zurückkommen neu versuchen
+        if (_state.value.error != null && loadJob?.isActive != true) { load(); return }
         if (loadedAt == 0L) return
         val keys = rows()
         val shown = _state.value.sections.map { it.key }
@@ -142,27 +172,37 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
     val cs by graph.conn.state.collectAsStateWithLifecycle()
+    val net by graph.conn.net.collectAsStateWithLifecycle()
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val offline = cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
+    val offline = !net || cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
     val upd by graph.updater.state.collectAsStateWithLifecycle()
     val st = raw.copy(
         update = upd is at.romeserver.nativ.update.UpdateState.Available || upd is at.romeserver.nativ.update.UpdateState.Ready,
         offline = offline,
         checking = tapped || (offline && cs is at.romeserver.nativ.data.Connection.State.Probing),
         twoWays = graph.conn.local != null && graph.conn.tailscale != null,
+        noNet = !net,
     )
-    // wieder erreichbar → leise neu laden (die Startseite stand leer oder war veraltet)
-    LaunchedEffect(cs) {
-        if (cs is at.romeserver.nativ.data.Connection.State.Online && raw.error != null) vm.load()
+    // wieder erreichbar (Netz zurück, Server antwortet) → von selbst neu laden; die Startseite stand leer oder war veraltet
+    val back = net && cs !is at.romeserver.nativ.data.Connection.State.Offline && cs !is at.romeserver.nativ.data.Connection.State.Probing
+    LaunchedEffect(back) {
+        if (back && raw.error != null && !tapped) vm.load()
     }
     // Splash: wartet auf die erste fertige Startseite (oder ihr Offline-Bild)
     LaunchedEffect(raw.loading) { if (!raw.loading) graph.homeReady.value = true }
+    // Erneut versuchen: erst den Weg prüfen (Heimnetz/Tailscale) und abwarten, dann laden – klappt es, stehen die Reihen da
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val retry: () -> Unit = {
-        tapped = true
-        graph.conn.refreshAsync(force = true)
-        vm.load()
+        if (!tapped) scope.launch {
+            tapped = true
+            val t0 = System.currentTimeMillis()
+            graph.conn.checkNow()
+            vm.load().join()
+            // der Hinweis „Wird geprüft …“ soll lesbar sein, nicht nur aufblitzen
+            (700 - (System.currentTimeMillis() - t0)).takeIf { it > 0 }?.let { kotlinx.coroutines.delay(it) }
+            tapped = false
+        }
     }
-    LaunchedEffect(tapped) { if (tapped) { kotlinx.coroutines.delay(1_400); tapped = false } }
     val session = graph.sessions.session.value
     val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
     // „Bald da“: was man angefragt hat und noch nicht in der Bibliothek ist (aus dem Vermittler, höchstens einmal pro Minute)
@@ -209,7 +249,8 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onPlay = { open(Route.Player(it.id)) },
         onLibrary = { open(Route.Library(it.id, it.title)) },
         onMore = { k -> onTab(k) },
-        onEdit = { open(Route.Settings) },
+        onEdit = { open(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.LOOK)) },
+        onConnection = { open(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.CONN)) },
         onRandom = onRandom,
         soon = soon,
         onSoon = { r -> at.romeserver.nativ.feature.requests.requestTap(r, open, openSeerr) },
@@ -241,6 +282,7 @@ fun HomeContent(
     onSoon: (at.romeserver.nativ.data.RsRequest) -> Unit = {},
     /** langes Drücken auf eine Querkarte: (Reihe, Karte) */
     onLong: (String, MediaCard) -> Unit = { _, _ -> },
+    onConnection: () -> Unit = onEdit,
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -249,9 +291,10 @@ fun HomeContent(
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
-    val empty = st.error != null && st.sections.isEmpty() && !st.loading
+    // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
+    val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)
     Box(Modifier.fillMaxSize()) {
-        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onEdit)
+        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onConnection, noNet = st.noNet)
         else
         LazyColumn(
             state = list,

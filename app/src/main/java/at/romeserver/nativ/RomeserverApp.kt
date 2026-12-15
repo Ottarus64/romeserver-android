@@ -1,5 +1,7 @@
 package at.romeserver.nativ
 
+import kotlinx.coroutines.launch
+
 import android.app.Application
 import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.data.SessionStore
@@ -19,6 +21,8 @@ class AppGraph(val app: Application) {
     val look = at.romeserver.nativ.data.Look(app)
     /** Startseite (oder ihr Offline-Bild) steht – erst dann geht das Startbild weg */
     val homeReady = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** der Server hat zuletzt nicht geantwortet (Startseite) – für den Hinweis „Du bist offline“ */
+    val serverDown = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */
     val bandwidth by lazy { at.romeserver.nativ.player.Bandwidth(this) }
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)
@@ -37,6 +41,31 @@ class AppGraph(val app: Application) {
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
+
+    /**
+     * Benutzer wechseln (oder abmelden): alles, was zum bisherigen Konto gehört, vergessen – Vermittler-Angaben, vorbereitete
+     * Seiten, Ausgeblendetes. Die Seiten selbst (ViewModels) hängen am Konto und fangen in Root von vorn an.
+     */
+    fun userChanged() {
+        rs.reset()
+        preload.clear()
+        hide.reset()
+        serverDown.value = false
+        homeReady.value = true
+        scope.launch { rs.refreshMe() }
+        hide.pull()
+    }
+
+    fun switchUser(s: at.romeserver.nativ.data.Session) {
+        if (sessions.same(s, sessions.session.value)) return
+        sessions.switch(s)
+        userChanged()
+    }
+
+    fun logout() {
+        sessions.clear()
+        userChanged()
+    }
 }
 
 class RomeserverApp : Application(), SingletonImageLoader.Factory {
