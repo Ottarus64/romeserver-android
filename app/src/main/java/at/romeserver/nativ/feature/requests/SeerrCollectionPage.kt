@@ -105,13 +105,20 @@ class SeerrCollectionViewModel(private val graph: AppGraph, private val id: Int)
 fun SeerrCollectionRoute(graph: AppGraph, route: Route.SeerrCollection, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
     val vm: SeerrCollectionViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrCollectionViewModel(graph, route.id) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
-    SeerrCollectionContent(route.name, route.poster, route.hinter, ui, onRequestAll = vm::requestAll, onItem = { open(it.ref().route()) }, onBack = back, onHome = home)
+    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+        value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
+    }
+    SeerrCollectionContent(
+        route.name, route.poster, route.hinter, ui, onRequestAll = vm::requestAll, onItem = { open(it.ref().route()) }, onBack = back, onHome = home,
+        avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(), onAvatar = { open(Route.Settings) },
+    )
 }
 
 @Composable
 fun SeerrCollectionContent(
     hintName: String, hintPoster: String?, hintBackdrop: String?, ui: CollUi,
     onRequestAll: () -> Unit, onItem: (SeerrItem) -> Unit, onBack: () -> Unit, onHome: () -> Unit = {},
+    avatarUrl: String? = null, userInitial: String = "R", onAvatar: () -> Unit = {},
 ) {
     val c = Rs.colors
     val d = ui.d
@@ -168,7 +175,7 @@ fun SeerrCollectionContent(
                 }
             }
         }
-        DetailTopBar(list, posterTop, onBack, onHome, null, "", {})
+        DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
     }
 }
 

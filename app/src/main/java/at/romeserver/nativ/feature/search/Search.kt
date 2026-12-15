@@ -443,7 +443,7 @@ fun SearchContent(
         }
         LazyColumn(
             state = list, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 8.dp, bottom = bottom + BarSpace + 16.dp),
+            contentPadding = PaddingValues(top = if (has) 8.dp else 14.dp, bottom = bottom + BarSpace + 16.dp),
         ) {
             if (!has) {
                 if (st.recent.isNotEmpty()) item(key = "rh") {
