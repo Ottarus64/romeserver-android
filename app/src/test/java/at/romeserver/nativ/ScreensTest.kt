@@ -239,6 +239,11 @@ class ScreensTest {
             lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
     }
 
+    /** Profilwechsel mitten im Ablauf: altes Profil gleitet weg, neues federt herein, Ring läuft */
+    @Test fun profileSwitch() = shot("68-profilwechsel") {
+        Box(Modifier.fillMaxSize()) { at.romeserver.nativ.ui.SwitchCurtainFrame("Romeo", null, "Anna", null, 1f, 0.85f, 0.6f, 0f) }
+    }
+
     @Test fun settingsUsers() = shot("67-einstellungen-konto") {
         SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "konto")
     }

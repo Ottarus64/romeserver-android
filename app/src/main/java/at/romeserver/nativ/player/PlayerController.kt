@@ -251,8 +251,13 @@ class PlayerController(
     private var introMainResume = false
     private var introsChecked = false
 
+    /** Übergang Intro → Intro/Film: ohne Ladekreis (solange die Steuerung zu ist) – bis das Bild wieder läuft */
+    var quiet by mutableStateOf(false)
+        private set
+
     /** nächstes Intro oder – wenn keins mehr – der Film */
     private suspend fun nextIntroOrMain() {
+        quiet = true
         val n = introQueue.removeFirstOrNull()
         if (n != null) { intro = true; load(n, resume = false, asIntro = true); return }
         intro = false
@@ -694,6 +699,7 @@ class PlayerController(
 
     override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
+        if (state == Player.STATE_READY || state == Player.STATE_ENDED) quiet = false
         when (state) {
             Player.STATE_READY -> if (!startReported && !intro) {
                 startReported = true

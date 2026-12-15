@@ -90,3 +90,10 @@ class SessionStore(context: Context) {
     /** gleiches Konto? (Server + Benutzer) */
     fun same(a: Session?, b: Session?) = a != null && b != null && key(a) == key(b)
 }
+
+/**
+ * Profilbild eines Kontos direkt über seine Adresse (Jellyfin gibt Benutzerbilder ohne Anmeldung heraus) – so hat jedes
+ * gemerkte Konto sein Bild, nicht nur das gerade angemeldete. Ohne Bild antwortet der Server mit 404: dann bleibt die
+ * Initiale stehen.
+ */
+fun Session.avatarUrl(w: Int = 240): String = server.trimEnd('/') + "/Users/" + userId + "/Images/Primary?maxWidth=$w&quality=90"

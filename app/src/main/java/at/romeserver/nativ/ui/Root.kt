@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import at.romeserver.nativ.data.avatarUrl
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,52 +86,100 @@ fun RomeserverRoot(graph: AppGraph) {
 }
 
 /**
- * Profilwechsel wie bei Streaming-Apps: ein ruhiger Vorhang mit Bild und Namen des neuen Profils legt sich über alles,
- * dahinter wird gewechselt (neue Seiten, neuer Zwischenspeicher), dann gibt er die Einstellungen des neuen Profils frei.
+ * Profilwechsel: das bisherige Profil gleitet nach links weg und wird kleiner, das neue kommt von rechts und federt in die
+ * Mitte; ein Ring in der Akzentfarbe läuft einmal um das neue Bild (dahinter wird gewechselt: neue Seiten, neuer
+ * Zwischenspeicher). Zum Schluss zoomt das Bild leicht heran und gibt die Einstellungen des neuen Profils frei.
  */
 @Composable
 private fun SwitchCurtainHost(graph: AppGraph, content: @Composable () -> Unit) {
     val target by graph.switchTo.collectAsStateWithLifecycle()
-    val curtain = remember { androidx.compose.animation.core.Animatable(0f) }
-    var shown by remember { mutableStateOf<at.romeserver.nativ.data.Session?>(null) }
-    var avatar by remember { mutableStateOf<String?>(null) }
+    val veil = remember { androidx.compose.animation.core.Animatable(0f) }
+    val pop = remember { androidx.compose.animation.core.Animatable(0f) }
+    val ring = remember { androidx.compose.animation.core.Animatable(0f) }
+    val out = remember { androidx.compose.animation.core.Animatable(0f) }
+    var to by remember { mutableStateOf<at.romeserver.nativ.data.Session?>(null) }
+    var from by remember { mutableStateOf<at.romeserver.nativ.data.Session?>(null) }
     androidx.compose.runtime.LaunchedEffect(target) {
         val t = target ?: return@LaunchedEffect
-        shown = t
-        avatar = null
-        curtain.animateTo(1f, tween(280, easing = RsMotion.enter))
-        graph.landing = Route.Settings
-        graph.switchUser(t)
-        avatar = runCatching { graph.repo.userImage(t) }.getOrNull()
-        kotlinx.coroutines.delay(650)
-        curtain.animateTo(0f, tween(360, easing = RsMotion.standard))
-        shown = null
+        from = graph.sessions.session.value
+        to = t
+        veil.snapTo(0f); pop.snapTo(0f); ring.snapTo(0f); out.snapTo(0f)
+        kotlinx.coroutines.coroutineScope {
+            launch { veil.animateTo(1f, tween(240, easing = RsMotion.enter)) }
+            launch { kotlinx.coroutines.delay(90); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 320f)) }
+            launch { kotlinx.coroutines.delay(260); ring.animateTo(1f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            // erst wechseln, wenn der Vorhang deckt
+            launch { kotlinx.coroutines.delay(260); graph.landing = Route.Settings; graph.switchUser(t) }
+        }
+        kotlinx.coroutines.delay(140)
+        out.animateTo(1f, tween(360, easing = RsMotion.standard))
+        to = null
         graph.switchTo.value = null
     }
     Box(Modifier.fillMaxSize()) {
         content()
-        val u = shown
+        val u = to
         if (u != null) {
-            val c = Rs.colors
-            val p = curtain.value
-            Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = p }.background(c.bg)
-                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
-                contentAlignment = Alignment.Center,
-            ) {
-                androidx.compose.foundation.layout.Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.graphicsLayer { val k = 0.9f + 0.1f * p; scaleX = k; scaleY = k },
-                ) {
-                    Box(Modifier.size(108.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                        at.romeserver.nativ.design.RsText(u.userName.take(1).uppercase(), Rs.type.pageTitle.copy(fontSize = 44.sp, lineHeight = 50.sp), c.accentText)
-                        androidx.compose.animation.AnimatedVisibility(avatar != null, enter = androidx.compose.animation.fadeIn(tween(220)), exit = androidx.compose.animation.fadeOut(tween(1))) {
-                            at.romeserver.nativ.design.RsImage(avatar, Modifier.fillMaxSize())
-                        }
-                    }
-                    at.romeserver.nativ.design.RsText(u.userName, Rs.type.pageTitle, c.text, Modifier.padding(top = 18.dp))
-                    at.romeserver.nativ.design.RsText("Profil wird gewechselt …", Rs.type.body, c.textDim, Modifier.padding(top = 4.dp))
+            val f = from
+            SwitchCurtainFrame(f?.userName, f?.avatarUrl(320), u.userName, u.avatarUrl(320), veil.value, pop.value, ring.value, out.value)
+        }
+    }
+}
+
+/** Bild des Profilwechsels zu einem Zeitpunkt (zustandslos – für die Fotos): veil/pop/ring/out laufen je 0 → 1 */
+@Composable
+fun SwitchCurtainFrame(fromName: String?, fromUrl: String?, toName: String, toUrl: String?, veil: Float, pop: Float, ring: Float, out: Float) {
+    val c = Rs.colors
+    val accent = c.accentFill
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val shift = with(dens) { 84.dp.toPx() }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer { alpha = veil * (1f - out) }.background(c.bg)
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        // leises Leuchten in der Akzentfarbe hinter dem Profil
+        Box(
+            Modifier.size(320.dp).graphicsLayer { alpha = pop.coerceIn(0f, 1f) * 0.9f }
+                .background(androidx.compose.ui.graphics.Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), androidx.compose.ui.graphics.Color.Transparent))),
+        )
+        androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                // bisheriges Profil: nach links, kleiner, blasser
+                fromName?.let { fn ->
+                    Box(Modifier.graphicsLayer {
+                        val p = pop.coerceIn(0f, 1f)
+                        translationX = -shift * p; alpha = 1f - p; val k = 1f - 0.35f * p; scaleX = k; scaleY = k
+                    }) { at.romeserver.nativ.feature.settings.Avatar(fn, fromUrl, 108.dp) }
                 }
+                // neues Profil: von rechts in die Mitte (federnd), zum Schluss leicht heran
+                Box(Modifier.graphicsLayer {
+                    val p = pop
+                    translationX = shift * (1f - p); alpha = p.coerceIn(0f, 1f)
+                    val k = (0.65f + 0.35f * p) * (1f + 0.12f * out); scaleX = k; scaleY = k
+                }) { at.romeserver.nativ.feature.settings.Avatar(toName, toUrl, 108.dp) }
+                // Ring läuft einmal herum
+                androidx.compose.foundation.Canvas(Modifier.size(132.dp).graphicsLayer { alpha = pop.coerceIn(0f, 1f) * (1f - out) }) {
+                    val st = 3.dp.toPx()
+                    val inset = st / 2
+                    val sz = androidx.compose.ui.geometry.Size(size.width - st, size.height - st)
+                    drawArc(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), 0f, 360f, false, androidx.compose.ui.geometry.Offset(inset, inset), sz, style = androidx.compose.ui.graphics.drawscope.Stroke(st))
+                    drawArc(accent, -90f, 360f * ring, false, androidx.compose.ui.geometry.Offset(inset, inset), sz,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(st, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                }
+            }
+            androidx.compose.foundation.layout.Column(
+                Modifier.padding(top = 22.dp).graphicsLayer {
+                    val p = pop.coerceIn(0f, 1f)
+                    alpha = p; translationY = with(dens) { 14.dp.toPx() } * (1f - p)
+                },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                at.romeserver.nativ.design.RsText(toName, Rs.type.pageTitle.copy(fontSize = 30.sp, lineHeight = 36.sp), c.text)
+                at.romeserver.nativ.design.RsText(
+                    if (ring >= 1f) "Willkommen" else "Profil wird gewechselt …",
+                    Rs.type.body, c.textDim, Modifier.padding(top = 4.dp),
+                )
             }
         }
     }

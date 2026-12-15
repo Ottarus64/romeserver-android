@@ -465,7 +465,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
 
-        if (ctl.buffering && ctl.error == null && swipe == null) {
+        // kein Ladekreis im Übergang vom Intro zum Film (schwarz und ruhig wie im Kino) – mit offener Steuerung schon
+        if (ctl.buffering && ctl.error == null && swipe == null && (controls || !ctl.quiet)) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(46.dp), color = Rs.colors.accent, strokeWidth = 3.dp)
         }
 
@@ -492,12 +493,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             )
         }
 
-        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 7 s von links nach
+        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 8 s von links nach
         // rechts mit der Akzentfarbe füllt – ist es voll, geht der Knopf. Mit der Steuerung (Tippen) ist er wieder da, dann voll.
         val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
         val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(skip?.startMs) {
-            if (skip != null) drain.animateTo(1f, tween(7_000, easing = androidx.compose.animation.core.LinearEasing))
+            if (skip != null) drain.animateTo(1f, tween(8_000, easing = androidx.compose.animation.core.LinearEasing))
         }
         val skipShown = skip != null && (drain.value < 1f || controls)
         AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {

@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.BuildConfig
 import at.romeserver.nativ.data.JellyfinRepo
+import at.romeserver.nativ.data.avatarUrl
 import at.romeserver.nativ.data.LookPrefs
 import at.romeserver.nativ.data.MoodMode
 import at.romeserver.nativ.data.PlaySettings
@@ -96,7 +97,7 @@ data class ConnUi(
 private fun shortAddr(a: String?) = a?.removePrefix("http://").orEmpty()
 
 /** ein gemerktes Konto für die Anzeige */
-data class AccountUi(val name: String, val server: String, val current: Boolean, val key: String)
+data class AccountUi(val name: String, val server: String, val current: Boolean, val key: String, val image: String? = null)
 
 /** Seiten der Einstellungen (null = Übersicht) */
 object SettingsPage {
@@ -152,7 +153,10 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
     var rows by remember {
         mutableStateOf(graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT)
     }
-    val accounts = all.map { a -> AccountUi(a.userName, shortAddr(a.server.removePrefix("https://")), graph.sessions.same(a, session), a.server + "|" + a.userId) }
+    val accounts = all.map { a ->
+        val cur = graph.sessions.same(a, session)
+        AccountUi(a.userName, shortAddr(a.server.removePrefix("https://")), cur, a.server + "|" + a.userId, if (cur) avatar ?: a.avatarUrl() else a.avatarUrl())
+    }
     SettingsContent(
         page = page,
         onPage = { if (it == null && start != null) back() else page = it },
@@ -283,9 +287,7 @@ private fun Overview(
     // Konto: nur das aktuelle Profil – weitere Benutzer, Wechseln und Abmelden auf der eigenen Seite
     Card(Modifier.padding(top = 22.dp), pad = 6.dp) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(me?.name?.take(1)?.uppercase().orEmpty(), Rs.type.pageTitle, c.accentText)
-            }
+            Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 56.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 RsText(me?.name.orEmpty(), Rs.type.button.copy(fontSize = 17.sp), c.text)
@@ -323,9 +325,7 @@ private fun UsersPage(accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !a.current) { onSwitch(a.key) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(46.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                    if (a.current && avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(a.name.take(1).uppercase(), Rs.type.button.copy(fontSize = 18.sp), c.accentText)
-                }
+                Avatar(a.name, a.image, 46.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     RsText(a.name, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
@@ -350,6 +350,16 @@ private fun UsersPage(accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (
     )
     Spacer(Modifier.height(22.dp))
     Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth(), primary = false, onClick = onLogout) }
+}
+
+/** Profilbild: Initiale dahinter – hat das Konto kein Bild (404), bleibt sie stehen */
+@Composable
+fun Avatar(name: String, url: String?, size: androidx.compose.ui.unit.Dp) {
+    val c = Rs.colors
+    Box(Modifier.size(size).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+        RsText(name.take(1).uppercase(), Rs.type.button.copy(fontSize = (size.value * 0.4f).sp, lineHeight = (size.value * 0.48f).sp), c.accentText)
+        if (url != null) RsImage(url, Modifier.fillMaxSize(), ground = false)
+    }
 }
 
 /** Zeile der Übersicht: farbiges Zeichen, Titel, was gerade gilt, Pfeil */
