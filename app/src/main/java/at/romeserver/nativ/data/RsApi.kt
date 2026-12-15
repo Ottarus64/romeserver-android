@@ -289,8 +289,10 @@ class SeerrWarm(private val graph: AppGraph) {
 
     fun path(art: String, tmdb: Int) = "/seerr/titel/${if (art == "serie") "serie" else "film"}/$tmdb"
 
-    fun start(art: String, tmdb: Int): kotlinx.coroutines.Deferred<SeerrTitle?> {
+    fun start(art: String, tmdb: Int, hinter: String? = null, poster: String? = null): kotlinx.coroutines.Deferred<SeerrTitle?> {
         val p = path(art, tmdb)
+        // Farbstimmung gleich mit (dieselben Bilder wie auf der Seite)
+        graph.look.prime("sq:$art:$tmdb", hinter, poster)
         graph.rs.peek<SeerrTitle>(p)?.takeIf { it.second < 60_000 }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
         synchronized(run) {
             run[p]?.takeIf { it.isActive }?.let { return it }

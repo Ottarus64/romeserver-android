@@ -208,6 +208,10 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     // Farbstimmung: Knöpfe und Akzente im Ton des Titels (sofort aus dem Gerät, sonst sobald berechnet – gleitet hinüber)
     val look by graph.look.look.collectAsStateWithLifecycle()
     var mood by androidx.compose.runtime.remember(route.id) { androidx.compose.runtime.mutableStateOf(graph.look.cached(route.id)) }
+    androidx.compose.runtime.LaunchedEffect(route.id, look.mood) {
+        if (mood != null || look.mood == MoodMode.AUS || route.backdrop == null) return@LaunchedEffect
+        graph.look.moodOf(route.id, route.backdrop, route.imageUrl)?.let { mood = it; graph.look.visited(it) }
+    }
     androidx.compose.runtime.LaunchedEffect(st.detail?.id, look.mood) {
         val d = st.detail ?: return@LaunchedEffect
         if (look.mood == MoodMode.AUS) return@LaunchedEffect
@@ -314,6 +318,7 @@ fun DetailContent(
                 return@LazyColumn
             }
             item(key = "meta") {
+                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.fillMaxWidth()) {
                     Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
                     Column(Modifier.padding(horizontal = 22.dp)) {
@@ -334,11 +339,13 @@ fun DetailContent(
                     }
                     Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
                 }
-            }
+                            }
+}
             if (d.kind == Kind.SERIES && d.seasons.isNotEmpty()) {
                 val season = d.seasons.getOrNull(st.season) ?: d.seasons.first()
                 val eps = st.episodes[season.id]
                 item(key = "seasonhead") {
+                    Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                     Column {
                         Box(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         Spacer(Modifier.height(22.dp))
@@ -348,7 +355,8 @@ fun DetailContent(
                         )
                         Spacer(Modifier.height(18.dp))
                     }
-                }
+                                    }
+}
                 if (st.view == EpView.REIHE) {
                     item(key = "shelf:${season.id}") {
                         if (eps == null) EpisodeShelfSkeleton() else EpisodeShelf(eps, startIndex(eps), null, onEpisode, onEpisodePlay)
@@ -362,8 +370,11 @@ fun DetailContent(
             }
             // Medieninfo gleich unter der Beschreibung (Filme/Folgen) – auf einen Blick, was die Datei kann
             d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(bottom = 34.dp)) } }
-            item(key = "people") { CastRow("Besetzung & Mitwirkende", d.people, onPerson) }
-            if (st.similar.isNotEmpty()) item(key = "similar") { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
+            val fade = Modifier
+            item(key = "people") { Box(fade.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) { CastRow("Besetzung & Mitwirkende", d.people, onPerson) } }
+            if (st.similar.isNotEmpty()) item(key = "similar") {
+                Box(fade.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
+            }
         }
 
         DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)

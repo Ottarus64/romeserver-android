@@ -244,7 +244,7 @@ fun RequestsContent(
                         onOpen = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onItem) },
                         onPlay = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onAdd) },
                         action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
-                        onSettle = { sp -> heroItems.firstOrNull { it.art + ":" + it.tmdb == sp.id }?.let { warmSeerr(it.art, it.tmdb) } },
+                        onSettle = { sp -> heroItems.firstOrNull { it.art + ":" + it.tmdb == sp.id }?.let { warmSeerr(it.art, it.tmdb, it.hinter, it.poster) } },
                     )
                 } else {
                     // Platz des Startbilds – nichts springt, wenn die Liste kommt

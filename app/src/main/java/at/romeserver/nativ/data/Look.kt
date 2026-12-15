@@ -14,6 +14,7 @@ import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -70,6 +71,24 @@ class Look(private val context: Context) {
     suspend fun moodOf(id: String, backdropUrl: String?, posterUrl: String?): MoodColors? {
         if (mem.containsKey(id)) return mem[id]
         moods.getString(id, null)?.let { s -> return (if (s.isEmpty()) null else MoodColors.unpack(s)).also { mem[id] = it } }
+        // läuft schon (beim Antippen angestoßen): dasselbe Ergebnis abwarten statt ein zweites Mal zu rechnen
+        val d = synchronized(running) {
+            running[id] ?: work.async { compute(id, backdropUrl, posterUrl) }.also { running[id] = it }
+        }
+        return d.await().also { synchronized(running) { running.remove(id) } }
+    }
+
+    /** schon beim Antippen einer Karte anstoßen (Bilder der Karte) – beim Öffnen ist die Farbe dann meist schon da */
+    fun prime(id: String, backdropUrl: String?, posterUrl: String?) {
+        if (_prefs.value.mood == MoodMode.AUS || (backdropUrl == null && posterUrl == null)) return
+        if (mem.containsKey(id) || moods.contains(id)) return
+        work.launch { runCatching { moodOf(id, backdropUrl, posterUrl) } }
+    }
+
+    private val running = HashMap<String, kotlinx.coroutines.Deferred<MoodColors?>>()
+    private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
+
+    private suspend fun compute(id: String, backdropUrl: String?, posterUrl: String?): MoodColors? {
         val m = withContext(Dispatchers.Default) {
             coroutineScope {
                 val bd = async { backdropUrl?.let { small(it.withWidth(48), 32, 18, 1.0) } }

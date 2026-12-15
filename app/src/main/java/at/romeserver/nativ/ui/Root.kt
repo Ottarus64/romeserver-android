@@ -106,12 +106,13 @@ fun MainScaffold(graph: AppGraph) {
     val openPrepared: (Route) -> Unit = open@{ r ->
         // Seerr-Titel: kurz auf die (meist schon beim Antippen gestartete) Antwort warten – die Seite erscheint dann fertig
         if (r is Route.Seerr) {
-            val d = graph.seerrWarm.start(r.art, r.tmdb)
+            val d = graph.seerrWarm.start(r.art, r.tmdb, r.hinter, r.poster)
             if (d.isCompleted) { nav.push(r); return@open }
             if (pending) return@open
             pending = true
             rootScope.launch {
-                kotlinx.coroutines.withTimeoutOrNull(650) { d.await() }
+                // nur ganz kurz: was dann noch fehlt, blendet auf der Seite weich ein (sonst fühlt sich das Antippen träge an)
+                kotlinx.coroutines.withTimeoutOrNull(180) { d.await() }
                 pending = false
                 nav.push(r)
             }
@@ -125,8 +126,9 @@ fun MainScaffold(graph: AppGraph) {
         val hints = when (r) { is Route.Detail -> listOf(r.backdrop, r.logo, r.imageUrl); is Route.Episode -> listOf(r.imageUrl); else -> emptyList() }
         val job = graph.preload.start(id, hints)
         rootScope.launch {
-            // höchstens eine halbe Sekunde warten – meist ist die Seite durch das leise Vorbereiten ohnehin schon fertig
-            kotlinx.coroutines.withTimeoutOrNull(500) { job.await() }
+            // nur ganz kurz warten (meist ist die Seite durch das Vorbereiten beim Aufsetzen des Fingers schon fertig);
+            // was dann noch fehlt, blendet auf der Seite weich ein – längeres Warten fühlte sich träge an
+            kotlinx.coroutines.withTimeoutOrNull(180) { job.await() }
             pending = false
             nav.push(r)
         }
@@ -156,7 +158,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
-        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int -> graph.seerrWarm.start(art, tmdb); Unit },
+        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
     ) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
         AnimatedContent(

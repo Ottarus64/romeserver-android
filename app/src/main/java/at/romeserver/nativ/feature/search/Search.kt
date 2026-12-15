@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -105,8 +106,9 @@ import kotlinx.coroutines.withContext
 /*
  * Suche wie in der bisherigen App: Treffer bei jedem Tastendruck aus dem Verzeichnis im Gerät (Tippfehler, Originaltitel,
  * Umlaute, Wortreihenfolge), kurz danach Folgen und Personen vom Server und – mit + – was es bei Seerr zum Anfragen gibt,
- * in denselben Abschnitten wie die Bibliothek. Ruhig gehalten: Bild, Titel, Jahr und Bewertung; Abschnitte in der
- * Reihenfolge ihres besten Treffers, „Alle zeigen“ öffnet einen Abschnitt ganz. Ohne Begriff: zuletzt gesucht und Stöbern.
+ * in denselben Abschnitten wie die Bibliothek. Oben der beste Treffer groß mit Bild (wie bei Apple TV), darunter die
+ * Abschnitte in der Reihenfolge ihres besten Treffers: Poster, Titel, Jahr · ★ und zwei Zeilen Beschreibung; Personen als
+ * Reihe runder Bilder. „Alle zeigen“ öffnet einen Abschnitt ganz. Ohne Begriff: zuletzt gesucht und Stöbern.
  */
 
 /** eine Zeile der Treffer, fertig zum Zeichnen */
@@ -160,6 +162,9 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
     private val seerrFail = HashSet<String>()
     private var lastServer: Pair<String, ServerHits>? = null
     private var lastSeerr: Pair<String, SeerrList>? = null
+    private val overviews = HashMap<String, String>()
+    private val ovRun = HashSet<String>()
+    private var ovJob: Job? = null
     private var serverJob: Job? = null
     private var seerrJob: Job? = null
     private var renderJob: Job? = null
@@ -282,21 +287,22 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
             if (sv == null) lastServer?.takeIf { (k, _) -> qn.startsWith(k) || k.startsWith(qn) }?.let { sv = it.second; svStale = true }
             var sr = seerr[qn]; var srStale = false
             if (sr == null) lastSeerr?.takeIf { (k, _) -> qn.startsWith(k) || k.startsWith(qn) }?.let { sr = it.second; srStale = true }
-            val ov = emptyMap<String, String>()
+            val ov = HashMap(overviews)
             val r = withContext(Dispatchers.Default) {
                 SearchEngine.run(
-                    q, prepared, sv, svStale, server.containsKey(qn), sr, srStale, seerrOn, seerr.containsKey(qn) || qn in seerrFail, st.filter, overviews = ov,
+                    q, prepared, sv, svStale, server.containsKey(qn), sr, srStale, seerrOn, seerr.containsKey(qn) || qn in seerrFail, st.filter, lim0 = 5, overviews = ov,
                 )
             }
             val sections = r.sections.map { sec -> SSection(sec.k, sec.title, sec.one, sec.hits.map { h -> row(h, s, sv, ov) }, sec.total) }
             _state.value = _state.value.copy(sections = sections, chips = r.chips, none = r.none, filter = if (r.chips.none { it.first == _state.value.filter }) "all" else _state.value.filter)
+            needOverviews(r.needOverview)
         }
     }
 
     private fun row(h: SearchHit, s: at.romeserver.nativ.data.Session?, sv: ServerHits?, ov: Map<String, String>): SRow {
         val repo = graph.repo
         h.seerr?.let { x ->
-            return SRow(h.key, h.kind, x.titel, x.jahr, stars = x.bewertung?.takeIf { it > 0 && x.stimmen >= 15 }, overview = x.text.ifBlank { null }, image = x.poster, seerr = x)
+            return SRow(h.key, h.kind, x.titel, x.jahr, stars = x.bewertung?.takeIf { it > 0 && x.stimmen >= 15 }, overview = x.text.ifBlank { null }, image = x.poster, backdrop = x.hinter?.replace("/w780/", "/w1280/"), seerr = x)
         }
         h.sp?.let { p -> return SRow(h.key, h.kind, p.name, null, image = p.bild, sp = p) }
         h.pe?.let { p -> return SRow(h.key, h.kind, p.name, null, image = p.img, id = p.id) }
@@ -314,6 +320,22 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
             logo = s?.let { repo.imageUrl(it, l.id, "Logo", l.lt, 640) },
             id = l.id,
         )
+    }
+
+    /** Beschreibungen nachholen, die das Verzeichnis nicht kennt (nur für die gezeigten Zeilen, gebündelt) */
+    private fun needOverviews(ids: List<String>) {
+        val want = ids.filter { it !in overviews && it !in ovRun }
+        if (want.isEmpty()) return
+        ovJob?.cancel()
+        ovJob = viewModelScope.launch {
+            delay(180)
+            val s = graph.sessions.session.value ?: return@launch
+            val list = want.take(40)
+            ovRun += list
+            runCatching { graph.repo.overviews(s, list) }.onSuccess { overviews.putAll(it) }
+            ovRun -= list.toSet()
+            render()
+        }
     }
 
     /** Begriff merken (wenn ein Treffer geöffnet wird) – neueste zuerst, höchstens acht */
@@ -444,13 +466,28 @@ fun SearchContent(
                     RsText("Alle Ergebnisse", Rs.type.button.copy(fontSize = 15.sp), c.accentText)
                 }
             }
+            // bester Treffer groß oben (nur bei „Alle“ und wenn es ein Bild dazu gibt)
+            val first = st.sections.firstOrNull()?.rows?.firstOrNull()
+            val top = first?.takeIf { st.filter == "all" && it.backdrop != null && it.kind != HitKind.PERSON && it.kind != HitKind.EPISODE }
+            if (top != null) item(key = "top") {
+                Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
+                    TopHit(top, { onRow(top) }, { onAdd(top) }, Modifier.padding(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 6.dp))
+                }
+            }
             st.sections.forEach { sec ->
+                val rows = if (top != null && sec.rows.firstOrNull() == top) sec.rows.drop(1) else sec.rows
+                if (rows.isEmpty()) return@forEach
                 item(key = "h:" + sec.k) {
                     Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
-                        Head(sec.title, null, Modifier.padding(start = 15.dp, end = 15.dp, top = 18.dp, bottom = 4.dp))
+                        Head(sec.title, null, Modifier.padding(start = 15.dp, end = 15.dp, top = 22.dp, bottom = 6.dp))
                     }
                 }
-                items(sec.rows, key = { sec.k + "/" + it.key }) { r ->
+                if (sec.k == "p") item(key = "p:row") {
+                    // Personen als Reihe runder Bilder
+                    LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
+                        items(rows, key = { it.key }) { r -> PersonBubble(r) { onRow(r) } }
+                    }
+                } else items(rows, key = { sec.k + "/" + it.key }) { r ->
                     Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                         HitRow(r, { onRow(r) }, { onAdd(r) })
                     }
@@ -458,14 +495,66 @@ fun SearchContent(
                 if (st.filter == "all" && sec.total > sec.rows.size) item(key = "a:" + sec.k) {
                     Row(
                         Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))
-                            .padding(start = 9.dp, top = 2.dp, bottom = 6.dp).clip(RoundedCornerShape(8.dp)).rsPressable { onFilter(sec.k) }.padding(horizontal = 6.dp, vertical = 6.dp),
+                            .padding(start = 9.dp, top = 4.dp).clip(RoundedCornerShape(8.dp)).rsPressable { onFilter(sec.k) }.padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RsText("Alle zeigen", Rs.type.button.copy(fontSize = 14.5.sp), c.accentText)
+                        RsText("Alle ${sec.total} zeigen", Rs.type.button.copy(fontSize = 15.sp), c.accentText)
                     }
                 }
             }
         }
+    }
+}
+
+/** bester Treffer: breites Bild, darauf Logo bzw. Titel und Jahr · ★ · Art; bei Anfragen rechts unten das + */
+@Composable
+private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Modifier) {
+    val c = Rs.colors
+    val warm = at.romeserver.nativ.feature.requests.LocalSeerrWarm.current
+    Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick)) {
+        RsImage(r.backdrop, Modifier.fillMaxSize(), ground = false)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                if (r.logo != null) coil3.compose.AsyncImage(
+                    model = r.logo, contentDescription = r.title, contentScale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomStart,
+                    modifier = Modifier.fillMaxWidth(0.62f).height(58.dp),
+                ) else BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White))
+                val kind = when (r.kind) { HitKind.SERIES -> "Serie"; HitKind.COLLECTION -> "Sammlung"; else -> "Film" }
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val st = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.85f))
+                    BasicText(listOfNotNull(kind, r.line).joinToString("  ·  "), style = st)
+                    r.stars?.let { v ->
+                        BasicText("  ·  ", style = st)
+                        Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        BasicText(String.format(java.util.Locale.GERMAN, "%.1f", v), style = st)
+                    }
+                }
+            }
+            r.seerr?.let { x ->
+                val free = x.status.isEmpty()
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(if (free) c.accentFill else Color.Black.copy(alpha = 0.45f)).rsPressable(if (free) onAdd else onClick),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(if (free) Icons.Rounded.Add else Icons.Rounded.Schedule, if (free) "Anfragen" else "Angefragt", tint = Color.White, modifier = Modifier.size(if (free) 26.dp else 21.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Person: rundes Bild, Name darunter */
+@Composable
+private fun PersonBubble(r: SRow, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.width(92.dp).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(88.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Person, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(34.dp))
+            if (r.image != null) RsImage(r.image, Modifier.fillMaxSize())
+        }
+        RsText(r.title, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), Modifier.padding(top = 8.dp), maxLines = 2, align = TextAlign.Center)
     }
 }
 
@@ -479,7 +568,7 @@ private fun Head(title: String, count: String?, modifier: Modifier = Modifier) {
     }
 }
 
-/** Treffer als Zeile: Bild links, Titel, Jahr · ★ – Anfragen rechts mit + (schon angefragt: kleine Uhr) */
+/** Treffer als Zeile: Poster links, Titel, Jahr · ★, zwei Zeilen Beschreibung – Anfragen rechts mit + (angefragt: Uhr) */
 @Composable
 fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
     val c = Rs.colors
@@ -487,28 +576,31 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
     val round = r.kind == HitKind.PERSON
     val warm = at.romeserver.nativ.feature.requests.LocalSeerrWarm.current
     Row(
-        Modifier.fillMaxWidth().rsPressable({ r.seerr?.let { warm(it.art, it.tmdb) } }, onClick).padding(horizontal = 15.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick).padding(horizontal = 15.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val shape = if (round) CircleShape else RoundedCornerShape(7.dp)
-        val mod = when { wide -> Modifier.width(96.dp).aspectRatio(16f / 9f); round -> Modifier.size(54.dp); else -> Modifier.width(54.dp).aspectRatio(2f / 3f) }
+        val shape = if (round) CircleShape else RoundedCornerShape(9.dp)
+        val mod = when { wide -> Modifier.width(140.dp).aspectRatio(16f / 9f); round -> Modifier.size(72.dp); else -> Modifier.width(76.dp).aspectRatio(2f / 3f) }
         Box(mod.clip(shape).background(c.surface2), contentAlignment = Alignment.Center) {
             val icon = when (r.kind) { HitKind.SERIES, HitKind.EPISODE -> Icons.Rounded.Tv; HitKind.COLLECTION -> Icons.Rounded.VideoLibrary; HitKind.PERSON -> Icons.Rounded.Person; else -> Icons.Rounded.Movie }
-            Icon(icon, null, tint = c.textDim.copy(alpha = 0.45f), modifier = Modifier.size(22.dp))
+            Icon(icon, null, tint = c.textDim.copy(alpha = 0.45f), modifier = Modifier.size(26.dp))
             if (r.image != null) RsImage(r.image, Modifier.fillMaxSize())
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(15.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text))
+            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text))
             MetaLine(r, Modifier.padding(top = 3.dp))
+            r.overview?.let {
+                BasicText(it, Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textDim.copy(alpha = 0.85f)))
+            }
         }
         r.seerr?.let { x ->
             val free = x.status.isEmpty()
-            Box(Modifier.size(44.dp).clip(CircleShape).rsPressable(if (free) onAdd else onClick), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(start = 6.dp).size(44.dp).clip(CircleShape).rsPressable(if (free) onAdd else onClick), contentAlignment = Alignment.Center) {
                 Icon(
                     if (free) Icons.Rounded.Add else if (x.status == "gesperrt") Icons.Rounded.Block else Icons.Rounded.Schedule,
                     if (free) "${x.titel} anfragen" else "Angefragt",
-                    tint = if (free) c.accentText else c.textDim.copy(alpha = 0.7f), modifier = Modifier.size(if (free) 26.dp else 20.dp),
+                    tint = if (free) c.accentText else c.textDim.copy(alpha = 0.7f), modifier = Modifier.size(if (free) 28.dp else 21.dp),
                 )
             }
         }
@@ -519,7 +611,7 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
 @Composable
 private fun MetaLine(r: SRow, modifier: Modifier) {
     val c = Rs.colors
-    val st = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textDim)
+    val st = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = c.textDim)
     if (r.line == null && r.stars == null) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         r.line?.let { BasicText(it, style = st, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }

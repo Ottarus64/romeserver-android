@@ -44,10 +44,10 @@ data class RsColors(
     }
 }
 
-/** Farbwechsel weich (Stimmung kommt an, Akzent gewählt): jede Farbe gleitet in gut ¼ s hinüber */
+/** Farbwechsel weich (Stimmung kommt an, Akzent gewählt): jede Farbe gleitet in knapp ⅕ s hinüber */
 @Composable
 fun animated(c: RsColors): RsColors {
-    val spec = androidx.compose.animation.core.tween<Color>(320)
+    val spec = androidx.compose.animation.core.tween<Color>(180, easing = RsMotion.standard)
     @Composable fun a(x: Color) = androidx.compose.animation.animateColorAsState(x, spec, label = "c").value
     return RsColors(
         bg = a(c.bg), surface = a(c.surface), surface2 = a(c.surface2), button = a(c.button), border = a(c.border), bar = a(c.bar),

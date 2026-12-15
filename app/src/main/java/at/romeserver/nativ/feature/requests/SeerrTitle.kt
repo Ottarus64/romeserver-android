@@ -478,6 +478,7 @@ fun SeerrPageContent(
                 return@LazyColumn
             }
             item(key = "meta") {
+                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.fillMaxWidth()) {
                     SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
                     Column(Modifier.padding(horizontal = 22.dp)) {
@@ -504,9 +505,11 @@ fun SeerrPageContent(
                     }
                     Spacer(Modifier.height(30.dp))
                 }
-            }
+                            }
+}
             // Anfragen zu diesem Titel (wer, wann, welche Staffeln – Verwalter: genehmigen, ablehnen, löschen)
             if (d.anfragen.isNotEmpty()) item(key = "req") {
+                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Section("Anfragen") {
                     d.anfragen.forEachIndexed { i, q ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -532,10 +535,12 @@ fun SeerrPageContent(
                         }
                     }
                 }
-            }
+                            }
+}
             // Staffeln: antippen zeigt die Folgen
             d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
                 item(key = "seasons") {
+                    Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                     Section("Staffeln") {
                         ss.forEachIndexed { i, s ->
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -549,17 +554,22 @@ fun SeerrPageContent(
                             }
                         }
                     }
-                }
+                                    }
+}
             }
             if (d.besetzung.isNotEmpty()) item(key = "cast") {
+                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 CastRow("Besetzung", d.besetzung.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
-            }
+                            }
+}
             d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 34.dp)) { onCollection(s) } } }
             // Empfehlungen und Ähnliches in einer Reihe (Empfehlungen zuerst)
             val more = (ui.similar + ui.alike).distinctBy { it.art + it.tmdb }.take(20)
             if (more.isNotEmpty()) item(key = "similar") {
+                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Shelf("Ähnliches", more, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
-            }
+                            }
+}
         }
         DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
     }

@@ -47,6 +47,8 @@ class Preload(private val graph: AppGraph) {
         val prior = e?.job?.takeIf { it.isCompleted }?.let { done(it) }
         if (e != null && prior == null) e.job.cancel()
         val early = hints.filterNotNull().distinct().associateWith { image(it, memory = true) }
+        // Farbstimmung gleich aus Hintergrund und Poster der Karte (hints: Hintergrund, Logo, Poster) – nicht erst nach den Angaben
+        if (hints.size >= 3 && hints[0] != null) graph.look.prime(id, hints[0], hints[2])
         graph.scope.async { prepare(id, early, memory = true, prior = prior) }.also { map[id] = Entry(System.currentTimeMillis(), it) }
     }
 

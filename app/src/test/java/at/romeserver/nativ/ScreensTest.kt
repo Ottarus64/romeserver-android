@@ -615,9 +615,15 @@ class ScreensTest {
         ))
     }
 
-    @Test fun searchResults() = shot("53-suche-treffer") {
+    @Test fun searchResultsBelow() = shot("64-suche-treffer-unten", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 300f), 500) }
+    }) { searchResultsPage() }
+
+    @Test fun searchResults() = shot("53-suche-treffer") { searchResultsPage() }
+
+    @Composable private fun searchResultsPage() {
         fun lib(n: Int, t: String, y: String, st: Double? = 8.0, rt: Int? = null, seen: Boolean = false, ov: String? = "Kurz, worum es geht – zwei Zeilen Beschreibung aus der Bibliothek, damit man den Titel erkennt.") =
-            at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, ov, "img://$n", id = "i$n")
+            at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, ov, "img://$n", backdrop = if (n == 3) "img://20" else null, id = "i$n")
         searchPage(at.romeserver.nativ.feature.search.SearchState(
             query = "dune",
             chips = listOf("all" to "Alle", "m" to "Filme", "s" to "Serien", "p" to "Personen", "e" to "Folgen"),
@@ -631,8 +637,10 @@ class ScreensTest {
                     at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Dune: Prophecy", "2024", 7.1, null, false, "Zehntausend Jahre vor Paul Atreides: zwei Harkonnen-Schwestern gründen den Orden der Bene Gesserit.", "img://10", seerr = si(9, "Dune: Prophecy", "serie", st = "wartet")),
                 ), 1),
                 at.romeserver.nativ.feature.search.SSection("p", "Personen", "Person", listOf(
-                    at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Denis Villeneuve", "Person", image = "img://21", id = "p1"),
-                ), 1),
+                    at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Denis Villeneuve", null, image = "img://21", id = "p1"),
+                    at.romeserver.nativ.feature.search.SRow("p2", at.romeserver.nativ.data.HitKind.PERSON, "Zendaya", null, image = "img://22", id = "p2"),
+                    at.romeserver.nativ.feature.search.SRow("p3", at.romeserver.nativ.data.HitKind.PERSON, "Timothée Chalamet", null, image = null, id = "p3"),
+                ), 3),
             ),
         ))
     }

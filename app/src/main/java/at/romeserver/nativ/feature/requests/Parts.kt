@@ -56,7 +56,7 @@ import at.romeserver.nativ.design.rsPressable
  */
 
 /** Seerr-Titel vorladen (beim Aufsetzen des Fingers) – kommt aus Root */
-val LocalSeerrWarm = androidx.compose.runtime.staticCompositionLocalOf<(String, Int) -> Unit> { { _, _ -> } }
+val LocalSeerrWarm = androidx.compose.runtime.staticCompositionLocalOf<(String, Int, String?, String?) -> Unit> { { _, _, _, _ -> } }
 
 /** Farbe je Stand (Downloads und Anfragen teilen sich die Bedeutung) */
 fun stateColor(s: String, accent: Color): Color = when (s) {
@@ -101,7 +101,7 @@ fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.
 fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
-    Column(Modifier.width(width).rsPressable({ warm(x.art, x.tmdb) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(width).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
             if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
             else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
@@ -135,7 +135,7 @@ fun dateDe(t: Long): String = java.text.SimpleDateFormat("d. MMMM", java.util.Lo
 fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
-    Column(Modifier.width(width).rsPressable({ r.tmdb?.let { warm(r.art, it) } }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(width).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
             StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(8.dp), text = statusLine(r))
