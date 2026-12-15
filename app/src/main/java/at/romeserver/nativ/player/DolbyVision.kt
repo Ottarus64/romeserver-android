@@ -89,7 +89,10 @@ object DolbyVision {
      * HDR mit fester Helligkeit: in dunklen Szenen viel zu dunkel, und der Regler hellt nur die Bedienung auf. Kann der
      * Decoder es nicht, bleibt es einfach HDR (kein Fehler).
      */
-    class VideoRenderer(private val ctx: Context, builder: MediaCodecVideoRenderer.Builder, private val toSdr: () -> Boolean) : MediaCodecVideoRenderer(builder) {
+    class VideoRenderer(
+        private val ctx: Context, builder: MediaCodecVideoRenderer.Builder, private val toSdr: () -> Boolean,
+        private val onSdr: (Boolean) -> Unit = {},
+    ) : MediaCodecVideoRenderer(builder) {
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
             super.supportsFormat(mediaCodecSelector, adapt(ctx, format, toSdr()))
 
@@ -116,16 +119,27 @@ object DolbyVision {
             tunnelingAudioSessionId: Int,
         ): MediaFormat {
             val mf = super.getMediaFormat(format, codecMimeType, codecMaxValues, codecOperatingRate, deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId)
-            if (Build.VERSION.SDK_INT >= 31 && toSdr() && (hdrInput || isHdr(format))) {
+            sdrAsked = Build.VERSION.SDK_INT >= 31 && toSdr() && (hdrInput || isHdr(format))
+            if (sdrAsked) {
                 mf.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 Timber.i("HDR → SDR im Decoder angefordert (%s)", codecMimeType)
             }
             return mf
         }
+
+        private var sdrAsked = false
+
+        // hat der Decoder umgerechnet? (meldet er keine Übertragung, gilt die Bitte als erfüllt)
+        override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
+            super.onOutputFormatChanged(format, mediaFormat)
+            val ok = sdrAsked && (mediaFormat == null || !mediaFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER) ||
+                mediaFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+            onSdr(ok)
+        }
     }
 
     /** Standard-Renderer, nur die Bildspur (MediaCodec) durch [VideoRenderer] ersetzt */
-    open class RenderersFactory(context: Context, private val toSdr: () -> Boolean = { false }) : DefaultRenderersFactory(context) {
+    open class RenderersFactory(context: Context, private val toSdr: () -> Boolean = { false }, private val onSdr: (Boolean) -> Unit = {}) : DefaultRenderersFactory(context) {
         override fun buildVideoRenderers(
             context: Context,
             extensionRendererMode: Int,
@@ -153,7 +167,7 @@ object DolbyVision {
                         .setEventHandler(eventHandler)
                         .setEventListener(eventListener)
                         .setMaxDroppedFramesToNotify(DefaultRenderersFactory.MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-                    toSdr,
+                    toSdr, onSdr,
                 )
             }
             out.addAll(built)

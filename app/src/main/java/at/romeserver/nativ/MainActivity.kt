@@ -20,6 +20,11 @@ import androidx.compose.runtime.getValue
 import at.romeserver.nativ.ui.RomeserverRoot
 
 class MainActivity : ComponentActivity() {
+    /** Tasten zuerst an den Player (Lautstärketasten: eigene Anzeige statt der des Systems) */
+    var keyHook: ((android.view.KeyEvent) -> Boolean)? = null
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean = keyHook?.invoke(event) == true || super.dispatchKeyEvent(event)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Android zeigt nur den ruhigen Grund (ohne Zeichen) und gibt sofort an unser Startbild ab – gleicher Ton, unsichtbar
         installSplashScreen().setOnExitAnimationListener { it.remove() }

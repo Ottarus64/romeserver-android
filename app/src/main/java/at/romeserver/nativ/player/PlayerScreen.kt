@@ -183,6 +183,16 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
             )
         }
     }
+    // Bild-im-Bild: die eigene Helligkeit des Players aufheben, das Handy behält seine (sonst wirkt das kleine Fenster
+    // neben der hellen Oberfläche dunkel); zurück im Vollbild gilt wieder die gewischte Helligkeit
+    var heldLight by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(pip) {
+        val win = activity?.window ?: return@LaunchedEffect
+        if (pip) {
+            val b = win.attributes.screenBrightness
+            if (b >= 0f) { heldLight = b; win.attributes = win.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+        } else heldLight?.let { b -> win.attributes = win.attributes.apply { screenBrightness = b }; heldLight = null }
+    }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         // App im Hintergrund (nicht im Bild-in-Bild): anhalten
@@ -250,6 +260,28 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     var swipe by remember { mutableStateOf<Pair<Long, Long>?>(null) }      // (Ziel, Abstand) beim Wisch-Spulen
     var seekHint by remember { mutableStateOf<Pair<Int, Int>?>(null) }   // (Richtung, Zähler) für die Doppeltipp-Anzeige
     var level by remember { mutableStateOf<Pair<Boolean, Float>?>(null) } // (Helligkeit?, Wert) beim Wischen
+    // Lautstärketasten: selbst regeln und die eigene Anzeige zeigen – die des Systems legte sich übers Bild und veränderte
+    // dabei dessen Helligkeit (HDR wird dann anders zusammengesetzt)
+    var keyTick by remember { mutableIntStateOf(0) }
+    val keyAudio = remember { ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager }
+    DisposableEffect(Unit) {
+        val main = ctx as? at.romeserver.nativ.MainActivity
+        main?.keyHook = { e ->
+            val up = e.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP
+            if (!up && e.keyCode != android.view.KeyEvent.KEYCODE_VOLUME_DOWN) false
+            else {
+                if (e.action == android.view.KeyEvent.ACTION_DOWN) {
+                    keyAudio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                    val max = keyAudio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    level = false to keyAudio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+                    keyTick++
+                }
+                true
+            }
+        }
+        onDispose { main?.keyHook = null }
+    }
+    LaunchedEffect(keyTick) { if (keyTick > 0) { kotlinx.coroutines.delay(1_100); level = null } }
     var outroDismissed by remember(ctl.currentId) { mutableStateOf(false) }
 
     BackHandler(enabled = menu != null || panel != null) { menu = null; panel = null }
@@ -298,6 +330,11 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                     player = ctl.player
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     subtitleView?.setBottomPaddingFraction(0.06f)
+                    // Dämpfung nur über dem Bild (unter den Untertiteln): HDR, das auf SDR umgerechnet wird, etwas zurücknehmen
+                    findViewById<android.view.ViewGroup>(androidx.media3.ui.R.id.exo_content_frame)?.let { frame ->
+                        val dim = android.view.View(c).apply { setBackgroundColor(android.graphics.Color.BLACK); alpha = 0f; tag = "rs-dim" }
+                        frame.addView(dim, 1, android.view.ViewGroup.LayoutParams(-1, -1))
+                    }
                 }
             },
             update = {
@@ -305,13 +342,18 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 // „HDR hell darstellen“ (Android 15+): das System rechnet HDR für diese Fläche auf normalen Kontrast um – auch
                 // wenn der Decoder es nicht kann. Dann folgt das Bild dem Helligkeitsregler wie die Bedienung, statt fest zu bleiben.
                 if (android.os.Build.VERSION.SDK_INT >= 35) {
-                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(if (pp.hdrBright) 1f else 0f)
+                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(1f)
                 }
+                // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
+                // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
+                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (ctl.hdrToSdr && !pip) HDR_DIM else 0f
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
+                // Untertitel nicht reinweiß (blenden neben dem gedämpften Bild) und beim Hellerwischen im selben Maß gedämpft
+                val g = (255 * 0.9f * uiDim).roundToInt().coerceIn(0, 255)
                 it.subtitleView?.setStyle(
                     CaptionStyleCompat(
-                        android.graphics.Color.WHITE, android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.rgb(g, g, g), android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,
                         if (bgA > 0) CaptionStyleCompat.EDGE_TYPE_NONE else CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, android.graphics.Color.BLACK, null,
                     ),
                 )
@@ -501,7 +543,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             if (skip != null) drain.animateTo(1f, tween(8_000, easing = androidx.compose.animation.core.LinearEasing))
         }
         val skipShown = skip != null && (drain.value < 1f || controls)
-        AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
+        AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = uiDim }, enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
             val s = skip ?: return@AnimatedVisibility
             val accent = Rs.colors.accentFill
             Row(
@@ -569,7 +611,10 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         // nächste Folge: beim Abspann (wenn bekannt) oder am Ende – mit Countdown
         val nx = ctl.next
         if (nx != null && (outroNext || ctl.ended)) {
-            NextCard(nx, auto = pp.autoNext, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+            // wie die Bedienung: beim Hellerwischen nicht mit heller werden
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = uiDim }) {
+                NextCard(nx, auto = pp.autoNext, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+            }
         }
 
         ctl.error?.let { msg ->
@@ -992,3 +1037,6 @@ private val QualityIcon: ImageVector by lazy {
         bar(15.7f, 4f)
     }.build()
 }
+
+/** wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR) */
+private const val HDR_DIM = 0.17f

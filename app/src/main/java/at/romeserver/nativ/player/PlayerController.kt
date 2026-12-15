@@ -174,7 +174,14 @@ class PlayerController(
      * stumm zu bleiben oder umgewandelt werden zu müssen. Scheitert ein Decoder schon beim Start, nimmt ExoPlayer den nächsten.
      */
     // „HDR hell darstellen“ gilt ab der nächsten Einrichtung des Decoders (also ab dem nächsten Titel)
-    private val renderers = DolbyVision.RenderersFactory(context) { graph.play.value.hdrBright }
+    /**
+     * HDR wird immer im Decoder auf SDR umgerechnet (folgt dem Helligkeitsregler, nicht zu dunkel). Läuft das gerade,
+     * dämpft der Player das Bild etwas ([hdrToSdr]) – in der Mitte zwischen dem dunklen HDR und der vollen Umrechnung.
+     */
+    var hdrToSdr by mutableStateOf(false)
+        private set
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val renderers = DolbyVision.RenderersFactory(context, { true }) { v -> mainHandler.post { hdrToSdr = v } }
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
