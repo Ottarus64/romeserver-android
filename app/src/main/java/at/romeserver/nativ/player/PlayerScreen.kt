@@ -492,24 +492,23 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             )
         }
 
-        // Abschnitt überspringen (Intro, Rückblick …): Kapsel in der Akzentfarbe; die Füllung läuft in 8 s ab, dann geht der
-        // Knopf. Mit der Steuerung (Tippen) ist er wieder da – dann ohne Ablauf, solange sie zu sehen ist.
+        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 7 s von links nach
+        // rechts mit der Akzentfarbe füllt – ist es voll, geht der Knopf. Mit der Steuerung (Tippen) ist er wieder da, dann voll.
         val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
-        val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(1f) }
+        val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(skip?.startMs) {
-            if (skip != null) drain.animateTo(0f, tween(8_000, easing = androidx.compose.animation.core.LinearEasing))
+            if (skip != null) drain.animateTo(1f, tween(7_000, easing = androidx.compose.animation.core.LinearEasing))
         }
-        val skipShown = skip != null && (drain.value > 0f || controls)
+        val skipShown = skip != null && (drain.value < 1f || controls)
         AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
             val s = skip ?: return@AnimatedVisibility
             val accent = Rs.colors.accentFill
             Row(
                 Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    // Grund: die Akzentfarbe gedämpft; darüber die volle Farbe, die von rechts nach links abläuft
-                    .background(Color.Black.copy(alpha = 0.35f))
+                    // Grund: dunkles Glas; darüber füllt sich die Akzentfarbe von links nach rechts
+                    .background(Color(0xD9282A30))
                     .drawBehind {
-                        drawRect(accent.copy(alpha = 0.42f))
                         val f = if (controls) 1f else drain.value
                         drawRect(accent, size = androidx.compose.ui.geometry.Size(size.width * f, size.height))
                     }

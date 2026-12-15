@@ -56,6 +56,16 @@ class AppGraph(val app: Application) {
         hide.pull()
     }
 
+    /** Profilwechsel läuft (Vorhang in Root): Ziel-Konto; danach landet man wieder in den Einstellungen */
+    val switchTo = kotlinx.coroutines.flow.MutableStateFlow<at.romeserver.nativ.data.Session?>(null)
+    /** Seite, auf der die App nach einem Profilwechsel steht (einmal abgeholt) */
+    var landing: at.romeserver.nativ.ui.Route? = null
+
+    fun requestSwitch(s: at.romeserver.nativ.data.Session) {
+        if (sessions.same(s, sessions.session.value) || switchTo.value != null) return
+        switchTo.value = s
+    }
+
     fun switchUser(s: at.romeserver.nativ.data.Session) {
         if (sessions.same(s, sessions.session.value)) return
         sessions.switch(s)

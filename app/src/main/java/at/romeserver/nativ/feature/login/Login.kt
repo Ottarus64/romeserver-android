@@ -85,6 +85,8 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
                     // Wege einrichten: diese Adresse + (falls von außen angemeldet) die Heimadresse, die der Server nennt
                     graph.scope.launch { runCatching { graph.conn.autoSetup(url) } }
                     val switching = graph.sessions.session.value != null
+                    // neuer Benutzer aus den Einstellungen: danach wieder dort stehen
+                    if (switching) graph.landing = at.romeserver.nativ.ui.Route.Settings
                     graph.sessions.save(it)
                     if (switching) graph.userChanged()
                 }

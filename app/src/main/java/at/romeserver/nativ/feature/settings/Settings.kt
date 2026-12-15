@@ -105,7 +105,8 @@ object SettingsPage {
     const val LOOK = "aussehen"
     const val CONN = "verbindung"
     const val APP = "app"
-    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; else -> "App & Updates" }
+    const val USERS = "konto"
+    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; else -> "App & Updates" }
 }
 
 @Composable
@@ -161,7 +162,8 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
         rows = rows,
         onLook = graph.look::set,
         onRows = { r -> rows = r; graph.prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply() },
-        onSwitch = { k -> all.firstOrNull { it.server + "|" + it.userId == k }?.let { graph.switchUser(it) } },
+        // Wechsel mit Vorhang (Root); danach steht man in den Einstellungen des neuen Profils
+        onSwitch = { k -> all.firstOrNull { it.server + "|" + it.userId == k }?.let { graph.requestSwitch(it) } },
         onAddUser = graph.sessions::startAdding,
         onLogout = { graph.logout() },
         back = back,
@@ -255,7 +257,8 @@ fun SettingsContent(
                 RsText(if (p == null) "Einstellungen" else SettingsPage.title(p), Rs.type.pageTitle, c.text, maxLines = 1)
             }
             when (p) {
-                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onSwitch, onAddUser, onLogout)
+                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage)
+                SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout)
                 SettingsPage.PLAY -> PlayPage(play, onPlay)
                 SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
                 SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows)
@@ -273,46 +276,23 @@ fun SettingsContent(
 @Composable
 private fun Overview(
     look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings,
-    lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState,
-    onPage: (String?) -> Unit, onSwitch: (String) -> Unit, onAddUser: () -> Unit, onLogout: () -> Unit,
+    lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState, onPage: (String?) -> Unit,
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
-    // Konto: der aktuelle groß, die anderen darunter zum Wechseln, dann „Benutzer hinzufügen“
-    Card(Modifier.padding(top = 22.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    // Konto: nur das aktuelle Profil – weitere Benutzer, Wechseln und Abmelden auf der eigenen Seite
+    Card(Modifier.padding(top = 22.dp), pad = 6.dp) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(56.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                 if (avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(me?.name?.take(1)?.uppercase().orEmpty(), Rs.type.pageTitle, c.accentText)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 RsText(me?.name.orEmpty(), Rs.type.button.copy(fontSize = 17.sp), c.text)
-                RsText(me?.server.orEmpty(), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                RsText(if (accounts.size > 1) "Konto & ${accounts.size - 1} weitere Benutzer" else "Konto & Benutzer", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
             }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
         }
-        accounts.filter { !it.current }.forEach { a ->
-            Divider()
-            Row(Modifier.fillMaxWidth().clickable { onSwitch(a.key) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                    RsText(a.name.take(1).uppercase(), Rs.type.button, c.accentText)
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    RsText(a.name, Rs.type.body, c.text)
-                    RsText(a.server, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
-                }
-                RsText("Wechseln", Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText)
-            }
-        }
-        Divider()
-        Row(Modifier.fillMaxWidth().clickable(onClick = onAddUser).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.PersonAdd, null, tint = c.accentText, modifier = Modifier.size(19.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            RsText("Benutzer hinzufügen", Rs.type.body, c.text, Modifier.weight(1f))
-        }
-        RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth().padding(top = 10.dp), primary = false, onClick = onLogout)
     }
 
     // Bereiche: je eine Zeile mit dem, was gerade gilt
@@ -328,6 +308,48 @@ private fun Overview(
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${BuildConfig.VERSION_NAME}" },
             dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }
     }
+}
+
+/** Konto & Benutzer: alle gemerkten Profile (antippen wechselt), Benutzer hinzufügen, Abmelden */
+@Composable
+private fun UsersPage(accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (String) -> Unit, onAddUser: () -> Unit, onLogout: () -> Unit) {
+    val c = Rs.colors
+    val me = accounts.firstOrNull { it.current }
+    Section("Profile")
+    Card(pad = 6.dp) {
+        accounts.sortedByDescending { it.current }.forEachIndexed { i, a ->
+            if (i > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(c.border))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !a.current) { onSwitch(a.key) }.padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(46.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    if (a.current && avatarUrl != null) RsImage(avatarUrl, Modifier.fillMaxSize()) else RsText(a.name.take(1).uppercase(), Rs.type.button.copy(fontSize = 18.sp), c.accentText)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    RsText(a.name, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
+                    RsText(a.server, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                }
+                if (a.current) Icon(Icons.Rounded.Check, "Aktiv", tint = c.accentText, modifier = Modifier.size(22.dp))
+                else RsText("Wechseln", Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText)
+            }
+        }
+        Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(c.border))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onAddUser).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.PersonAdd, null, tint = c.accentText, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            RsText("Benutzer hinzufügen", Rs.type.body.copy(fontSize = 16.sp), c.text, Modifier.weight(1f))
+        }
+    }
+    RsText(
+        "Weitere Profile bleiben angemeldet – wechseln geht ohne Passwort. Jedes Profil hat seine eigene Merkliste, Weiter ansehen und Anfragen.",
+        Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+    )
+    Spacer(Modifier.height(22.dp))
+    Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth(), primary = false, onClick = onLogout) }
 }
 
 /** Zeile der Übersicht: farbiges Zeichen, Titel, was gerade gilt, Pfeil */

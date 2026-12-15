@@ -239,6 +239,10 @@ class ScreensTest {
             lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
     }
 
+    @Test fun settingsUsers() = shot("67-einstellungen-konto") {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "konto")
+    }
+
     @Test fun settingsPlay() = shot("65-einstellungen-wiedergabe") {
         SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "wiedergabe")
     }

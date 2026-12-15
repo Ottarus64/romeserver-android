@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.animation.core.animateFloat
@@ -70,11 +73,65 @@ fun RomeserverRoot(graph: AppGraph) {
     val adding by graph.sessions.adding.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize().background(Rs.colors.bg)) {
         val s = session
+        SwitchCurtainHost(graph) {
         when {
             s == null -> LoginRoute(graph)
             adding -> UserScope("add") { LoginRoute(graph, onCancel = graph.sessions::cancelAdding) }
             // je Konto eigene Seiten und Zustände: beim Wechsel fängt alles für den neuen Benutzer von vorn an
             else -> androidx.compose.runtime.key(s.server + "|" + s.userId) { UserScope(s.server + "|" + s.userId) { MainScaffold(graph) } }
+        }
+        }
+    }
+}
+
+/**
+ * Profilwechsel wie bei Streaming-Apps: ein ruhiger Vorhang mit Bild und Namen des neuen Profils legt sich über alles,
+ * dahinter wird gewechselt (neue Seiten, neuer Zwischenspeicher), dann gibt er die Einstellungen des neuen Profils frei.
+ */
+@Composable
+private fun SwitchCurtainHost(graph: AppGraph, content: @Composable () -> Unit) {
+    val target by graph.switchTo.collectAsStateWithLifecycle()
+    val curtain = remember { androidx.compose.animation.core.Animatable(0f) }
+    var shown by remember { mutableStateOf<at.romeserver.nativ.data.Session?>(null) }
+    var avatar by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        val t = target ?: return@LaunchedEffect
+        shown = t
+        avatar = null
+        curtain.animateTo(1f, tween(280, easing = RsMotion.enter))
+        graph.landing = Route.Settings
+        graph.switchUser(t)
+        avatar = runCatching { graph.repo.userImage(t) }.getOrNull()
+        kotlinx.coroutines.delay(650)
+        curtain.animateTo(0f, tween(360, easing = RsMotion.standard))
+        shown = null
+        graph.switchTo.value = null
+    }
+    Box(Modifier.fillMaxSize()) {
+        content()
+        val u = shown
+        if (u != null) {
+            val c = Rs.colors
+            val p = curtain.value
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = p }.background(c.bg)
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.graphicsLayer { val k = 0.9f + 0.1f * p; scaleX = k; scaleY = k },
+                ) {
+                    Box(Modifier.size(108.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                        at.romeserver.nativ.design.RsText(u.userName.take(1).uppercase(), Rs.type.pageTitle.copy(fontSize = 44.sp, lineHeight = 50.sp), c.accentText)
+                        androidx.compose.animation.AnimatedVisibility(avatar != null, enter = androidx.compose.animation.fadeIn(tween(220)), exit = androidx.compose.animation.fadeOut(tween(1))) {
+                            at.romeserver.nativ.design.RsImage(avatar, Modifier.fillMaxSize())
+                        }
+                    }
+                    at.romeserver.nativ.design.RsText(u.userName, Rs.type.pageTitle, c.text, Modifier.padding(top = 18.dp))
+                    at.romeserver.nativ.design.RsText("Profil wird gewechselt …", Rs.type.body, c.textDim, Modifier.padding(top = 4.dp))
+                }
+            }
         }
     }
 }
@@ -110,7 +167,8 @@ private data class Screen(val tab: Tab, val route: Route, val depth: Int)
 
 @Composable
 fun MainScaffold(graph: AppGraph) {
-    val nav = remember { Navigator() }
+    // nach einem Profilwechsel gleich wieder in den Einstellungen stehen (ohne Übergang – der Vorhang deckt den Wechsel)
+    val nav = remember { Navigator().also { n -> graph.landing?.let { n.push(it); graph.landing = null } } }
     val bar = remember { BarScroll() }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
