@@ -247,6 +247,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     // Helligkeit wischen: das Bild wird heller, die Bedienung soll es nicht – sie wird im selben Maß gedämpft
     val baseLight = remember { currentBrightness(ctx as? Activity).let { it * it }.coerceAtLeast(0.02f) }
     var uiDim by remember { mutableFloatStateOf(1f) }
+    // Stellung des Helligkeitsreglers (0…1, wie man ihn sieht) – danach richten sich HDR-Dämpfung und Untertitel
+    var light by remember { mutableFloatStateOf(currentBrightness(ctx as? Activity)) }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }
@@ -346,11 +348,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 }
                 // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
                 // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
-                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) HDR_DIM else SDR_DIM
+                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) hdrDim(light) else SDR_DIM
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
                 // Untertitel nicht reinweiß (blenden neben dem gedämpften Bild) und beim Hellerwischen im selben Maß gedämpft
-                val g = (255 * 0.9f * uiDim).roundToInt().coerceIn(0, 255)
+                // …und je heller das Display steht, desto grauer (bei voller Helligkeit blendeten sie)
+                val g = (255 * minOf(0.9f * uiDim, subLevel(light))).roundToInt().coerceIn(0, 255)
                 it.subtitleView?.setStyle(
                     CaptionStyleCompat(
                         android.graphics.Color.rgb(g, g, g), android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,
@@ -447,6 +450,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                                 val lin = (v * v).coerceAtLeast(0.01f)
                                 activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = lin } }
                                 uiDim = kotlin.math.sqrt(baseLight / lin.coerceAtLeast(baseLight)).coerceIn(0.5f, 1f)
+                                light = v
                             } else {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
@@ -1038,7 +1042,17 @@ private val QualityIcon: ImageVector by lazy {
     }.build()
 }
 
-/** wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR) – etwas dunkler als zuerst */
-private const val HDR_DIM = 0.24f
+/**
+ * Wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR), je nach Regler:
+ * dunkel wie bisher (0,24), in der Mitte gut 5 % heller (0,20), ganz oben deutlich heller (0,10).
+ */
+private fun hdrDim(light: Float): Float = when {
+    light <= 0.3f -> 0.24f
+    light <= 0.5f -> 0.24f - (light - 0.3f) / 0.2f * 0.04f
+    else -> 0.20f - (light - 0.5f).coerceAtMost(0.5f) / 0.5f * 0.10f
+}
+
+/** Untertitel-Grau je nach Regler: bis zur Mitte 90 % Weiß, ganz oben 72 % */
+private fun subLevel(light: Float): Float = 0.9f - ((light - 0.4f) / 0.6f).coerceIn(0f, 1f) * 0.18f
 /** normale (SDR-)Filme ebenfalls leicht gedämpft – ruhiger im Dunkeln, passt zu HDR */
 private const val SDR_DIM = 0.08f
