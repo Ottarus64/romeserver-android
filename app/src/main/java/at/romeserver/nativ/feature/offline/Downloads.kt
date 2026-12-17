@@ -147,7 +147,9 @@ fun DownloadSheet(
     val runMs = offer?.runMs ?: 0L
     val chosen: Pair<OfflineSpec, String>? = if (pick == "original") OfflineSpec.ORIGINAL to "Original"
         else presets.firstOrNull { it.key == pick }?.let { it.spec to "${it.name} · ${it.spec.label()}" }
-    val est = chosen?.first?.let { if (it.original) offer?.originalBytes ?: 0 else it.estimate(runMs) } ?: 0
+    // Bild kopiert: nie größer anzeigen als das Original (der Ton wird höchstens kleiner)
+    fun size(sp: OfflineSpec): Long = if (sp.copy && (offer?.originalBytes ?: 0) > 0) minOf(sp.estimate(runMs), offer!!.originalBytes * 97 / 100) else sp.estimate(runMs)
+    val est = chosen?.first?.let { if (it.original) offer?.originalBytes ?: 0 else size(it) } ?: 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 30.dp)
@@ -182,7 +184,7 @@ fun DownloadSheet(
                 Option("Original", offer?.let(::originalLabel)?.ifBlank { null } ?: "Die Datei, wie sie auf dem Server liegt",
                     offer?.originalBytes?.takeIf { it > 0 }?.let(::bytesDe) ?: " ", pick == "original") { pick = "original" }
                 presets.forEach { p ->
-                    Option(p.name, p.spec.label(), "≈ " + bytesDe(p.spec.estimate(runMs)), pick == p.key) { pick = p.key }
+                    Option(p.name, p.spec.label(), "≈ " + bytesDe(size(p.spec)), pick == p.key) { pick = p.key }
                 }
                 if (offer == null) repeat(3) { Option(" ", " ", " ", false) {} }
             }

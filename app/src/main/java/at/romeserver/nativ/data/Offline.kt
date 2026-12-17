@@ -40,7 +40,7 @@ data class OfflineSpec(
     fun estimate(runMs: Long): Long = if (original) 0 else (videoBps.toLong() + audioBps) * runMs / 8_000
 
     fun label(): String = if (original) "Original" else if (copy) listOfNotNull(
-        "Bild unverändert", mbit(videoBps), if (channels > 2) "5.1" else null,
+        "Bild unverändert", mbit(videoBps),
     ).joinToString(" · ") else listOfNotNull(
         when (maxW) { 0 -> "Auflösung wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
         when (codec) { "hevc" -> "HEVC"; "h264" -> "H.264"; "av1" -> "AV1"; else -> null },
