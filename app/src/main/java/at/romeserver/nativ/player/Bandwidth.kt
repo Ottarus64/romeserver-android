@@ -36,6 +36,12 @@ class Bandwidth(private val graph: AppGraph) {
         }
     }
 
+    /** stockt es trotzdem: Leitung als knapper annehmen (je Aufruf gut die Hälfte) */
+    fun lower() {
+        val r = last ?: return
+        last = r.copy(bps = (r.bps * 11 / 20).coerceAtLeast(2_000_000L))
+    }
+
     private fun fresh(base: String): Long? = last?.takeIf { it.base == base && SystemClock.elapsedRealtime() - it.at < 10 * 60_000L }?.bps
 
     /** zuletzt gemessene Leitung in bit/s (nur unterwegs) */
@@ -48,7 +54,8 @@ class Bandwidth(private val graph: AppGraph) {
     suspend fun autoCap(): Int? {
         val s = graph.conn.state.value as? Connection.State.Online ?: return null
         if (s.kind != Connection.Kind.TAILSCALE) return null
-        val bps = fresh(s.base) ?: withTimeoutOrNull(2_500) { measure(s.base) } ?: return null
+        // Messung klappt nicht (Server antwortet zu langsam …): lieber vorsichtig 8 Mbit/s als ungebremst das Original
+        val bps = fresh(s.base) ?: withTimeoutOrNull(2_500) { measure(s.base) } ?: return 8_000_000
         if (bps > 100_000_000L) return null
         return (bps * 3 / 4).coerceIn(1_500_000L, Int.MAX_VALUE.toLong()).toInt()
     }

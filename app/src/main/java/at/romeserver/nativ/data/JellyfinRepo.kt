@@ -148,6 +148,29 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         }
     }
 
+    /** Benutzer des Servers (für Admins: „Als Benutzer anmelden“) – (id, Name, Bild) */
+    suspend fun users(s: Session): List<Triple<String, String, String?>> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.userApi.getUsers().content
+            .filter { it.policy?.isDisabled != true && it.id.toString() != s.userId }
+            .map { u -> Triple(u.id.toString(), u.name.orEmpty(), u.primaryImageTag?.let { t -> "${api.baseUrl}/Users/${u.id}/Images/Primary?maxWidth=160&quality=90&tag=$t" }) }
+            .sortedBy { it.second.lowercase() }
+    }
+
+    /**
+     * Admin meldet sich als jemand anderes an, ohne dessen Passwort: die App fordert selbst einen Quick-Connect-Code an und
+     * bestätigt ihn gleich mit dem Admin-Konto für diese Person (das darf Jellyfin nur Admins).
+     */
+    suspend fun loginAs(admin: Session, userId: String): Session = withContext(Dispatchers.IO) {
+        val base = conn?.current() ?: admin.server
+        val (secret, code) = quickStart(base)
+        val ok = try { api(admin).quickConnectApi.authorizeQuickConnect(code, UUID.fromString(userId)).content } catch (e: InvalidStatusException) {
+            throw LoginException(if (e.status == 403) "Nur Admins dürfen das." else "Server-Antwort ${e.status}")
+        }
+        if (!ok) throw LoginException("Quick Connect hat nicht geklappt")
+        quickLogin(base, secret).copy(server = admin.server)
+    }
+
     suspend fun login(server: String, user: String, password: String): Session = withContext(Dispatchers.IO) {
         val api = jellyfin.createApi(baseUrl = server)
         val res = try {

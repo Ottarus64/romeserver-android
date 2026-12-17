@@ -341,6 +341,11 @@ class ScreensTest {
         at.romeserver.nativ.design.SplashFrame(ring = 1f, tri = 1f, word = 1f, glow = 1f)
     }
 
+    // vor der Schrift-Animation: vom Schriftzug darf nichts zu sehen sein
+    @Test fun splashNoWord() = shot("32-startbild-vor-schrift") {
+        at.romeserver.nativ.design.SplashFrame(ring = 1f, tri = 1f, word = 0f, glow = 1f)
+    }
+
     @Test fun splashBuilding() = shot("31-startbild-aufbau") {
         at.romeserver.nativ.design.SplashFrame(ring = 0.8f, tri = 0.35f, word = 0.2f, glow = 0.5f)
     }
@@ -646,7 +651,7 @@ class ScreensTest {
         fun lib(n: Int, t: String, y: String, st: Double? = 8.0, rt: Int? = null, seen: Boolean = false, ov: String? = "Kurz, worum es geht – zwei Zeilen Beschreibung aus der Bibliothek, damit man den Titel erkennt.") =
             at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, ov, "img://$n", backdrop = if (n == 3) "img://20" else null, id = "i$n")
         searchPage(at.romeserver.nativ.feature.search.SearchState(
-            query = "dune",
+            query = "dune", topKey = "l3",
             chips = listOf("all" to "Alle", "m" to "Filme", "s" to "Serien", "p" to "Personen", "e" to "Folgen"),
             sections = listOf(
                 at.romeserver.nativ.feature.search.SSection("m", "Filme", "Film", listOf(
@@ -785,6 +790,24 @@ class ScreensTest {
     @Test fun login() = shot("05-anmelden") {
         // Platzhalter statt echter Adresse – das Repository ist öffentlich
         LoginContent(LoginState(server = "192.168.1.5:8096"), {}, {}, {}, {})
+    }
+
+    @Test fun settingsQuick() = shot("72-einstellungen-quickconnect") {
+        SettingsContent(
+            LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "quick",
+            quickUsers = listOf(
+                at.romeserver.nativ.feature.settings.QuickUser("u1", "Anna", null, true),
+                at.romeserver.nativ.feature.settings.QuickUser("u2", "Max", null, false),
+                at.romeserver.nativ.feature.settings.QuickUser("u3", "Oma", null, false),
+            ),
+            quickBusy = "u2",
+        )
+    }
+
+    @Test fun homeEdit() = shot("73-startseite-anpassen") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+        at.romeserver.nativ.feature.home.HomeEditSheet(listOf("resume", "nextup", "library", "watchlist", "latm", "lats"), {}, {})
     }
 
     @Test fun loginQuick() = shot("69-anmelden-quickconnect") {

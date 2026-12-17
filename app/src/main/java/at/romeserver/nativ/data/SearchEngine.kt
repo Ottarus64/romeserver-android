@@ -232,6 +232,8 @@ data class SearchResult(
     val none: Boolean = false,
     /** Bibliothekstreffer, für die eine Beschreibung fehlt */
     val needOverview: List<String> = emptyList(),
+    /** groß oben zeigen – nur, wenn der Treffer eindeutig ist (sonst null) */
+    val topKey: String? = null,
 )
 
 object SearchEngine {
@@ -246,7 +248,7 @@ object SearchEngine {
     private class H(
         val s: Int, val k: String, var lib: IxRow? = null, val e: SearchText.E? = null, val y: Int = 0,
         val ep: EpRow? = null, val pe: PeRow? = null, val rq: SeerrItem? = null, val sp: SeerrPerson? = null, val i: Int = 0, var x: Boolean = false,
-    ) { var rk = 0.0; var o = 0.0; var t = 0 }
+    ) { var rk = 0.0; var o = 0.0; var t = 0; var fm = 0.0 }
 
     /**
      * Treffer zu einem Begriff.
@@ -330,6 +332,7 @@ object SearchEngine {
                 val rq = h.rq
                 if (rq != null) {
                     val fm = SearchText.fame(rq.stimmen, rq.beliebt)
+                    h.fm = fm
                     h.rk = h.s + fm * 60; h.o = h.s + fm * 200 - h.i * 0.5
                     if (fm < 0.35) h.x = false                                     // kaum bekannter Namensvetter: nicht vor die Bibliothek
                 } else {
@@ -398,7 +401,18 @@ object SearchEngine {
         }
         val any = order.isNotEmpty()
         val done = (serverDone || (q.n.length < 2 && idx != null)) && (!seerrOn || q.n.length < 2 || seerrDone)
-        return SearchResult(sections, chips, none = !any && done, needOverview = need)
+        // 6) Top-Treffer nur, wenn er eindeutig ist: genau der gesuchte Titel, und nur einer passt so genau (bei „Dune“ gibt es
+        //    zwei – dann keiner). Vor allem aus der Bibliothek; eine Anfrage nur, wenn die Bibliothek gar nichts Passendes hat
+        //    und der Titel bekannt ist.
+        val topKey = if (f != "all" || q.n.length < 3) null else run {
+            val k = order.firstOrNull()?.takeIf { it == "m" || it == "s" } ?: return@run null
+            val h = hits.getValue(k).firstOrNull()?.takeIf { it.t == 3 } ?: return@run null
+            val ms = hits.getValue("m") + hits.getValue("s")
+            if (ms.count { it.t == 3 } != 1) return@run null
+            if (h.rq != null && (ms.any { it.rq == null } || h.fm < 0.6)) return@run null
+            h.toHit().key
+        }
+        return SearchResult(sections, chips, none = !any && done, needOverview = need, topKey = topKey)
     }
 
     private fun H.toHit(): SearchHit = when {

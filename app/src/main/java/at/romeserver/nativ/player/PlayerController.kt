@@ -181,7 +181,14 @@ class PlayerController(
     var hdrToSdr by mutableStateOf(false)
         private set
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val renderers = DolbyVision.RenderersFactory(context, { true }) { v -> mainHandler.post { hdrToSdr = v } }
+    /**
+     * Manche Decoder scheitern schon beim Einrichten, wenn man sie um die Umrechnung bittet (ERROR_CODE_DECODER_INIT_FAILED –
+     * dann ging gar kein HDR/Dolby Vision mehr). Dann ohne Bitte erneut, und das Gerät merkt es sich: beim nächsten Mal gleich
+     * ohne (das Bild hellt dann das System auf, Android 15+: setDesiredHdrHeadroom).
+     */
+    @Volatile private var sdrOff = graph.prefs.getBoolean(NO_SDR, false)
+    private var triedNoSdr = false
+    private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff }) { v -> mainHandler.post { hdrToSdr = v } }
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
@@ -288,6 +295,9 @@ class PlayerController(
     private var progressJob: Job? = null
     private var triedTranscode = false
     private var triedReconnect = false
+    // Unterwegs: stockt es trotz Grenze immer wieder, wird die Grenze gesenkt (Zeitpunkte der letzten Nachlade-Pausen)
+    private val stalls = ArrayDeque<Long>()
+    private var lowered = 0
     private var startReported = false
     // Spurwahl (gemerkte Sprache) gleich, wenn die Spuren bekannt sind – nicht erst bei „bereit“: sonst lädt der Player
     // den Anfang mit der falschen Spur und muss danach noch einmal neu puffern
@@ -707,6 +717,9 @@ class PlayerController(
     override fun onPlaybackStateChanged(state: Int) {
         buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
         if (state == Player.STATE_READY || state == Player.STATE_ENDED) quiet = false
+        if (state == Player.STATE_BUFFERING && startReported && !intro) onStall()
+        // ohne Umrechnungs-Bitte lief es → fürs Gerät merken
+        if (state == Player.STATE_READY && triedNoSdr && !graph.prefs.getBoolean(NO_SDR, false)) graph.prefs.edit().putBoolean(NO_SDR, true).apply()
         when (state) {
             Player.STATE_READY -> if (!startReported && !intro) {
                 startReported = true
@@ -741,6 +754,15 @@ class PlayerController(
             scope.launch { delay(1_500); restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) }
             return
         }
+        // Decoder lässt sich mit der HDR→SDR-Bitte nicht einrichten: dasselbe noch einmal ohne Bitte
+        val decoder = e.errorCode in PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        if (src != null && decoder && !sdrOff && !triedNoSdr) {
+            triedNoSdr = true
+            sdrOff = true
+            Timber.w("Decoder scheitert mit HDR→SDR – erneut ohne")
+            scope.launch { restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) }
+            return
+        }
         // Direktwiedergabe scheitert (Format doch nicht abspielbar): einmal mit Umwandlung durch den Server versuchen
         if (src != null && src.playMethod != PlayMethod.TRANSCODE && !triedTranscode && !network) {
             triedTranscode = true
@@ -749,6 +771,24 @@ class PlayerController(
         }
         error = if (network) "Verbindung zum Server verloren" else "Wiedergabe fehlgeschlagen (${e.errorCodeName})"
         buffering = false
+    }
+
+    /**
+     * Unterwegs mit „Automatisch“: dreimal Nachladen innerhalb einer Minute = die Leitung schafft die Datenrate nicht
+     * (Messung zu optimistisch, Tailscale über Relais …). Dann die Grenze senken und an derselben Stelle weiter.
+     */
+    private fun onStall() {
+        if (!away() || quality != 0 || lowered >= 3) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        stalls.addLast(now)
+        while (stalls.isNotEmpty() && now - stalls.first() > 60_000) stalls.removeFirst()
+        if (stalls.size < 3) return
+        stalls.clear()
+        lowered++
+        val src = source ?: return
+        graph.bandwidth.lower()
+        Timber.i("Unterwegs stockt es – Datenrate gesenkt (%d.)", lowered)
+        scope.launch { restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) }
     }
 
     // ---- Meldungen an den Server ----
@@ -845,3 +885,6 @@ class PlayerController(
 
 /** Schlüssel der Dateizeile im Infofenster */
 const val INFO_FILE = "Datei"
+
+/** Gerät kann HDR nicht im Decoder auf SDR umrechnen (gemerkt nach einem gescheiterten Versuch) */
+private const val NO_SDR = "p-hdr-sdr-geht-nicht"

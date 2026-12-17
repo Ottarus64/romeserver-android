@@ -48,10 +48,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.Immutable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,7 +118,8 @@ object SettingsPage {
     const val CONN = "verbindung"
     const val APP = "app"
     const val USERS = "konto"
-    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; else -> "App & Updates" }
+    const val QUICK = "quick"
+    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; QUICK -> "Quick Connect"; else -> "App & Updates" }
 }
 
 @Composable
@@ -161,12 +164,17 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     val play by graph.play.state.collectAsStateWithLifecycle()
     val update by graph.updater.state.collectAsStateWithLifecycle()
     val lang by graph.lang.state.collectAsStateWithLifecycle()
-    var rows by remember {
-        mutableStateOf(graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT)
-    }
+    val rows by graph.homeRows.collectAsStateWithLifecycle()
     val accounts = all.map { a ->
         val cur = graph.sessions.same(a, session)
         AccountUi(a.userName, shortAddr(a.server.removePrefix("https://")), cur, a.server + "|" + a.userId, if (cur) avatar ?: a.avatarUrl() else a.avatarUrl())
+    }
+    var quickBusy by remember { mutableStateOf<String?>(null) }
+    // Admins: Benutzer des Servers für „Als Benutzer anmelden“
+    var quickUsers by remember { mutableStateOf<List<Triple<String, String, String?>>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(admin) {
+        val me = graph.sessions.session.value
+        quickUsers = if (admin && me != null) runCatching { graph.repo.users(me) }.getOrNull() else null
     }
     var quickMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     SettingsContent(
@@ -177,13 +185,30 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         avatarUrl = avatar,
         rows = rows,
         onLook = graph.look::set,
-        onRows = { r -> rows = r; graph.prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply() },
+        onRows = graph::setHomeRows,
         // Wechsel mit Vorhang (Root); danach steht man in den Einstellungen des neuen Profils
         onSwitch = { k -> all.firstOrNull { it.server + "|" + it.userId == k }?.let { graph.requestSwitch(it) } },
         onAddUser = graph.sessions::startAdding,
         onLogout = { graph.logout() },
         quickMsg = quickMsg,
         onRights = if (admin) onRights else null,
+        quickUsers = quickUsers?.map { (id, name, img) -> QuickUser(id, name, img, all.any { it.userId == id && it.server == graph.sessions.session.value?.server }) },
+        quickBusy = quickBusy,
+        onLoginAs = { id ->
+            val me = graph.sessions.session.value
+            val known = all.firstOrNull { it.userId == id && it.server == me?.server }
+            when {
+                me == null || quickBusy != null -> Unit
+                known != null -> graph.requestSwitch(known)
+                else -> scope.launch {
+                    quickBusy = id; quickMsg = null
+                    runCatching { graph.repo.loginAs(me, id) }
+                        .onSuccess { s -> graph.sessions.add(s); graph.requestSwitch(s) }
+                        .onFailure { e -> quickMsg = false to (e.message ?: "Hat nicht geklappt") }
+                    quickBusy = null
+                }
+            }
+        },
         onQuick = { code ->
             val s = graph.sessions.session.value
             if (s != null && code.isNotBlank()) scope.launch {
@@ -269,6 +294,10 @@ fun SettingsContent(
     quickMsg: Pair<Boolean, String>? = null,
     /** Admin: Rechte je Person (Downloads, Anfragen) */
     onRights: (() -> Unit)? = null,
+    /** Admin: Benutzer des Servers (Id, Name, Bild, schon gemerkt?) – null = kein Admin */
+    quickUsers: List<QuickUser>? = null,
+    quickBusy: String? = null,
+    onLoginAs: (String) -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -292,6 +321,7 @@ fun SettingsContent(
             when (p) {
                 null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage)
                 SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout, onQuick, quickMsg, onRights)
+                SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs)
                 SettingsPage.PLAY -> PlayPage(play, onPlay)
                 SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
                 SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows)
@@ -335,9 +365,66 @@ private fun Overview(
                 ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus") { onPage(SettingsPage.LANG) }
         NavRow(Icons.Rounded.Palette, Color(0xFFB4523A), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite") { onPage(SettingsPage.LOOK) }
         NavRow(Icons.Rounded.Wifi, Color(0xFF59609A), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Color(0xFF2FBF71); 2 -> Color(0xFF5B8DEF); 3 -> Color(0xFFE5484D); else -> null }) { onPage(SettingsPage.CONN) }
+        NavRow(Icons.Rounded.QrCode2, Color(0xFF2F8F8A), "Quick Connect", "Geräte ohne Passwort anmelden") { onPage(SettingsPage.QUICK) }
         NavRow(Icons.Rounded.SystemUpdate, Color(0xFF7B4D8E), "App & Updates",
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${BuildConfig.VERSION_NAME}" },
             dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }
+    }
+}
+
+@Immutable data class QuickUser(val id: String, val name: String, val image: String?, val known: Boolean)
+
+/**
+ * Quick Connect: ein anderes Gerät (Fernseher …) mit dem eigenen Konto anmelden – und für Admins „Als Benutzer anmelden“:
+ * antippen, und die App meldet sich ohne Passwort als diese Person an (eigener Code, vom Admin bestätigt), danach Wechsel.
+ */
+@Composable
+private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>?, users: List<QuickUser>?, busy: String?, onLoginAs: (String) -> Unit) {
+    val c = Rs.colors
+    Section("Gerät anmelden")
+    Card {
+        var code by remember { mutableStateOf("") }
+        RsText("Ein anderes Gerät anmelden: den Code eingeben, den es gerade zeigt.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, maxLines = 2)
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                at.romeserver.nativ.feature.login.RsField(
+                    code, { v -> code = v.filter { it.isDigit() }.take(6) }, "Code (6 Ziffern)",
+                    androidx.compose.ui.text.input.KeyboardType.Number, androidx.compose.ui.text.input.ImeAction.Done,
+                    onDone = { onQuick(code) }, bg = c.surface2,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            RsButton("Bestätigen", Modifier.width(132.dp), enabled = code.length == 6, onClick = { onQuick(code) })
+        }
+        androidx.compose.animation.AnimatedVisibility(quickMsg != null) {
+            RsText(quickMsg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (quickMsg?.first == true) Color(0xFF2FBF71) else c.danger, Modifier.padding(top = 10.dp))
+        }
+    }
+    if (users != null) {
+        Section("Als Benutzer anmelden")
+        Card(pad = 6.dp) {
+            if (users.isEmpty()) RsText("Keine weiteren Benutzer", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(12.dp))
+            users.forEachIndexed { i, u ->
+                if (i > 0) Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(1.dp).background(c.border))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = busy == null) { onLoginAs(u.id) }.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Avatar(u.name, u.image, 52.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        RsText(u.name, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
+                        RsText(if (u.known) "Schon gemerkt – wechseln" else "Ohne Passwort anmelden", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                    }
+                    if (busy == u.id) androidx.compose.material.CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
+                    else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        RsText(
+            "Nur für Admins. Die Person bleibt danach als Profil gemerkt; Quick Connect muss am Server eingeschaltet sein.",
+            Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+        )
     }
 }
 
@@ -385,26 +472,7 @@ private fun UsersPage(
         Section("Rechte")
         Card(pad = 6.dp) { NavRow(Icons.Rounded.ManageAccounts, Color(0xFF8E6CEF), "Wer darf was", "Downloads und Anfragen je Person", last = true, onClick = onRights) }
     }
-    // Quick Connect: Fernseher & Co. mit diesem Konto anmelden, ohne dort das Passwort zu tippen
-    Section("Quick Connect")
-    Card {
-        var code by remember { mutableStateOf("") }
-        RsText("Ein anderes Gerät anmelden: den Code eingeben, den es gerade zeigt.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, maxLines = 2)
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                at.romeserver.nativ.feature.login.RsField(
-                    code, { v -> code = v.filter { it.isDigit() }.take(6) }, "Code (6 Ziffern)",
-                    androidx.compose.ui.text.input.KeyboardType.Number, androidx.compose.ui.text.input.ImeAction.Done,
-                    onDone = { onQuick(code) }, bg = c.surface2,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            RsButton("Bestätigen", Modifier.width(132.dp), enabled = code.length == 6, onClick = { onQuick(code) })
-        }
-        androidx.compose.animation.AnimatedVisibility(quickMsg != null) {
-            RsText(quickMsg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (quickMsg?.first == true) Color(0xFF2FBF71) else c.danger, Modifier.padding(top = 10.dp))
-        }
-    }
+    Spacer(Modifier.height(4.dp))
     Spacer(Modifier.height(18.dp))
     Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth(), primary = false, onClick = onLogout) }
 }
@@ -638,6 +706,9 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
  * Reihen der Startseite: eingeschaltete oben in ihrer Reihenfolge, am Griff verschiebbar (die anderen rücken weich
  * nach), ausgeschaltete darunter. Beim Loslassen rastet die Zeile ein, dann wird gespeichert – ohne Springen.
  */
+@Composable
+fun HomeRowsEditor(rows: List<String>, onRows: (List<String>) -> Unit) = RowOrder(rows, onRows)
+
 @Composable
 private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
     val c = Rs.colors

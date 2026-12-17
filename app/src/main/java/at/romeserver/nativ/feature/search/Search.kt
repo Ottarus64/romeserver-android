@@ -146,6 +146,8 @@ data class SearchState(
     val busy: Boolean = false,
     val recent: List<String> = emptyList(),
     val browse: List<Browse>? = null,
+    /** eindeutiger bester Treffer (Suchmaschine) – nur dann groß oben */
+    val topKey: String? = null,
 )
 
 class SearchViewModel(private val graph: AppGraph) : ViewModel() {
@@ -280,7 +282,7 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
         val q = st.query
         val qn = SearchText.norm(q)
         renderJob?.cancel()
-        if (qn.isEmpty()) { _state.value = st.copy(sections = emptyList(), chips = emptyList(), none = false); return }
+        if (qn.isEmpty()) { _state.value = st.copy(sections = emptyList(), chips = emptyList(), none = false, topKey = null); return }
         val s = graph.sessions.session.value
         renderJob = viewModelScope.launch {
             var sv = server[qn]; var svStale = false
@@ -294,7 +296,7 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
                 )
             }
             val sections = r.sections.map { sec -> SSection(sec.k, sec.title, sec.one, sec.hits.map { h -> row(h, s, sv, ov) }, sec.total) }
-            _state.value = _state.value.copy(sections = sections, chips = r.chips, none = r.none, filter = if (r.chips.none { it.first == _state.value.filter }) "all" else _state.value.filter)
+            _state.value = _state.value.copy(sections = sections, chips = r.chips, none = r.none, topKey = r.topKey, filter = if (r.chips.none { it.first == _state.value.filter }) "all" else _state.value.filter)
             needOverviews(r.needOverview)
         }
     }
@@ -468,7 +470,7 @@ fun SearchContent(
             }
             // bester Treffer groß oben (nur bei „Alle“ und wenn es ein Bild dazu gibt)
             val first = st.sections.firstOrNull()?.rows?.firstOrNull()
-            val top = first?.takeIf { st.filter == "all" && it.backdrop != null && it.kind != HitKind.PERSON && it.kind != HitKind.EPISODE }
+            val top = first?.takeIf { st.filter == "all" && it.key == st.topKey && it.backdrop != null && it.kind != HitKind.PERSON && it.kind != HitKind.EPISODE }
             if (top != null) item(key = "top") {
                 Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                     TopHit(top, { onRow(top) }, { onAdd(top) }, Modifier.padding(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 6.dp))

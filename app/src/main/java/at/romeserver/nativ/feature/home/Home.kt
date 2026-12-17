@@ -94,8 +94,29 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 
     init { load() }
 
-    private fun rows(): List<String> =
-        graph.prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT
+    private fun rows(): List<String> = graph.homeRows.value
+
+    /**
+     * Reihen geändert (Blatt „Startseite anpassen“): vorhandene Reihen sofort umordnen bzw. weglassen – nichts lädt neu,
+     * nichts springt; neu eingeschaltete still nachholen und an ihrem Platz einsetzen.
+     */
+    fun applyRows() {
+        val keys = rows()
+        val cur = _state.value.sections
+        if (cur.isEmpty()) return
+        val have = cur.associateBy { it.key }
+        val now = keys.mapNotNull { have[it] }
+        if (now != cur) _state.value = _state.value.copy(sections = now)
+        val missing = keys.filter { it !in have }
+        val s = graph.sessions.session.value ?: return
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { graph.repo.home(s, missing, graph.prefs, withSpotlight = false) }.onSuccess { fresh ->
+                val by = _state.value.sections.associateBy { it.key } + fresh.sections.associateBy { it.key }
+                _state.value = _state.value.copy(sections = rows().mapNotNull { by[it] })
+            }
+        }
+    }
 
     private var loadJob: kotlinx.coroutines.Job? = null
 
@@ -166,11 +187,17 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     }
 }
 
+/** öffnet das Blatt „Startseite anpassen“ (Root stellt es bereit) */
+val LocalEditHome = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }
+
 @Composable
 fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}, onRandom: (() -> Unit)? = null, openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = {}) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
+    val rowsNow by graph.homeRows.collectAsStateWithLifecycle()
+    var rowsSeen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(rowsNow) }
+    LaunchedEffect(rowsNow) { if (rowsNow != rowsSeen) { rowsSeen = rowsNow; vm.applyRows() } }
     val cs by graph.conn.state.collectAsStateWithLifecycle()
     val net by graph.conn.net.collectAsStateWithLifecycle()
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -249,7 +276,8 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onPlay = { open(Route.Player(it.id)) },
         onLibrary = { open(Route.Library(it.id, it.title)) },
         onMore = { k -> onTab(k) },
-        onEdit = { open(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.LOOK)) },
+        // eigenes Blatt über der Startseite (Root) statt Sprung in die Einstellungen
+        onEdit = LocalEditHome.current,
         onConnection = { open(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.CONN)) },
         onRandom = onRandom,
         soon = soon,

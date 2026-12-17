@@ -42,6 +42,15 @@ class AppGraph(val app: Application) {
     val hide = at.romeserver.nativ.data.HideStore(this)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
 
+    /** Reihen der Startseite (Auswahl und Reihenfolge) – die Startseite ordnet sich bei Änderung still um */
+    val homeRows = kotlinx.coroutines.flow.MutableStateFlow(
+        prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT,
+    )
+    fun setHomeRows(r: List<String>) {
+        homeRows.value = r
+        prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply()
+    }
+
     /** zählt Wiederverbindungen (offline → erreichbar): Seiten mit Fehler und gescheiterte Bilder laden dann von selbst nach */
     val netEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)
     init {

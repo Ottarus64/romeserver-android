@@ -66,6 +66,11 @@ class SessionStore(context: Context) {
         persist(all, s)
     }
 
+    /** Konto merken, ohne zu wechseln (Admin meldet sich als jemand anderes an – gewechselt wird danach mit Vorhang) */
+    fun add(s: Session) {
+        persist(_accounts.value.filterNot { key(it) == key(s) } + s, _session.value)
+    }
+
     /** zu einem anderen gemerkten Konto wechseln */
     fun switch(s: Session) {
         val hit = _accounts.value.firstOrNull { key(it) == key(s) } ?: return

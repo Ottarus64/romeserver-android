@@ -278,6 +278,8 @@ fun MainScaffold(graph: AppGraph) {
     }
     // Menü einer Karte (langes Drücken) und kurzer Hinweis mit „Rückgängig“ – über allem
     var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
+    var editHome by remember { mutableStateOf(false) }
+    BackHandler(enabled = editHome) { editHome = false }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
     // Verbindung: eine einzige Meldung oben (ConnectionNotice), das Zeichen am Profilbild zeigt den Weg
@@ -292,6 +294,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm,
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
+        at.romeserver.nativ.feature.home.LocalEditHome provides { editHome = true },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
@@ -427,6 +430,22 @@ fun MainScaffold(graph: AppGraph) {
             exit = slideOutVertically(tween(230, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
         ) {
             lastMenu?.let { m -> at.romeserver.nativ.design.CardMenuSheet(m) { cardMenu = null } }
+        }
+        // „Startseite anpassen“: eigenes Blatt über der Startseite – Reihen verschieben/ein- und ausblenden, die Seite
+        // dahinter ordnet sich sofort mit um
+        androidx.compose.animation.AnimatedVisibility(editHome, enter = androidx.compose.animation.fadeIn(tween(240)), exit = androidx.compose.animation.fadeOut(tween(200))) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { editHome = false },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            editHome,
+            enter = slideInVertically(tween(340, easing = RsMotion.sheet)) { it },
+            exit = slideOutVertically(tween(240, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            val rows by graph.homeRows.collectAsState()
+            at.romeserver.nativ.feature.home.HomeEditSheet(rows, graph::setHomeRows) { editHome = false }
         }
         var lastToast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
         if (toast != null) lastToast = toast

@@ -75,4 +75,12 @@ class SearchEngineTest {
         assertEquals(1, m.hits.count { it.seerr != null })
         assertEquals(1, m.hits.first { it.seerr != null }.seerr?.tmdb)
     }
+
+    private fun top(q: String) = SearchEngine.run(q, idx, null, false, true, null, false, seerrOn = false, seerrDone = true, filter = "all").topKey
+
+    // Top-Treffer nur, wenn eindeutig: genauer Titel, nur einer so genau
+    @Test fun topEindeutig() = assertEquals("l:1", top("interstellar"))
+    @Test fun topNichtBeiZweiGleichen() = assertEquals(null, top("dune"))
+    @Test fun topNichtBeiUngefaehr() = assertEquals(null, top("inters"))
+    @Test fun topMitJahrEindeutig() = assertEquals("l:4", top("dune 1984"))
 }

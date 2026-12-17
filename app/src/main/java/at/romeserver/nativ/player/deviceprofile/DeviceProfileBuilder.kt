@@ -196,7 +196,12 @@ class DeviceProfileBuilder(
                     value = profilesSet.joinToString("|"),
                     isRequired = false,
                 ),
-            ),
+            ) + if (videoCodec == "h264") listOf(
+                // Umwandlung (unterwegs, zu hohe Datenrate): H.264 immer 8 Bit und SDR – sonst kann der Server aus HDR ein
+                // 10-Bit-H.264 machen, das Handy-Decoder nicht einrichten können (ERROR_CODE_DECODER_INIT_FAILED)
+                ProfileCondition(ProfileConditionType.LESS_THAN_EQUAL, ProfileConditionValue.VIDEO_BIT_DEPTH, "8", false),
+                ProfileCondition(ProfileConditionType.EQUALS_ANY, ProfileConditionValue.VIDEO_RANGE_TYPE, "SDR", false),
+            ) else emptyList(),
         )
     }
 

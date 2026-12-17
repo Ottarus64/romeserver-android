@@ -111,20 +111,22 @@ fun SplashFrame(
                 }
             }
             // Schriftzug: hebt sich aus seiner Unterkante
-            if (restAlpha > 0f) {
+            // (vor der Animation gar nicht zeichnen: vorher lugte die Oberkante der Buchstaben schon unter der Kante hervor)
+            if (restAlpha > 0f && word > 0f) {
                 val ww = with(d) { 168.dp.toPx() }
                 val wh = ww * Logo.WORD_H / Logo.WORD_W
                 val top = cy + mark / 2 + with(d) { 26.dp.toPx() }
                 val left = cx - ww / 2
                 clipRect(left - 4f, top - 4f, left + ww + 4f, top + wh + 6f) {
-                    translate(left, top + (1f - word) * wh * 1.05f) {
+                    // ganz unter die Kante (Höhe + Rand des Ausschnitts), dabei weich einblenden
+                    translate(left, top + (1f - word) * (wh + 14f)) {
                         val k = ww / Logo.WORD_W
                         scale(k, k, Offset.Zero) {
                             translate(-Logo.WORD_X, -Logo.WORD_Y) {
                                 drawPath(
                                     Logo.word,
                                     Brush.verticalGradient(listOf(Color.White, Color(0xFFDCDDE2)), startY = Logo.WORD_Y, endY = Logo.WORD_Y + Logo.WORD_H),
-                                    alpha = restAlpha,
+                                    alpha = restAlpha * (word * 2.5f).coerceAtMost(1f),
                                 )
                             }
                         }
