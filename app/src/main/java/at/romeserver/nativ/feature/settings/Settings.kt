@@ -731,6 +731,12 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
             }
         }
     }
+    Section("Startseite")
+    Card(pad = 6.dp) {
+        Box(Modifier.padding(horizontal = 10.dp)) {
+            ToggleRow("Spotlight wechselt von selbst", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
+        }
+    }
     Section("Reihen auf der Startseite")
     RowOrder(rows, onRows)
     RsText(

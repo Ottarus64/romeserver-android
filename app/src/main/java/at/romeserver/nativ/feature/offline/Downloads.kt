@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -126,7 +127,8 @@ fun DownloadSheet(offer: OfflineOffer?, current: OfflineEntry?, free: Long, wifi
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().height((LocalConfiguration.current.screenHeightDp.dp - top - 40.dp).coerceAtMost(560.dp))
+            // so hoch wie der Inhalt (vorher feste Höhe mit leerem Feld unter den Stufen)
+            Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 40.dp)
                 .shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape).rsPressable {}
                 .padding(bottom = bottom + 12.dp),
         ) {
@@ -155,7 +157,7 @@ fun DownloadSheet(offer: OfflineOffer?, current: OfflineEntry?, free: Long, wifi
                 }
                 RsText("In anderer Qualität laden:", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 22.dp, top = 14.dp, bottom = 4.dp))
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.padding(bottom = 10.dp)) {
                 OfflineQuality.entries.forEach { q ->
                     val est = offer?.let { o -> if (q == OfflineQuality.ORIGINAL) o.originalBytes else (q.videoBps.toLong() + OfflineQuality.AUDIO_BPS) * o.runMs / 8_000 }
                     val same = current?.quality == q.key && current.state != "fehler"

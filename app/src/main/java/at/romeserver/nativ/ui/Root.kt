@@ -279,6 +279,7 @@ fun MainScaffold(graph: AppGraph) {
     // Menü einer Karte (langes Drücken) und kurzer Hinweis mit „Rückgängig“ – über allem
     var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
     var editHome by remember { mutableStateOf(false) }
+    val spotAuto = graph.look.look.collectAsState().value.spotAuto
     // „Herunterladen“: Blatt mit Qualität (Root, damit es über allem liegt); Angebot (Größe, Folgen) wird beim Öffnen geholt
     var dlAsk by remember { mutableStateOf<at.romeserver.nativ.feature.offline.DownloadAsk?>(null) }
     var dlOffer by remember { mutableStateOf<at.romeserver.nativ.data.OfflineOffer?>(null) }
@@ -308,6 +309,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
         at.romeserver.nativ.feature.home.LocalEditHome provides { editHome = true },
+        at.romeserver.nativ.feature.home.LocalSpotAuto provides spotAuto,
         at.romeserver.nativ.feature.offline.LocalOffline provides at.romeserver.nativ.feature.offline.OfflineUi(offMine) { dlAsk = it },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,

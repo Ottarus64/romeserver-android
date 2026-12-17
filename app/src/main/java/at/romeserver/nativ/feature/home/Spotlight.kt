@@ -56,6 +56,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val LOOP = 10_000
 private const val AUTO_MS = 8_000L
@@ -66,6 +67,9 @@ private const val AUTO_MS = 8_000L
  * Blättert alle 8 s von selbst weiter, solange niemand wischt (und nur, solange es zu sehen ist).
  */
 @OptIn(ExperimentalFoundationApi::class)
+/** Spotlight wechselt von selbst (Einstellungen → Aussehen) – Root stellt es bereit */
+val LocalSpotAuto = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun Spotlight(
     items: List<SpotItem>, height: Dp, onOpen: (SpotItem) -> Unit, onPlay: (SpotItem) -> Unit, modifier: Modifier = Modifier,
@@ -80,14 +84,16 @@ fun Spotlight(
     val n = items.size
     val pager = rememberPagerState(initialPage = if (n > 1) (LOOP / 2) - (LOOP / 2) % n else 0) { if (n > 1) LOOP else 1 }
     val bg = Rs.colors.bg
-    val auto = at.romeserver.nativ.design.LocalAutoPlay.current
-
-    // von selbst weiter
+    // von selbst weiter (abschaltbar: Einstellungen → Aussehen)
+    val auto = at.romeserver.nativ.design.LocalAutoPlay.current && LocalSpotAuto.current
+    val turn = androidx.compose.runtime.rememberCoroutineScope()
     if (n > 1 && auto) {
         LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
             if (pager.isScrollInProgress) return@LaunchedEffect
             delay(AUTO_MS)
-            pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(750, easing = RsMotion.standard))
+            // Blättern außerhalb dieses Effekts: es setzt selbst „wird gescrollt“ – das startete den Effekt neu und brach
+            // das eigene Blättern gleich wieder ab (deshalb lief der Balken voll und nichts passierte)
+            turn.launch { pager.animateScrollToPage(pager.currentPage + 1, animationSpec = tween(750, easing = RsMotion.standard)) }
         }
     }
     val pos by remember { derivedStateOf { pager.currentPage + pager.currentPageOffsetFraction } }
@@ -156,7 +162,8 @@ fun Spotlight(
         // Leiste unten: Info links, Punkte in der Mitte, Abspielen rechts (wechselt nicht mit)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
             SpotRound(Modifier.align(Alignment.CenterStart), 44.dp, Color.Black.copy(alpha = 0.32f)) { onOpen(cur) }
-            Dots(n, pos, prog.value, Modifier.align(Alignment.Center))
+            // ohne Wechsel von selbst: aktiver Punkt einfach voll (kein Balken, der nie ankommt)
+            Dots(n, pos, if (LocalSpotAuto.current) prog.value else 1f, Modifier.align(Alignment.Center))
             SpotPlay(Modifier.align(Alignment.CenterEnd), action, actionLabel) { onPlay(cur) }
         }
     }
