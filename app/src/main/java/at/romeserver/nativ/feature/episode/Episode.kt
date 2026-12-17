@@ -458,11 +458,6 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
         at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
-        if (resume) Box {
-            CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
-            DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
-                DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
-            }
-        }
+        // (kein ⋮ mehr: „Von vorne abspielen“ liegt im Menü der Karte – gedrückt halten in „Weiter ansehen“)
     }
 }

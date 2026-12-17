@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -265,6 +266,8 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onLong = { key, card ->
             val name = if (key == "resume") "Weiter ansehen" else "Als Nächstes"
             menu(at.romeserver.nativ.design.CardMenu(card.title, card.subtitle, card.imageUrl, buildList {
+                // „Von vorne“ steht hier statt hinter ⋮ auf der Seite (dort war der Knopf „Fortsetzen“ sonst abgeschnitten)
+                if (card.progress != null) add(at.romeserver.nativ.design.MenuAction("Von vorne abspielen", Icons.Rounded.Replay) { open(Route.Player(card.id, fromStart = true)) })
                 card.seriesId?.let { sid -> add(at.romeserver.nativ.design.MenuAction("Zur Serie", Icons.Rounded.Tv) { open(Route.Detail(sid, card.title, null, null)) }) }
                 if (key == "resume" || key == "nextup") add(at.romeserver.nativ.design.MenuAction("Aus „$name“ entfernen", Icons.Rounded.RemoveCircleOutline, danger = true) {
                     graph.hide.hide(key, card)
@@ -374,12 +377,12 @@ fun HomeContent(
         // Sobald das Spotlight weggescrollt ist, liegt ein ruhiger Verlauf hinter dem Kopf – sonst kollidieren Kreise und Karten
         val past by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
-        // schwarz und hinter den Kreisen ganz deckend (vorher im Hintergrundton und zu früh ausgeblendet – das Zeichen lag dann
-        // halb auf den Karten)
-        val k = androidx.compose.ui.graphics.Color.Black
+        // ruhig: Hintergrundton, etwas dunkler; hinter der Statusleiste deckend, hinter den Kreisen halb, dann weich aus
+        // (schwarz und ganz deckend war zu auffällig)
+        val k = androidx.compose.ui.graphics.lerp(Rs.colors.bg, androidx.compose.ui.graphics.Color.Black, 0.35f)
         Box(
-            Modifier.fillMaxWidth().height(top + 96.dp).graphicsLayer { alpha = a }
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.62f to k.copy(alpha = 0.94f), 1f to k.copy(alpha = 0f))),
+            Modifier.fillMaxWidth().height(top + 80.dp).graphicsLayer { alpha = a }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.4f to k.copy(alpha = 0.9f), 0.75f to k.copy(alpha = 0.45f), 1f to k.copy(alpha = 0f))),
         )
         // Kopf: Romeserver-Zeichen und Profilbild schweben über allem und bleiben beim Scrollen stehen (wie bisher)
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -833,7 +833,7 @@ class ScreensTest {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
         at.romeserver.nativ.feature.offline.DownloadSheet(
             at.romeserver.nativ.data.OfflineOffer("Dune: Part Two", 9_960_000, 64_000_000_000, 1, listOf("1"), "hevc", 3840, 2160, 48_000_000, "DOVIWithHDR10"),
-            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("h264", 1280, 3_000_000), { _, _ -> }, {}, {},
+            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("auto", 1280, 3_000_000), { _, _ -> }, {}, {},
         )
     }
 
@@ -842,7 +842,7 @@ class ScreensTest {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
         at.romeserver.nativ.feature.offline.DownloadSheet(
             at.romeserver.nativ.data.OfflineOffer("Mit dem Rücken zur Wand", 3_561_000, 1_200_000_000, 1, listOf("1"), "h264", 1280, 720, 2_600_000, ""),
-            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("hevc", 0, 2_000_000), { _, _ -> }, {}, {}, startPick = "eigen",
+            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("auto", 0, 2_000_000), { _, _ -> }, {}, {}, startPick = "eigen",
         )
     }
 

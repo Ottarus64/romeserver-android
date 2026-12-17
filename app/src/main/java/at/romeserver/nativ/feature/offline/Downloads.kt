@@ -245,10 +245,7 @@ private fun OwnControls(o: OfflineOffer, sp: OfflineSpec, onChange: (OfflineSpec
     val c = Rs.colors
     val maxMbit = (if (o.srcVideoBps > 0) (o.srcVideoBps * 0.9 / 1e6).toFloat() else 20f).coerceIn(1.5f, 25f)
     Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
-        Small("Codec")
-        Chips(listOf("h264" to "H.264 · läuft überall", "hevc" to "HEVC · kleiner"), sp.codec) { onChange(sp.copy(codec = it)) }
-        if (sp.codec == "hevc") RsText("Braucht am Server „HEVC-Kodierung erlauben“ (Dashboard → Wiedergabe).", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 2)
-        Small("Auflösung")
+        Small("Auflösung", Modifier.padding(top = 0.dp))
         val res = listOf(0 to "Wie Original", 1920 to "1080p", 1280 to "720p").filter { (w, _) -> w == 0 || o.srcWidth == 0 || w < o.srcWidth }
         Chips(res.map { it.first.toString() to it.second }, sp.maxW.toString()) { onChange(sp.copy(maxW = it.toInt())) }
         Row(verticalAlignment = Alignment.Bottom) {

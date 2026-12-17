@@ -574,10 +574,9 @@ private fun Actions(
         if (!series && d.kind == Kind.MOVIE) at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
-        if (d.progress != null || (series && season != null)) Box {
+        if (series && season != null) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
-                if (d.progress != null) androidx.compose.material.DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
                 if (series && season != null) androidx.compose.material.DropdownMenuItem(onClick = {
                     more = false
                     off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))

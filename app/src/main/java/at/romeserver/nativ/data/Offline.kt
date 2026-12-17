@@ -24,8 +24,9 @@ import timber.log.Timber
 import java.io.File
 
 /**
- * Wie ein Download aussehen soll. codec „orig“ = die Datei selbst; sonst wandelt der Server beim Laden um (H.264 läuft
- * überall, HEVC ist bei gleicher Qualität etwa ein Drittel kleiner – braucht am Server „HEVC-Kodierung erlauben“).
+ * Wie ein Download aussehen soll. codec „orig“ = die Datei selbst; „auto“ = der Server wandelt um, und zwar in HEVC, wenn
+ * er darf (Dashboard → Wiedergabe → „HEVC-Kodierung erlauben“ – bei gleicher Datenrate das bessere Bild), sonst in H.264.
+ * Ob er darf, kann die App als Nicht-Admin nicht sehen – darum keine Wahl, sondern der Server nimmt das Beste, das er kann.
  * maxW 0 = Auflösung wie das Original. Bitraten in bit/s.
  */
 @Immutable @Serializable
@@ -35,10 +36,11 @@ data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoB
     /** geschätzte Größe bei dieser Laufzeit (Original: unbekannt → 0) */
     fun estimate(runMs: Long): Long = if (original) 0 else (videoBps.toLong() + audioBps) * runMs / 8_000
 
-    fun label(): String = if (original) "Original" else listOf(
-        if (codec == "hevc") "HEVC" else "H.264",
-        when (maxW) { 0 -> "wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
+    fun label(): String = if (original) "Original" else listOfNotNull(
+        when (codec) { "hevc" -> "HEVC"; "h264" -> "H.264"; else -> null },
+        when (maxW) { 0 -> "Auflösung wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
         mbit(videoBps),
+        if (channels > 2) "5.1" else null,
     ).joinToString(" · ")
 
     companion object {
@@ -54,15 +56,15 @@ data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoB
 @Immutable
 data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpec)
 
-fun offlinePresets(o: OfflineOffer): List<OfflinePreset> = listOf(
-    OfflinePreset("hoch", "Hoch", OfflineSpec("h264", 1920, 8_000_000, 384_000, 6)),
-    OfflinePreset("mittel", "Mittel", OfflineSpec("h264", 1280, 4_000_000, 192_000, 2)),
-).mapNotNull { p ->
-    // Datenrate höchstens 80 % des Originals (Umwandeln verliert ohnehin, mehr bringt nichts)
+fun offlinePresets(o: OfflineOffer): List<OfflinePreset> {
+    // „Hoch“ nur, wenn es wirklich spart (Datenrate höchstens 80 % des Originals, mindestens ein Viertel kleiner)
     val cap = if (o.srcVideoBps > 0) (o.srcVideoBps * 0.8).toInt() else Int.MAX_VALUE
-    val sp = p.spec.copy(videoBps = minOf(p.spec.videoBps, cap).coerceAtLeast(1_000_000), maxW = if (o.srcWidth in 1..p.spec.maxW) 0 else p.spec.maxW)
-    val est = sp.estimate(o.runMs)
-    if (o.originalBytes > 0 && est > o.originalBytes * 0.75) null else p.copy(spec = sp)
+    val hoch = OfflineSpec("auto", if (o.srcWidth in 1..1920) 0 else 1920, minOf(8_000_000, cap).coerceAtLeast(1_000_000), 384_000, 6)
+        .takeIf { o.originalBytes <= 0 || it.estimate(o.runMs) <= o.originalBytes * 0.75 }
+    // „Mittel“ (720p) gibt es immer – die kleinste Stufe; bei einer kleinen Quelle mit deutlich weniger Datenrate
+    val low = if (o.srcVideoBps > 0) minOf(4_000_000, (o.srcVideoBps * 0.6).toInt()) else 4_000_000
+    val mittel = OfflineSpec("auto", if (o.srcWidth in 1..1280) 0 else 1280, (low / 500_000 * 500_000).coerceAtLeast(1_000_000), 192_000, 2)
+    return listOfNotNull(hoch?.let { OfflinePreset("hoch", "Hoch", it) }, OfflinePreset("mittel", "Mittel", mittel))
 }
 
 @Immutable @Serializable
@@ -182,7 +184,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
 
     /** zuletzt gewählte eigene Einstellung (wird beim nächsten Mal vorgeschlagen) */
     var lastCustom: OfflineSpec
-        get() = runCatching { json.decodeFromString<OfflineSpec>(prefs.getString("eigen", null)!!) }.getOrDefault(OfflineSpec("h264", 1280, 3_000_000, 192_000, 2))
+        get() = runCatching { json.decodeFromString<OfflineSpec>(prefs.getString("eigen", null)!!).copy(codec = "auto") }.getOrDefault(OfflineSpec("auto", 1280, 3_000_000, 192_000, 2))
         set(v) { prefs.edit().putString("eigen", json.encodeToString(v)).apply() }
 
     private suspend fun startOne(s: Session, id: String, q: OfflineSpec, name: String) {
@@ -199,10 +201,11 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val ext = if (q.original) src.path?.substringAfterLast('.', "mkv")?.takeIf { it.length in 2..4 } ?: "mkv" else "mkv"
         val url = if (q.original) "$base/Items/$iid/Download" else buildString {
             append("$base/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
-            append("&videoCodec=${q.codec}&audioCodec=aac&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
+            // HEVC, wenn der Server darf, sonst H.264 (er nimmt den ersten, den er kodieren kann)
+            append("&videoCodec=${if (q.codec == "auto") "hevc,h264" else q.codec}&audioCodec=aac&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
             append("&videoBitRate=${q.videoBps}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
             if (q.maxW > 0) append("&maxWidth=${q.maxW}")
-            append(if (q.codec == "hevc") "&hevc-profile=main&hevc-level=150" else "&h264-profile=high&h264-level=41")
+            append("&h264-profile=high&h264-level=41&hevc-profile=main&hevc-level=150")
             append("&subtitleMethod=Drop")
             audio?.let { append("&audioStreamIndex=${it.index}") }
             append("&deviceId=${graph.repo.deviceId(s)}&playSessionId=rs-offline-$iid")
@@ -264,10 +267,8 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         }
         val v = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
         val out = ArrayList<MediaStream>()
-        v?.let {
-            out += if (q.codec == "hevc") it.copy(index = 0, codec = "hevc")
-            else it.copy(index = 0, codec = "h264", videoRange = org.jellyfin.sdk.model.api.VideoRange.SDR, videoRangeType = org.jellyfin.sdk.model.api.VideoRangeType.SDR, bitDepth = 8)
-        }
+        // welcher Codec es wird, entscheidet der Server (HEVC/H.264) – der Player liest ihn aus der Datei
+        v?.let { out += it.copy(index = 0, codec = if (q.codec == "h264") "h264" else "hevc", width = null, height = null, bitRate = q.videoBps) }
         audio?.let { out += it.copy(index = out.size, codec = "aac", channels = minOf(it.channels ?: 2, q.channels), isExternal = false) }
         subs.forEach { sb ->
             streams.firstOrNull { it.index == sb.index }?.let { st ->
