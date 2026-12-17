@@ -38,6 +38,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import at.romeserver.nativ.data.LoginException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -59,6 +64,8 @@ data class LoginState(
     val password: String = "",
     val busy: Boolean = false,
     val error: String? = null,
+    /** Quick Connect läuft: Code, den man in einer angemeldeten App eingibt */
+    val quickCode: String? = null,
 )
 
 class LoginViewModel(private val graph: AppGraph) : ViewModel() {
@@ -68,6 +75,43 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
     fun server(v: String) { _state.value = _state.value.copy(server = v, error = null) }
     fun user(v: String) { _state.value = _state.value.copy(user = v, error = null) }
     fun password(v: String) { _state.value = _state.value.copy(password = v, error = null) }
+
+    private var quick: kotlinx.coroutines.Job? = null
+
+    /** Quick Connect: Code holen, zeigen, alle 2 s fragen, ob er bestätigt wurde – dann anmelden */
+    fun quick() {
+        val st = _state.value
+        if (st.busy || st.server.isBlank()) return
+        _state.value = st.copy(busy = true, error = null)
+        quick = viewModelScope.launch {
+            val url = graph.repo.findServer(st.server).url
+            if (url == null) { _state.value = _state.value.copy(busy = false, error = "Server nicht gefunden."); return@launch }
+            runCatching {
+                val (secret, code) = graph.repo.quickStart(url)
+                _state.value = _state.value.copy(busy = false, quickCode = code)
+                val end = System.currentTimeMillis() + 10 * 60_000   // Codes gelten am Server nur ein paar Minuten
+                while (!graph.repo.quickDone(url, secret)) {
+                    if (System.currentTimeMillis() > end) throw LoginException("Der Code ist abgelaufen – bitte neu anfordern.")
+                    kotlinx.coroutines.delay(2_000)
+                }
+                graph.repo.quickLogin(url, secret)
+            }.onSuccess { finish(url, it) }
+                .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) _state.value = _state.value.copy(busy = false, quickCode = null, error = e.message ?: "Quick Connect fehlgeschlagen") }
+        }
+    }
+
+    fun cancelQuick() { quick?.cancel(); quick = null; _state.value = _state.value.copy(busy = false, quickCode = null) }
+
+    private fun finish(url: String, s: at.romeserver.nativ.data.Session) {
+        // Wege gelten je Server: erst den neuen wählen, dann einrichten
+        graph.conn.select(url)
+        graph.scope.launch { runCatching { graph.conn.autoSetup(url) } }
+        val switching = graph.sessions.session.value != null
+        // neuer Benutzer aus den Einstellungen: danach wieder dort stehen
+        if (switching) graph.landing = at.romeserver.nativ.ui.Route.Settings
+        graph.sessions.save(s)
+        if (switching) graph.userChanged()
+    }
 
     fun submit() {
         val st = _state.value
@@ -80,16 +124,9 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
                 _state.value = _state.value.copy(busy = false, error = "Server nicht gefunden.\n" + found.errors.joinToString("\n"))
                 return@launch
             }
+            // Wege einrichten: diese Adresse + (falls von außen angemeldet) die Heimadresse, die der Server nennt
             runCatching { graph.repo.login(url, st.user.trim(), st.password) }
-                .onSuccess {
-                    // Wege einrichten: diese Adresse + (falls von außen angemeldet) die Heimadresse, die der Server nennt
-                    graph.scope.launch { runCatching { graph.conn.autoSetup(url) } }
-                    val switching = graph.sessions.session.value != null
-                    // neuer Benutzer aus den Einstellungen: danach wieder dort stehen
-                    if (switching) graph.landing = at.romeserver.nativ.ui.Route.Settings
-                    graph.sessions.save(it)
-                    if (switching) graph.userChanged()
-                }
+                .onSuccess { finish(url, it) }
                 .onFailure { _state.value = _state.value.copy(busy = false, error = it.message ?: "Anmeldung fehlgeschlagen") }
         }
     }
@@ -100,7 +137,8 @@ fun LoginRoute(graph: AppGraph, onCancel: (() -> Unit)? = null) {
     val vm: LoginViewModel = viewModel(factory = viewModelFactory { initializer { LoginViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
     if (onCancel != null) androidx.activity.compose.BackHandler(onBack = onCancel)
-    LoginContent(st, vm::server, vm::user, vm::password, vm::submit, onCancel = onCancel)
+    if (st.quickCode != null) androidx.activity.compose.BackHandler(onBack = vm::cancelQuick)
+    LoginContent(st, vm::server, vm::user, vm::password, vm::submit, onCancel = onCancel, onQuick = vm::quick, onQuickCancel = vm::cancelQuick)
 }
 
 @Composable
@@ -112,6 +150,8 @@ fun LoginContent(
     onSubmit: () -> Unit,
     /** „Benutzer hinzufügen“: zurück zur App, ohne jemanden anzumelden */
     onCancel: (() -> Unit)? = null,
+    onQuick: () -> Unit = {},
+    onQuickCancel: () -> Unit = {},
 ) {
     Box(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().verticalScroll(rememberScrollState()),
@@ -125,22 +165,59 @@ fun LoginContent(
             Image(painterResource(R.drawable.rs_logo_mark), contentDescription = null, modifier = Modifier.size(76.dp))
             Spacer(Modifier.height(6.dp))
             RsText(if (onCancel != null) "Benutzer hinzufügen" else "Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
-            RsText("Adresse deines Jellyfin-Servers und deine Anmeldung", Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2)
+            RsText(
+                if (onCancel != null) "Auch auf einem anderen Server – einfach dessen Adresse eintragen" else "Adresse deines Jellyfin-Servers und deine Anmeldung",
+                Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2,
+            )
             Spacer(Modifier.height(10.dp))
             RsField(st.server, onServer, "Server-Adresse (z. B. 192.168.1.5:8096)", KeyboardType.Uri, ImeAction.Next)
-            RsField(st.user, onUser, "Benutzername", KeyboardType.Text, ImeAction.Next)
-            RsField(st.password, onPassword, "Passwort", KeyboardType.Password, ImeAction.Done, secret = true, onDone = onSubmit)
-            AnimatedVisibility(st.error != null, enter = fadeIn(), exit = fadeOut()) {
-                RsText(st.error.orEmpty(), Rs.type.cardSub, Rs.colors.danger, Modifier.fillMaxWidth().padding(top = 2.dp), maxLines = 8, align = TextAlign.Center)
+            androidx.compose.animation.AnimatedContent(
+                st.quickCode,
+                transitionSpec = { fadeIn(androidx.compose.animation.core.tween(220)) togetherWith fadeOut(androidx.compose.animation.core.tween(160)) },
+                label = "quick",
+            ) { code ->
+                if (code != null) QuickCode(code, onQuickCancel)
+                else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    RsField(st.user, onUser, "Benutzername", KeyboardType.Text, ImeAction.Next)
+                    RsField(st.password, onPassword, "Passwort", KeyboardType.Password, ImeAction.Done, secret = true, onDone = onSubmit)
+                    AnimatedVisibility(st.error != null, enter = fadeIn(), exit = fadeOut()) {
+                        RsText(st.error.orEmpty(), Rs.type.cardSub, Rs.colors.danger, Modifier.fillMaxWidth().padding(top = 2.dp), maxLines = 8, align = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    RsButton(
+                        if (st.busy) "Verbinde …" else "Anmelden",
+                        Modifier.fillMaxWidth(),
+                        enabled = !st.busy && st.server.isNotBlank() && st.user.isNotBlank(),
+                        onClick = onSubmit,
+                    )
+                    RsButton("Mit Quick Connect anmelden", Modifier.fillMaxWidth(), primary = false, enabled = !st.busy && st.server.isNotBlank(), onClick = onQuick)
+                }
             }
-            Spacer(Modifier.height(6.dp))
-            RsButton(
-                if (st.busy) "Verbinde …" else "Anmelden",
-                Modifier.fillMaxWidth(),
-                enabled = !st.busy && st.server.isNotBlank() && st.user.isNotBlank(),
-                onClick = onSubmit,
-            )
         }
+    }
+}
+
+/** Quick Connect: großer Code, darunter, wo man ihn eingibt; tippt man ihn dort ein, geht es von selbst weiter */
+@Composable
+private fun QuickCode(code: String, onCancel: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        RsText("Dein Code", Rs.type.cardSub, c.textDim)
+        androidx.compose.foundation.text.BasicText(
+            code.chunked(3).joinToString(" "),
+            Modifier.padding(vertical = 10.dp),
+            style = androidx.compose.ui.text.TextStyle(fontSize = 40.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 4.sp, color = c.text),
+        )
+        RsText(
+            "Öffne Jellyfin auf einem Gerät, auf dem du angemeldet bist, und gib den Code unter Einstellungen → Quick Connect ein.",
+            Rs.type.cardSub.copy(lineHeight = 19.sp), c.textDim, align = TextAlign.Center, maxLines = 4,
+        )
+        Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material.CircularProgressIndicator(Modifier.size(16.dp), color = c.accent, strokeWidth = 2.dp)
+            Spacer(Modifier.width(10.dp))
+            RsText("Warte auf Bestätigung …", Rs.type.cardSub, c.textDim)
+        }
+        RsButton("Abbrechen", Modifier.padding(top = 16.dp).fillMaxWidth(), primary = false, onClick = onCancel)
     }
 }
 

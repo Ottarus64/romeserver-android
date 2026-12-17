@@ -130,6 +130,18 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 
     private var loadedAt = 0L
 
+    init {
+        // wieder verbunden: stand die Seite mit Fehler da, jetzt still laden – sonst nur auffrischen
+        viewModelScope.launch {
+            var seen = graph.netEpoch.value
+            graph.netEpoch.collect { e ->
+                if (e == seen) return@collect
+                seen = e
+                if (_state.value.detail == null) load() else { loadedAt = 1L; refreshIfOld() }
+            }
+        }
+    }
+
     /** beim Zurückkommen (z. B. aus dem Player): Fortschritt/Gesehen still auffrischen */
     fun refreshIfOld() {
         if (loadedAt == 0L || System.currentTimeMillis() - loadedAt < 1_500) return
@@ -199,7 +211,12 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 @Composable
 fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit = {}) {
     val vm: DetailViewModel = viewModel(key = "detail:${route.id}", factory = viewModelFactory { initializer { DetailViewModel(graph, route.id) } })
-    val st by vm.state.collectAsStateWithLifecycle()
+    val raw by vm.state.collectAsStateWithLifecycle()
+    // „Seerr“-Chip nur, wenn der Vermittler Seerr kennt
+    val seerrOn = graph.rs.me.collectAsStateWithLifecycle().value?.dienste?.seerr == true
+    val st = androidx.compose.runtime.remember(raw, seerrOn) {
+        if (seerrOn) raw else raw.copy(detail = raw.detail?.let { d -> d.copy(links = d.links.filter { it.name != "Seerr" }) })
+    }
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
     val ctx = LocalContext.current
     val avatar by androidx.compose.runtime.produceState<String?>(null) {
@@ -247,7 +264,13 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onEpisode = { open(Route.Episode(it.id, it.title, it.imageUrl, seriesHint = route.id)) },
         onEpisodePlay = { open(Route.Player(it.id)) },
         onView = vm::toggleView,
-        onLink = { url -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
+        onLink = { url ->
+            val sq = url.removePrefix("seerr:").split(':')
+            if (url.startsWith("seerr:") && sq.size == 2) {
+                val d = st.detail
+                open(Route.Seerr(sq[0], sq[1].toIntOrNull() ?: 0, d?.title.orEmpty(), d?.posterUrl, d?.backdropUrl, "verfuegbar"))
+            } else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        },
         onSeasonShuffle = { eps ->
             val pool = if (graph.play.value.shuffleUnseen) eps.filter { !it.played }.ifEmpty { eps } else eps
             pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) }

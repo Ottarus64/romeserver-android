@@ -48,6 +48,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -111,7 +120,9 @@ object SettingsPage {
 }
 
 @Composable
-fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
+fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}) {
+    // „Wer darf was“ nur für Admins (Vermittler sagt, wer man ist)
+    val admin = graph.rs.me.collectAsStateWithLifecycle().value?.admin == true
     val look by graph.look.look.collectAsStateWithLifecycle()
     val cs by graph.conn.state.collectAsStateWithLifecycle()
     var local by remember { mutableStateOf(shortAddr(graph.conn.local)) }
@@ -157,6 +168,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
         val cur = graph.sessions.same(a, session)
         AccountUi(a.userName, shortAddr(a.server.removePrefix("https://")), cur, a.server + "|" + a.userId, if (cur) avatar ?: a.avatarUrl() else a.avatarUrl())
     }
+    var quickMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     SettingsContent(
         page = page,
         onPage = { if (it == null && start != null) back() else page = it },
@@ -170,6 +182,18 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null) {
         onSwitch = { k -> all.firstOrNull { it.server + "|" + it.userId == k }?.let { graph.requestSwitch(it) } },
         onAddUser = graph.sessions::startAdding,
         onLogout = { graph.logout() },
+        quickMsg = quickMsg,
+        onRights = if (admin) onRights else null,
+        onQuick = { code ->
+            val s = graph.sessions.session.value
+            if (s != null && code.isNotBlank()) scope.launch {
+                quickMsg = null
+                quickMsg = runCatching { graph.repo.quickAuthorize(s, code) }.fold(
+                    { ok -> if (ok) true to "Gerät angemeldet" else false to "Code unbekannt oder abgelaufen" },
+                    { e -> false to (e.message ?: "Hat nicht geklappt") },
+                )
+            }
+        },
         back = back,
         conn = conn,
         onLocal = { local = it; test = null to test.second },
@@ -240,6 +264,11 @@ fun SettingsContent(
     onUpdateCheck: () -> Unit = {},
     onUpdateStart: () -> Unit = {},
     onUpdateCancel: () -> Unit = {},
+    /** Quick Connect: Code eines anderen Geräts bestätigen; Ergebnis (geklappt?, Text) */
+    onQuick: (String) -> Unit = {},
+    quickMsg: Pair<Boolean, String>? = null,
+    /** Admin: Rechte je Person (Downloads, Anfragen) */
+    onRights: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -262,7 +291,7 @@ fun SettingsContent(
             }
             when (p) {
                 null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage)
-                SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout)
+                SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout, onQuick, quickMsg, onRights)
                 SettingsPage.PLAY -> PlayPage(play, onPlay)
                 SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
                 SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows)
@@ -270,7 +299,7 @@ fun SettingsContent(
                 else -> {
                     Spacer(Modifier.height(22.dp))
                     UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
-                    RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
+                    RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
                 }
             }
         }
@@ -287,11 +316,11 @@ private fun Overview(
     // Konto: nur das aktuelle Profil – weitere Benutzer, Wechseln und Abmelden auf der eigenen Seite
     Card(Modifier.padding(top = 22.dp), pad = 6.dp) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 56.dp)
+            Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 62.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                RsText(me?.name.orEmpty(), Rs.type.button.copy(fontSize = 17.sp), c.text)
-                RsText(if (accounts.size > 1) "Konto & ${accounts.size - 1} weitere Benutzer" else "Konto & Benutzer", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                RsText(me?.name.orEmpty(), Rs.type.button.copy(fontSize = 19.sp), c.text)
+                RsText(if (accounts.size > 1) "Konto & ${accounts.size - 1} weitere Benutzer" else "Konto & Benutzer", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
         }
@@ -314,34 +343,37 @@ private fun Overview(
 
 /** Konto & Benutzer: alle gemerkten Profile (antippen wechselt), Benutzer hinzufügen, Abmelden */
 @Composable
-private fun UsersPage(accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (String) -> Unit, onAddUser: () -> Unit, onLogout: () -> Unit) {
+private fun UsersPage(
+    accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (String) -> Unit, onAddUser: () -> Unit, onLogout: () -> Unit,
+    onQuick: (String) -> Unit = {}, quickMsg: Pair<Boolean, String>? = null, onRights: (() -> Unit)? = null,
+) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
     Section("Profile")
     Card(pad = 6.dp) {
         accounts.sortedByDescending { it.current }.forEachIndexed { i, a ->
-            if (i > 0) Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(c.border))
+            if (i > 0) Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(1.dp).background(c.border))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(enabled = !a.current) { onSwitch(a.key) }.padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Avatar(a.name, a.image, 46.dp)
+                Avatar(a.name, a.image, 52.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    RsText(a.name, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
-                    RsText(a.server, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                    RsText(a.name, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
+                    RsText(a.server, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                 }
                 if (a.current) Icon(Icons.Rounded.Check, "Aktiv", tint = c.accentText, modifier = Modifier.size(22.dp))
                 else RsText("Wechseln", Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText)
             }
         }
-        Box(Modifier.padding(start = 68.dp).fillMaxWidth().height(1.dp).background(c.border))
+        Box(Modifier.padding(start = 76.dp).fillMaxWidth().height(1.dp).background(c.border))
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onAddUser).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(52.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.PersonAdd, null, tint = c.accentText, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
-            RsText("Benutzer hinzufügen", Rs.type.body.copy(fontSize = 16.sp), c.text, Modifier.weight(1f))
+            RsText("Benutzer hinzufügen", Rs.type.body.copy(fontSize = 17.5.sp), c.text, Modifier.weight(1f))
         }
     }
     RsText(
@@ -349,6 +381,31 @@ private fun UsersPage(accounts: List<AccountUi>, avatarUrl: String?, onSwitch: (
         Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
     )
     Spacer(Modifier.height(22.dp))
+    if (onRights != null) {
+        Section("Rechte")
+        Card(pad = 6.dp) { NavRow(Icons.Rounded.ManageAccounts, Color(0xFF8E6CEF), "Wer darf was", "Downloads und Anfragen je Person", last = true, onClick = onRights) }
+    }
+    // Quick Connect: Fernseher & Co. mit diesem Konto anmelden, ohne dort das Passwort zu tippen
+    Section("Quick Connect")
+    Card {
+        var code by remember { mutableStateOf("") }
+        RsText("Ein anderes Gerät anmelden: den Code eingeben, den es gerade zeigt.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, maxLines = 2)
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                at.romeserver.nativ.feature.login.RsField(
+                    code, { v -> code = v.filter { it.isDigit() }.take(6) }, "Code (6 Ziffern)",
+                    androidx.compose.ui.text.input.KeyboardType.Number, androidx.compose.ui.text.input.ImeAction.Done,
+                    onDone = { onQuick(code) }, bg = c.surface2,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            RsButton("Bestätigen", enabled = code.length == 6, onClick = { onQuick(code) })
+        }
+        androidx.compose.animation.AnimatedVisibility(quickMsg != null) {
+            RsText(quickMsg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (quickMsg?.first == true) Color(0xFF2FBF71) else c.danger, Modifier.padding(top = 10.dp))
+        }
+    }
+    Spacer(Modifier.height(18.dp))
     Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth(), primary = false, onClick = onLogout) }
 }
 
@@ -367,21 +424,21 @@ fun Avatar(name: String, url: String?, size: androidx.compose.ui.unit.Dp) {
 private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String, dot: Color? = null, last: Boolean = false, onClick: () -> Unit) {
     val c = Rs.colors
     Column {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(tint), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(tint), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Color.White, modifier = Modifier.size(23.dp))
             }
-            Spacer(Modifier.width(14.dp))
+            Spacer(Modifier.width(15.dp))
             Column(Modifier.weight(1f)) {
-                RsText(title, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
+                RsText(title, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     dot?.let { Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(it)) }
-                    RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
+                    RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1)
                 }
             }
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
         }
-        if (!last) Box(Modifier.padding(start = 58.dp).fillMaxWidth().height(1.dp).background(c.border))
+        if (!last) Box(Modifier.padding(start = 65.dp).fillMaxWidth().height(1.dp).background(c.border))
     }
 }
 
@@ -461,8 +518,8 @@ private fun LangPage(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    RsText(L.langName(r.audio), Rs.type.body, c.text)
-                    RsText(L.subName(r.sub).replaceFirstChar { it.uppercase() }, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                    RsText(L.langName(r.audio), Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+                    RsText(L.subName(r.sub).replaceFirstChar { it.uppercase() }, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                 }
                 if (i > 0) SmallIcon(Icons.Rounded.KeyboardArrowUp, "Nach oben") { onRules(lang.rules.toMutableList().also { l -> l.add(i - 1, l.removeAt(i)) }) }
                 SmallIcon(Icons.Rounded.Close, "Entfernen") { onRules(lang.rules.filterIndexed { j, _ -> j != i }) }
@@ -473,7 +530,7 @@ private fun LangPage(
             Row(Modifier.fillMaxWidth().clickable(enabled = lang.rules.size < 8) { adding = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Add, null, tint = c.accentText, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
-                RsText(if (lang.rules.isEmpty()) "Erste Regel anlegen" else "Regel hinzufügen", Rs.type.body, c.accentText)
+                RsText(if (lang.rules.isEmpty()) "Erste Regel anlegen" else "Regel hinzufügen", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.accentText)
             }
         } else {
             Pick("Ton", null, L.LANGS.take(8).map { it.first to it.second }, newAudio) { newAudio = it }
@@ -493,8 +550,8 @@ private fun LangPage(
         if (lang.learned > 0) {
             Divider()
             Row(Modifier.fillMaxWidth().clickable(onClick = onForget).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                RsText("Gemerktes vergessen", Rs.type.body, c.text, Modifier.weight(1f))
-                RsText(if (lang.learned == 1) "1 Serie" else "${lang.learned} Serien", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                RsText("Gemerktes vergessen", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text, Modifier.weight(1f))
+                RsText(if (lang.learned == 1) "1 Serie" else "${lang.learned} Serien", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
             }
         }
     }
@@ -546,7 +603,7 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
                 Spacer(Modifier.width(14.dp))
                 Column {
                     RsText(m.label, Rs.type.button, c.text)
-                    RsText(m.hint, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2)
+                    RsText(m.hint, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 2)
                 }
             }
             if (i < MoodMode.entries.lastIndex) Divider()
@@ -570,20 +627,97 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
         }
     }
     Section("Reihen auf der Startseite")
-    Card {
-        JellyfinRepo.ALL.forEachIndexed { i, (k, label) ->
-            val on = k in rows
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    // Reihenfolge bleibt die feste (wie im Web), nur an/aus
-                    onRows(JellyfinRepo.ALL.map { it.first }.filter { key -> if (key == k) !on else key in rows })
-                }.padding(vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RsText(label, Rs.type.body, c.text, Modifier.weight(1f))
-                Switch(on)
+    RowOrder(rows, onRows)
+    RsText(
+        "Am Griff ziehen, um die Reihenfolge zu ändern.",
+        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
+    )
+}
+
+/**
+ * Reihen der Startseite: eingeschaltete oben in ihrer Reihenfolge, am Griff verschiebbar (die anderen rücken weich
+ * nach), ausgeschaltete darunter. Beim Loslassen rastet die Zeile ein, dann wird gespeichert – ohne Springen.
+ */
+@Composable
+private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
+    val c = Rs.colors
+    val labels = remember { JellyfinRepo.ALL.toMap() }
+    val on = rows.filter { it in labels }
+    val off = JellyfinRepo.ALL.map { it.first }.filter { it !in on }
+    val rowH = 58.dp
+    val hPx = with(androidx.compose.ui.platform.LocalDensity.current) { rowH.toPx() }
+    var drag by remember { mutableStateOf<String?>(null) }
+    val dy = remember { androidx.compose.animation.core.Animatable(0f) }
+    val latest by androidx.compose.runtime.rememberUpdatedState(on)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val from = drag?.let { on.indexOf(it) } ?: -1
+    val to = if (from < 0) -1 else (from + (dy.value / hPx).roundToInt()).coerceIn(0, on.lastIndex)
+    Card(pad = 6.dp) {
+        on.forEachIndexed { i, k ->
+            androidx.compose.runtime.key(k) {
+                val lifted = k == drag
+                val shift = when {
+                    from < 0 || lifted -> 0f
+                    from < to && i in (from + 1)..to -> -hPx
+                    from > to && i in to until from -> hPx
+                    else -> 0f
+                }
+                // nach dem Einrasten ohne Animation – die Zeilen stehen dann schon richtig
+                val moved by animateFloatAsState(shift, if (drag != null) tween(170) else androidx.compose.animation.core.snap(), label = "platz")
+                val lift by animateFloatAsState(if (lifted) 1f else 0f, tween(150), label = "heben")
+                Row(
+                    Modifier.fillMaxWidth().height(rowH).zIndex(if (lifted) 1f else 0f)
+                        .graphicsLayer {
+                            translationY = if (lifted) dy.value else moved
+                            scaleX = 1f + 0.02f * lift; scaleY = scaleX
+                            shadowElevation = 14.dp.toPx() * lift
+                            shape = RoundedCornerShape(12.dp); clip = lift > 0f
+                        }
+                        .background(c.surface2.copy(alpha = lift))
+                        .clickable { onRows(latest.filter { it != k }) }
+                        .padding(start = 4.dp, end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).pointerInput(k) {
+                            detectDragGestures(
+                                onDragStart = { drag = k; scope.launch { dy.snapTo(0f) } },
+                                onDragEnd = {
+                                    scope.launch {
+                                        val list = latest.toMutableList()
+                                        val f = list.indexOf(k)
+                                        val t = (f + (dy.value / hPx).roundToInt()).coerceIn(0, list.lastIndex)
+                                        dy.animateTo((t - f) * hPx, tween(140))
+                                        list.add(t, list.removeAt(f))
+                                        onRows(list); drag = null; dy.snapTo(0f)
+                                    }
+                                },
+                                onDragCancel = { scope.launch { dy.animateTo(0f, tween(140)); drag = null } },
+                            ) { change, amount ->
+                                change.consume()
+                                val f = latest.indexOf(k)
+                                scope.launch { dy.snapTo((dy.value + amount.y).coerceIn(-f * hPx, (latest.lastIndex - f) * hPx)) }
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Rounded.DragHandle, "Verschieben", tint = c.textDim, modifier = Modifier.size(24.dp)) }
+                    RsText(labels[k].orEmpty(), Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text, Modifier.weight(1f).padding(start = 4.dp))
+                    Switch(true)
+                }
             }
-            if (i < JellyfinRepo.ALL.lastIndex) Divider()
+        }
+        if (off.isNotEmpty()) {
+            if (on.isNotEmpty()) Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(c.border))
+            RsText("AUSGEBLENDET", Rs.type.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), c.textDim, Modifier.padding(start = 14.dp, top = 10.dp, bottom = 2.dp))
+            off.forEach { k ->
+                Row(
+                    Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(12.dp)).clickable { onRows(latest + k) }.padding(start = 14.dp, end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RsText(labels[k].orEmpty(), Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.textDim, Modifier.weight(1f))
+                    Switch(false)
+                }
+            }
         }
     }
 }
@@ -637,10 +771,10 @@ private fun ConnField(label: String, value: String, hint: String, result: Pair<B
 @Composable
 private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            RsText(title, Rs.type.body, c.text)
-            sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+            RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+            sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
         }
         Switch(on)
     }
@@ -651,17 +785,17 @@ private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> U
 @Composable
 private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
     val c = Rs.colors
-    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        RsText(title, Rs.type.body, c.text)
-        sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 13.dp)) {
+        RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+        sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (v, label) ->
                 val sel = v == current
                 val bg by animateColorAsState(if (sel) c.accentFill else c.button, tween(180), label = "pick")
                 Box(
-                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(bg).rsPressable { onPick(v) }.padding(horizontal = 15.dp),
+                    Modifier.height(40.dp).clip(RoundedCornerShape(20.dp)).background(bg).rsPressable { onPick(v) }.padding(horizontal = 17.dp),
                     contentAlignment = Alignment.Center,
-                ) { RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (sel) Color.White else c.text) }
+                ) { RsText(label, Rs.type.cardTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), if (sel) Color.White else c.text) }
             }
         }
     }
@@ -711,7 +845,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
                     is UpdateState.Failed -> u.msg to Color(0xFFE5484D)
                     is UpdateState.Updated -> "Gerade aktualisiert" to Color(0xFF2FBF71)
                 }
-                RsText(line, Rs.type.cardSub.copy(fontSize = 13.sp), col, Modifier.padding(top = 2.dp), maxLines = 2)
+                RsText(line, Rs.type.cardSub.copy(fontSize = 14.sp), col, Modifier.padding(top = 2.dp), maxLines = 2)
             }
         }
         // Fortschritt: ruhiger Balken in der Akzentfarbe (Platz bleibt reserviert, nichts springt)
@@ -740,7 +874,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
 
 @Composable
 private fun Section(title: String) {
-    RsText(title, Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
+    RsText(title, Rs.type.cardSub.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
 }
 
 @Composable
@@ -753,8 +887,8 @@ private fun Card(modifier: Modifier = Modifier, pad: androidx.compose.ui.unit.Dp
 private fun Switch(on: Boolean) {
     val c = Rs.colors
     val track by animateColorAsState(if (on) c.accentFill else c.button, tween(180), label = "t")
-    val x by animateDpAsState(if (on) 20.dp else 2.dp, tween(180), label = "x")
-    Box(Modifier.width(46.dp).height(28.dp).clip(RoundedCornerShape(14.dp)).background(track)) {
-        Box(Modifier.offset(x = x, y = 2.dp).size(24.dp).clip(CircleShape).background(Color.White))
+    val x by animateDpAsState(if (on) 23.dp else 2.dp, tween(180), label = "x")
+    Box(Modifier.width(52.dp).height(31.dp).clip(RoundedCornerShape(15.5.dp)).background(track)) {
+        Box(Modifier.offset(x = x, y = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
     }
 }

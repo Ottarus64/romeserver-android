@@ -181,7 +181,7 @@ class ScreensTest {
         ),
         startSeason = 1,
         airTime = "Läuft freitags um 09:00",
-        links = listOf(ExtLink("IMDb", "x"), ExtLink("TVDB", "x"), ExtLink("TMDB", "x"), ExtLink("Trakt", "x")),
+        links = listOf(ExtLink("Seerr", "seerr:serie:1"), ExtLink("IMDb", "x"), ExtLink("TVDB", "x"), ExtLink("TMDB", "x"), ExtLink("Trakt", "x")),
     )
 
     private val eps = listOf(
@@ -245,7 +245,7 @@ class ScreensTest {
     }
 
     @Test fun settingsUsers() = shot("67-einstellungen-konto") {
-        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "konto")
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "konto", onRights = {})
     }
 
     @Test fun settingsPlay() = shot("65-einstellungen-wiedergabe") {
@@ -601,10 +601,11 @@ class ScreensTest {
         at.romeserver.nativ.feature.requests.RightsContent(
             at.romeserver.nativ.feature.requests.RightsState(at.romeserver.nativ.data.RsRights(std, listOf(
                 at.romeserver.nativ.data.RsPerson("1", "Romeo", admin = true, rechte = at.romeserver.nativ.data.RsRechte("alle", true, true, true, true)),
-                at.romeserver.nativ.data.RsPerson("2", "Anna", eigen = true, rechte = at.romeserver.nativ.data.RsRechte("alle", false, true, true, false)),
-                at.romeserver.nativ.data.RsPerson("3", "Max", rechte = std),
-            ))),
-            {}, { _, _ -> }, {},
+                at.romeserver.nativ.data.RsPerson("2", "Anna", eigen = true, rechte = at.romeserver.nativ.data.RsRechte("alle", false, true, true, false),
+                    anfragen = at.romeserver.nativ.data.RsAnfrageRechte(da = true, anfragen = true, auto = true)),
+                at.romeserver.nativ.data.RsPerson("3", "Max", rechte = std, anfragen = at.romeserver.nativ.data.RsAnfrageRechte()),
+            ), seerr = true)),
+            {}, { _, _ -> }, back = {}, startOpen = "2",
         )
     }
 
@@ -756,6 +757,18 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
+    @Test fun homeTailscale() = shot("70-start-tailscale") {
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalViaTailscale provides true) {
+            HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        }
+    }
+
+    @Test fun connPill() = shot("71-verbindung-meldung") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF16171A))) {
+            at.romeserver.nativ.ui.ConnectionPill("Wieder verbunden · über Tailscale", 2, Modifier.align(Alignment.TopCenter))
+        }
+    }
+
     @Test fun homeLoading() = shot("02-start-laedt") {
         HomeContent(HomeState(loading = true), "Romeo", {}, {}, {}, {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
@@ -772,6 +785,10 @@ class ScreensTest {
     @Test fun login() = shot("05-anmelden") {
         // Platzhalter statt echter Adresse – das Repository ist öffentlich
         LoginContent(LoginState(server = "192.168.1.5:8096"), {}, {}, {}, {})
+    }
+
+    @Test fun loginQuick() = shot("69-anmelden-quickconnect") {
+        LoginContent(LoginState(server = "192.168.1.5:8096", quickCode = "482913"), {}, {}, {}, {})
     }
 
     @Test fun loginError() = shot("06-anmelden-fehler") {

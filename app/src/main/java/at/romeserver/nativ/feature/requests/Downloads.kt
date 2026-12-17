@@ -67,6 +67,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,6 +95,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.data.DlEntry
+import at.romeserver.nativ.data.RsAnfrageRechte
 import at.romeserver.nativ.data.RsDownloads
 import at.romeserver.nativ.data.RsMe
 import at.romeserver.nativ.data.RsOk
@@ -543,10 +547,12 @@ class RightsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private fun save(body: Map<String, Any?>) {
+    private fun save(body: Map<String, Any?>) = save("/rechte", body)
+
+    private fun save(path: String, body: Map<String, Any?>) {
         _state.value = _state.value.copy(saving = true)
         viewModelScope.launch {
-            runCatching { graph.rs.raw("PUT", "/rechte", graph.rs.encode(body)) }
+            runCatching { graph.rs.raw("PUT", path, graph.rs.encode(body)) }
                 .onFailure { e -> _state.value = _state.value.copy(err = e.message) }
             runCatching { graph.rs.get<RsRights>("/rechte") }.onSuccess { _state.value = RightsState(it) }
         }
@@ -555,6 +561,12 @@ class RightsViewModel(private val graph: AppGraph) : ViewModel() {
     fun standard(r: RsRechte) {
         _state.value = _state.value.copy(r = _state.value.r?.copy(standard = r))
         save(mapOf("standard" to r))
+    }
+
+    /** Anfrage-Rechte (Seerr): sofort zeigen, dann speichern und neu laden */
+    fun anfragen(p: RsPerson, a: RsAnfrageRechte) {
+        _state.value = _state.value.copy(r = _state.value.r?.let { all -> all.copy(personen = all.personen.map { if (it.id == p.id) it.copy(anfragen = a) else it }) })
+        save("/rechte/anfragen", mapOf("id" to p.id, "anfragen" to a.anfragen, "vierk" to a.vierk, "auto" to a.auto, "verwalten" to a.verwalten))
     }
 
     fun person(p: RsPerson, r: RsRechte?) {
@@ -567,11 +579,14 @@ class RightsViewModel(private val graph: AppGraph) : ViewModel() {
 fun RightsRoute(graph: AppGraph, back: () -> Unit) {
     val vm: RightsViewModel = viewModel(factory = viewModelFactory { initializer { RightsViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    RightsContent(st, onStandard = vm::standard, onPerson = vm::person, back = back)
+    RightsContent(st, onStandard = vm::standard, onPerson = vm::person, onAnfragen = vm::anfragen, back = back)
 }
 
 @Composable
-fun RightsContent(st: RightsState, onStandard: (RsRechte) -> Unit, onPerson: (RsPerson, RsRechte?) -> Unit, back: () -> Unit) {
+fun RightsContent(
+    st: RightsState, onStandard: (RsRechte) -> Unit, onPerson: (RsPerson, RsRechte?) -> Unit,
+    onAnfragen: (RsPerson, RsAnfrageRechte) -> Unit = { _, _ -> }, back: () -> Unit, startOpen: String? = null,
+) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -592,22 +607,67 @@ fun RightsContent(st: RightsState, onStandard: (RsRechte) -> Unit, onPerson: (Rs
             RsText("PERSONEN", Rs.type.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), c.textDim, Modifier.padding(top = 22.dp, bottom = 8.dp, start = 4.dp))
         }
         items(r.personen, key = { it.id }) { p ->
-            Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).animateContentSize(tween(220)).padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+            // zugeklappt nur Name und Kurzfassung – aufgeklappt Downloads und Anfragen getrennt
+            var open by remember(p.id) { mutableStateOf(p.id == startOpen) }
+            val turn by animateFloatAsState(if (open) 180f else 0f, tween(220), label = "pfeil")
+            Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).animateContentSize(tween(220))) {
+                Row(Modifier.fillMaxWidth().rsPressable { open = !open }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                         RsText(p.name.take(1).uppercase(), Rs.type.button, c.accentText)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         RsText(p.name, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
-                        RsText(if (p.admin) "Admin – darf alles" else if (p.eigen) "Eigene Rechte" else "Wie Standard", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                        RsText(rightsSummary(p), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
                     }
-                    if (!p.admin) MiniChip(if (p.eigen) "Eigene" else "Standard", p.eigen) { onPerson(p, if (p.eigen) null else p.rechte) }
+                    Icon(Icons.Rounded.ExpandMore, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = c.textDim)
                 }
-                if (!p.admin && p.eigen) RightsEditor(p.rechte) { onPerson(p, it) }
+                if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
+                    SectionLabel("DOWNLOADS")
+                    if (p.admin) RsText("Admin – darf bei Downloads alles", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                    else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MiniChip("Wie Standard", !p.eigen) { if (p.eigen) onPerson(p, null) }
+                            MiniChip("Eigene", p.eigen) { if (!p.eigen) onPerson(p, p.rechte) }
+                        }
+                        if (p.eigen) RightsEditor(p.rechte) { onPerson(p, it) }
+                    }
+                    val a = p.anfragen
+                    if (a != null) {
+                        SectionLabel("ANFRAGEN", Modifier.padding(top = 18.dp))
+                        if (a.seerrAdmin) RsText("In Seerr Admin – darf alles anfragen und verwalten", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                        else {
+                            if (!a.da) RsText("Noch kein Seerr-Konto – es wird angelegt, sobald du ein Recht einschaltest", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                            ToggleLine("Anfragen", "Filme und Serien wünschen", a.anfragen) { onAnfragen(p, a.copy(anfragen = !a.anfragen, auto = a.auto && !a.anfragen)) }
+                            ToggleLine("Automatisch genehmigt", "Ohne Freigabe sofort laden", a.auto) { onAnfragen(p, a.copy(auto = !a.auto, anfragen = a.anfragen || !a.auto)) }
+                            ToggleLine("In 4K anfragen", "Wenn ein 4K-Server eingerichtet ist", a.vierk) { onAnfragen(p, a.copy(vierk = !a.vierk)) }
+                            ToggleLine("Anfragen verwalten", "Genehmigen, ablehnen, löschen", a.verwalten) { onAnfragen(p, a.copy(verwalten = !a.verwalten)) }
+                        }
+                    }
+                }
             }
         }
+        if (r.seerr == null) item(key = "alt") {
+            RsText("Anfrage-Rechte je Person brauchen den neuen Vermittler (rs-api 0.11).", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 6.dp, start = 4.dp))
+        }
     }
+}
+
+@Composable
+private fun SectionLabel(t: String, modifier: Modifier = Modifier) =
+    RsText(t, Rs.type.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), Rs.colors.textDim, modifier.padding(bottom = 8.dp))
+
+/** Kurzfassung unter dem Namen: Downloads · Anfragen */
+private fun rightsSummary(p: RsPerson): String {
+    val dl = if (p.admin) "Admin" else if (p.eigen) "Eigene Rechte" else "Wie Standard"
+    val a = p.anfragen ?: return dl
+    val an = when {
+        a.seerrAdmin -> "Anfragen: alles"
+        !a.anfragen -> "keine Anfragen"
+        a.auto -> "fragt an, sofort genehmigt"
+        else -> "darf anfragen"
+    }
+    return "$dl · $an"
 }
 
 @Composable

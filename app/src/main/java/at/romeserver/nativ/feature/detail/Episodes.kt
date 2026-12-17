@@ -426,6 +426,8 @@ private fun BrandMark(name: String) {
             BasicText("tv", style = small.copy(fontSize = 9.sp, color = Color(0xFF6CD491)))
         }
         "TMDB" -> Box(Modifier.width(18.dp).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF90CEA1), Color(0xFF01B4E4)))))
+        // Seerr: violetter Verlauf wie das Seerr-Zeichen
+        "Seerr" -> Box(Modifier.size(12.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFFA855F7)))))
         else -> {
             val col = when (name) { "Trakt" -> Color(0xFFED2224); "TVmaze" -> Color(0xFF3C948B); else -> Color.White.copy(alpha = 0.45f) }
             Box(Modifier.size(8.dp).clip(CircleShape).background(col))

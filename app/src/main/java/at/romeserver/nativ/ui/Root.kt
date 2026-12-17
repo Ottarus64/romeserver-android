@@ -105,14 +105,15 @@ private fun SwitchCurtainHost(graph: AppGraph, content: @Composable () -> Unit) 
         to = t
         veil.snapTo(0f); pop.snapTo(0f); ring.snapTo(0f); out.snapTo(0f)
         kotlinx.coroutines.coroutineScope {
-            launch { veil.animateTo(1f, tween(240, easing = RsMotion.enter)) }
-            launch { kotlinx.coroutines.delay(90); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 320f)) }
-            launch { kotlinx.coroutines.delay(260); ring.animateTo(1f, tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            // etwas ruhiger als zuerst: man soll sehen, wer kommt
+            launch { veil.animateTo(1f, tween(320, easing = RsMotion.enter)) }
+            launch { kotlinx.coroutines.delay(130); pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 210f)) }
+            launch { kotlinx.coroutines.delay(340); ring.animateTo(1f, tween(1_100, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
             // erst wechseln, wenn der Vorhang deckt
-            launch { kotlinx.coroutines.delay(260); graph.landing = Route.Settings; graph.switchUser(t) }
+            launch { kotlinx.coroutines.delay(340); graph.landing = Route.Settings; graph.switchUser(t) }
         }
-        kotlinx.coroutines.delay(140)
-        out.animateTo(1f, tween(360, easing = RsMotion.standard))
+        kotlinx.coroutines.delay(260)
+        out.animateTo(1f, tween(480, easing = RsMotion.standard))
         to = null
         graph.switchTo.value = null
     }
@@ -279,27 +280,21 @@ fun MainScaffold(graph: AppGraph) {
     var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
-    // Hinweis, wenn die Verbindung wegfällt oder wiederkommt (in jedem Bereich, nicht nur auf Start) – kurz entprellt,
-    // damit ein Netzwechsel (WLAN → mobil) nicht zweimal meldet
-    val net by graph.conn.net.collectAsState()
+    // Verbindung: eine einzige Meldung oben (ConnectionNotice), das Zeichen am Profilbild zeigt den Weg
     val connState by graph.conn.state.collectAsState()
-    val down by graph.serverDown.collectAsState()
-    val isOff = !net || connState is at.romeserver.nativ.data.Connection.State.Offline || down
-    var wasOff by remember { mutableStateOf<Boolean?>(null) }
-    androidx.compose.runtime.LaunchedEffect(isOff) {
-        kotlinx.coroutines.delay(800)
-        val prev = wasOff
-        wasOff = isOff
-        if (prev == isOff || (prev == null && !isOff)) return@LaunchedEffect
-        toast = if (isOff) at.romeserver.nativ.design.Toast(if (!net) "Kein Netz – du bist offline" else "Server nicht erreichbar – du bist offline")
-        else at.romeserver.nativ.design.Toast("Wieder verbunden")
-    }
+    // während des Prüfens den letzten Weg behalten – das Zeichen soll nicht flackern
+    var viaTs by remember { mutableStateOf(false) }
+    (connState as? at.romeserver.nativ.data.Connection.State.Online)?.let { viaTs = it.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE }
+    if (connState is at.romeserver.nativ.data.Connection.State.Off) viaTs = false
+    val netEpoch by graph.netEpoch.collectAsState()
     BackHandler(enabled = cardMenu != null) { cardMenu = null }
     androidx.compose.runtime.CompositionLocalProvider(
         at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm,
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
+        at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
+        at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
         at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
     ) {
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
@@ -319,8 +314,8 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
-                    Route.Settings -> SettingsRoute(graph, back = { nav.back() })
-                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page)
+                    Route.Settings -> SettingsRoute(graph, back = { nav.back() }, onRights = { open(Route.Rights) })
+                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
@@ -473,32 +468,42 @@ fun MainScaffold(graph: AppGraph) {
 }
 
 /**
- * Kurzer Hinweis oben, wenn sich der Weg zum Server ändert: „Über Tailscale verbunden“ / „Wieder im Heimnetz“ (2,6 s),
- * und solange der Server nicht erreichbar ist (erst nach 1,5 s – ein kurzes Prüfen soll nicht aufblitzen).
+ * Eine Meldung oben für alle Wechsel (vorher zwei getrennte – Pille oben und Hinweis unten – meldeten dasselbe doppelt):
+ * weg → „Offline“ (erst nach 1,5 s, kurzes Prüfen blitzt nicht auf; auf der Startseite zeigt die Seite es selbst),
+ * zurück → „Wieder verbunden · Heimnetz/Tailscale“, Wegwechsel → „Über Tailscale verbunden“ / „Wieder im Heimnetz“.
+ * Der Text wechselt in der Pille weich, statt dass sie raus- und wieder hereinfährt.
  */
 @Composable
 private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boolean = false) {
     val st by graph.conn.state.collectAsStateWithLifecycle()
+    val net by graph.conn.net.collectAsStateWithLifecycle()
+    val down by graph.serverDown.collectAsStateWithLifecycle()
+    val off = !net || st is at.romeserver.nativ.data.Connection.State.Offline || (st is at.romeserver.nativ.data.Connection.State.Off && down)
+    val kind = (st as? at.romeserver.nativ.data.Connection.State.Online)?.kind
     var note by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var wasOff by remember { mutableStateOf(false) }
     var lastKind by remember { mutableStateOf<at.romeserver.nativ.data.Connection.Kind?>(null) }
-    androidx.compose.runtime.LaunchedEffect(st) {
-        when (val s = st) {
-            is at.romeserver.nativ.data.Connection.State.Online -> {
-                val before = lastKind
-                lastKind = s.kind
-                if (before != null && before != s.kind || note?.second == 3) {
-                    note = (if (s.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE) "Über Tailscale verbunden" else "Wieder im Heimnetz") to
-                        (if (s.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE) 2 else 1)
-                    kotlinx.coroutines.delay(2_600)
-                    note = null
-                } else if (note?.second != 3) note = null
-            }
-            at.romeserver.nativ.data.Connection.State.Offline -> {
-                kotlinx.coroutines.delay(1_500)
-                note = "Server nicht erreichbar – wird erneut versucht" to 3
-            }
-            else -> Unit
+    val ts = at.romeserver.nativ.data.Connection.Kind.TAILSCALE
+    androidx.compose.runtime.LaunchedEffect(off, kind) {
+        if (off) {
+            kotlinx.coroutines.delay(1_500)
+            wasOff = true
+            note = (if (!net) "Kein Netz – offline" else "Server nicht erreichbar") to 3
+            return@LaunchedEffect
         }
+        if (st is at.romeserver.nativ.data.Connection.State.Probing) return@LaunchedEffect
+        val before = lastKind
+        if (kind != null) lastKind = kind
+        val text = when {
+            wasOff -> if (kind == ts) "Wieder verbunden · über Tailscale" else if (kind != null) "Wieder verbunden · Heimnetz" else "Wieder verbunden"
+            kind != null && before != null && before != kind -> if (kind == ts) "Über Tailscale verbunden" else "Wieder im Heimnetz"
+            else -> null
+        }
+        wasOff = false
+        if (text == null) { note = null; return@LaunchedEffect }
+        note = text to (if (kind == ts) 2 else 1)
+        kotlinx.coroutines.delay(2_400)
+        note = null
     }
     val n = note?.takeUnless { homeShown && it.second == 3 }
     ConnectionPill(n?.first, n?.second ?: 0, modifier)
@@ -520,10 +525,17 @@ fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
                 .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val dot = when (shownKind) { 1 -> androidx.compose.ui.graphics.Color(0xFF2FBF71); 2 -> androidx.compose.ui.graphics.Color(0xFF5B8DEF); else -> androidx.compose.ui.graphics.Color(0xFFE5484D) }
+            val dot by androidx.compose.animation.animateColorAsState(
+                when (shownKind) { 1 -> androidx.compose.ui.graphics.Color(0xFF2FBF71); 2 -> androidx.compose.ui.graphics.Color(0xFF5B8DEF); else -> androidx.compose.ui.graphics.Color(0xFFE5484D) },
+                tween(220), label = "punkt",
+            )
             Box(Modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
             androidx.compose.foundation.layout.Spacer(Modifier.width(9.dp))
-            at.romeserver.nativ.design.RsText(shown, Rs.type.cardTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), Rs.colors.text)
+            AnimatedContent(
+                shown,
+                transitionSpec = { fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(120)) using androidx.compose.animation.SizeTransform(clip = false) },
+                label = "text",
+            ) { t -> at.romeserver.nativ.design.RsText(t, Rs.type.cardTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), Rs.colors.text) }
         }
     }
 }

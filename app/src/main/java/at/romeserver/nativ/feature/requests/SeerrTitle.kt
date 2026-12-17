@@ -557,11 +557,13 @@ fun SeerrPageContent(
                                     }
 }
             }
-            if (d.besetzung.isNotEmpty()) item(key = "cast") {
+            // Regie bzw. Erfinder vorne, dann die Besetzung (gleiche Person nur einmal)
+            val cast = (d.regiePersonen + d.besetzung).distinctBy { it.id }
+            if (cast.isNotEmpty()) item(key = "cast") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                CastRow("Besetzung", d.besetzung.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
-                            }
-}
+                    CastRow(if (d.regiePersonen.isEmpty()) "Besetzung" else "Besetzung & Mitwirkende", cast.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
+                }
+            }
             d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 34.dp)) { onCollection(s) } } }
             // Empfehlungen und Ähnliches in einer Reihe (Empfehlungen zuerst)
             val more = (ui.similar + ui.alike).distinctBy { it.art + it.tmdb }.take(20)

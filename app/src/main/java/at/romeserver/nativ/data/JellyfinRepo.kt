@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import org.jellyfin.sdk.api.client.extensions.quickConnectApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.genresApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
@@ -111,6 +112,40 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     /** Anzeigename des Kontos (für übernommene Konten, die nur Id und Token mitbringen) */
     suspend fun userName(s: Session): String? = withContext(Dispatchers.IO) {
         runCatching { jellyfin.createApi(baseUrl = s.server, accessToken = s.token).userApi.getCurrentUser().content.name }.getOrNull()
+    }
+
+    // ---- Quick Connect: anmelden ohne Passwort – Code hier zeigen, in einer angemeldeten App bestätigen (und umgekehrt) ----
+
+    /** Code anfordern: (secret, code) */
+    suspend fun quickStart(server: String): Pair<String, String> = withContext(Dispatchers.IO) {
+        val api = jellyfin.createApi(baseUrl = server)
+        val on = runCatching { api.quickConnectApi.getQuickConnectEnabled().content }.getOrDefault(false)
+        if (!on) throw LoginException("Quick Connect ist auf diesem Server ausgeschaltet (Dashboard → Allgemein).")
+        val r = try { api.quickConnectApi.initiateQuickConnect().content } catch (e: Exception) { throw LoginException("Quick Connect: " + reason(e.cause ?: e)) }
+        r.secret to r.code
+    }
+
+    /** schon bestätigt? */
+    suspend fun quickDone(server: String, secret: String): Boolean = withContext(Dispatchers.IO) {
+        jellyfin.createApi(baseUrl = server).quickConnectApi.getQuickConnectState(secret).content.authenticated
+    }
+
+    suspend fun quickLogin(server: String, secret: String): Session = withContext(Dispatchers.IO) {
+        val res = try {
+            jellyfin.createApi(baseUrl = server).userApi.authenticateWithQuickConnect(org.jellyfin.sdk.model.api.QuickConnectDto(secret)).content
+        } catch (e: Exception) { throw LoginException("Anmeldung fehlgeschlagen: " + reason(e.cause ?: e)) }
+        val token = res.accessToken ?: throw LoginException("Keine Anmeldung erhalten")
+        val u = res.user ?: throw LoginException("Kein Benutzer erhalten")
+        Session(server = server, token = token, userId = u.id.toString(), userName = u.name.orEmpty())
+    }
+
+    /** ein anderes Gerät (Fernseher …) mit dem eigenen Konto anmelden: dessen Code bestätigen */
+    suspend fun quickAuthorize(s: Session, code: String): Boolean = withContext(Dispatchers.IO) {
+        try {
+            api(s).quickConnectApi.authorizeQuickConnect(code.trim(), UUID.fromString(s.userId)).content
+        } catch (e: InvalidStatusException) {
+            if (e.status == 404) false else throw LoginException(if (e.status == 401 || e.status == 403) "Quick Connect ist auf dem Server ausgeschaltet." else "Server-Antwort ${e.status}")
+        }
     }
 
     suspend fun login(server: String, user: String, password: String): Session = withContext(Dispatchers.IO) {
@@ -424,15 +459,17 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 progress = i.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
                 played = i.userData?.played == true,
                 liked = i.userData?.likes == true,
+                // Regie (Serien: Erfinder) vorne – vorher stand sie hinten und fiel bei großer Besetzung oft weg
                 people = i.people.orEmpty()
-                    .filter { it.type == PersonKind.ACTOR || it.type == PersonKind.GUEST_STAR || it.type == PersonKind.DIRECTOR }
-                    .sortedBy { if (it.type == PersonKind.DIRECTOR) 1 else 0 }
+                    .filter { it.type == PersonKind.ACTOR || it.type == PersonKind.GUEST_STAR || it.type == PersonKind.DIRECTOR || it.type == PersonKind.CREATOR }
+                    .sortedBy { when (it.type) { PersonKind.DIRECTOR -> 0; PersonKind.CREATOR -> 1; else -> 2 } }
+                    .distinctBy { it.id }
                     .take(24)
                     .map { p ->
                         PersonCard(
                             id = p.id.toString(),
                             name = p.name.orEmpty(),
-                            role = if (p.type == PersonKind.DIRECTOR) "Regie" else p.role?.ifBlank { null },
+                            role = when (p.type) { PersonKind.DIRECTOR -> "Regie"; PersonKind.CREATOR -> "Idee"; else -> p.role?.ifBlank { null } },
                             imageUrl = p.primaryImageTag?.let { img(api, p.id, ImageType.PRIMARY, it, 240) },
                         )
                     },
@@ -461,7 +498,12 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 } else null,
                 trailerUrl = i.remoteTrailers?.firstOrNull { !it.url.isNullOrBlank() }?.url,
                 airTime = if (kind == Kind.SERIES) airTime(i) else null,
-                links = i.externalUrls.orEmpty().mapNotNull { u ->
+                // „Seerr“ vorne: öffnet die Anfrageseite in der App (Staffeln nachfragen, Probleme melden …); die Seite zeigt ihn nur mit Seerr
+                links = listOfNotNull(
+                    i.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()
+                        ?.takeIf { kind == Kind.MOVIE || kind == Kind.SERIES }
+                        ?.let { ExtLink("Seerr", "seerr:" + (if (kind == Kind.SERIES) "serie" else "film") + ":" + it) },
+                ) + i.externalUrls.orEmpty().mapNotNull { u ->
                     val url = u.url ?: return@mapNotNull null
                     val name = when (u.name?.lowercase()) {
                         "imdb" -> "IMDb"; "themoviedb", "tmdb" -> "TMDB"; "thetvdb", "tvdb" -> "TVDB"; "trakt" -> "Trakt"; "tvmaze" -> "TVmaze"

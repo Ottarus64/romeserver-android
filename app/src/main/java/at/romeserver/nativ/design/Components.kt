@@ -142,6 +142,11 @@ fun RsText(
 fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true) {
     val c = Rs.colors
     val ctx = LocalPlatformContext.current
+    // Offline gescheiterte Bilder nach dem Wiederverbinden still neu laden (die anderen bleiben unberührt)
+    val epoch = LocalNetEpoch.current
+    var failedAt by remember(url) { androidx.compose.runtime.mutableIntStateOf(-1) }
+    val retry = if (failedAt in 0 until epoch) epoch else 0
+    val nowEpoch by androidx.compose.runtime.rememberUpdatedState(epoch)
     // Liegt das Bild schon im Speicher (vorbereitete Detailseite, eben gesehene Karte), sofort im ersten Bild zeichnen.
     // AsyncImage kennt seine Größe erst nach dem Layout und zeigt ein Bild lang nur den grauen Grund – das blitzte
     // beim Öffnen jeder Seite kurz auf. Darüber liegt trotzdem AsyncImage (falls das gemerkte Bild zu klein ist).
@@ -153,14 +158,20 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true)
         if (url != null) {
             AsyncImage(
                 // schon da → ohne Überblenden (sonst würde es über dem gleichen Bild noch einmal einblenden)
-                model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).build(),
+                model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).apply { if (retry > 0) extras[RETRY] = retry }.build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
+                onError = { failedAt = nowEpoch },
+                onSuccess = { failedAt = -1 },
             )
         }
     }
 }
+
+/** zählt jedes Wiederverbinden nach „offline“ (Root stellt es bereit) – Bilder und Seiten laden dann nach */
+val LocalNetEpoch = androidx.compose.runtime.compositionLocalOf { 0 }
+private val RETRY = coil3.Extras.Key(default = 0)
 
 /** Reihen-Titel wie im Web: groß und fett, daneben klein und grau eine Angabe, rechts „Alle ›“ in der Akzentfarbe */
 @Composable

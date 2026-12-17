@@ -55,7 +55,9 @@ class Connection(context: Context) {
     data class Probe(val ok: Boolean, val ms: Long = 0, val name: String = "", val id: String = "", val why: String? = null)
 
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("rs-conn", Context.MODE_PRIVATE)
+    /** Wege gelten je Server ([select]); „rs-conn“ gehört dem ersten Server, weitere bekommen eine eigene Datei */
+    @Volatile private var prefs = app.getSharedPreferences("rs-conn", Context.MODE_PRIVATE)
+    @Volatile private var server: String? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Mutex()
 
@@ -87,6 +89,27 @@ class Connection(context: Context) {
     init {
         watchNetwork()
         if (enabled) { refreshAsync(); startLoop() }
+    }
+
+    /**
+     * Zweiter Server: Heimnetz/Tailscale sind Wege zu genau einem Server. Beim Wechsel auf ein Konto eines anderen Servers
+     * gelten dessen Wege (oder keine – dann einfach die Anmelde-Adresse); nichts von Server A wird für B benutzt.
+     */
+    fun select(serverIn: String?) {
+        val s = normalize(serverIn) ?: return
+        if (s == server) return
+        server = s
+        val main = app.getSharedPreferences("rs-conn", Context.MODE_PRIVATE)
+        val owner = main.getString("owner", null)
+        val next = when {
+            owner == null -> { main.edit { putString("owner", s) }; main }
+            owner == s -> main
+            else -> app.getSharedPreferences("rs-conn-" + Integer.toHexString(s.hashCode()), Context.MODE_PRIVATE)
+        }
+        if (next === prefs) return
+        prefs = next
+        loop?.cancel(); loop = null
+        if (enabled) { _state.value = State.Probing; startLoop(); refreshAsync(force = true) } else _state.value = State.Off
     }
 
     // ---- Einrichten ----

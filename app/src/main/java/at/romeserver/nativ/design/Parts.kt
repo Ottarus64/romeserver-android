@@ -1,5 +1,6 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -191,7 +192,23 @@ fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xB3232428)).rsPressable(onClick), contentAlignment = Alignment.Center) { content() }
 }
 
-/** Profilbild oben rechts mit kleinem Verbindungszeichen (grün = Server erreichbar), wie bisher */
+/** Weg zum Server für das Zeichen am Profilbild: false = Heimnetz/direkt, true = über Tailscale (Root stellt es bereit) */
+val LocalViaTailscale = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Tailscale-Zeichen: 3 × 3 Punkte, mittlere Reihe und unten Mitte kräftig (wie das Logo und die bisherige App) */
+@Composable
+fun TailscaleMark(color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val step = size.minDimension / 3f
+        val r = step * 0.36f
+        for (row in 0..2) for (col in 0..2) {
+            val strong = row == 1 || (row == 2 && col == 1)
+            drawCircle(color.copy(alpha = if (strong) 1f else 0.4f), r, androidx.compose.ui.geometry.Offset(step * (col + 0.5f), step * (row + 0.5f)))
+        }
+    }
+}
+
+/** Profilbild oben rechts mit kleinem Verbindungszeichen: grünes WLAN = Heimnetz, blaue Punkte = Tailscale, rote Wolke = offline */
 @Composable
 fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boolean = false, dot: Boolean = false) {
     val c = Rs.colors
@@ -202,14 +219,27 @@ fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boole
         }
         // Punkt oben rechts: Update verfügbar (Einstellungen → App)
         if (dot) Box(Modifier.align(Alignment.TopEnd).size(12.dp).clip(CircleShape).background(Color(0xFF16171A)).padding(2.dp).clip(CircleShape).background(c.accentFill))
-        // Zeichen unten rechts: grünes WLAN = verbunden, rote Wolke = Server nicht erreichbar (wie bei Afinity)
+        // Zeichen unten rechts; wechselt es, springt es kurz auf (wie bisher)
+        val mode = if (offline) 2 else if (LocalViaTailscale.current) 1 else 0
         val bg by androidx.compose.animation.animateColorAsState(if (offline) Color(0xFFE5484D) else Color(0xFF16171A), label = "netz")
         Box(
             Modifier.align(Alignment.BottomEnd).size(if (offline) 18.dp else 16.dp).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
-            if (offline) Icon(Icons.Rounded.CloudOff, "Offline", tint = Color.White, modifier = Modifier.size(11.dp))
-            else Icon(Icons.Rounded.Wifi, "Verbunden", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp))
+            androidx.compose.animation.AnimatedContent(
+                mode,
+                transitionSpec = {
+                    (androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.55f, 500f), initialScale = 0.4f) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(160))) togetherWith
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                },
+                label = "weg",
+            ) { m ->
+                when (m) {
+                    2 -> Icon(Icons.Rounded.CloudOff, "Offline", tint = Color.White, modifier = Modifier.size(11.dp))
+                    1 -> TailscaleMark(Color(0xFF6E9CF5), Modifier.size(9.dp))
+                    else -> Icon(Icons.Rounded.Wifi, "Heimnetz", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp))
+                }
+            }
         }
     }
 }

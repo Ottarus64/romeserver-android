@@ -15,7 +15,7 @@ import coil3.request.crossfade
 class AppGraph(val app: Application) {
     val sessions = SessionStore(app)
     /** Heimnetz/Tailscale: welcher Weg zum Server gerade gilt */
-    val conn = at.romeserver.nativ.data.Connection(app)
+    val conn = at.romeserver.nativ.data.Connection(app).also { it.select(sessions.session.value?.server) }
     val repo = JellyfinRepo(app, conn)
     val lang = at.romeserver.nativ.player.LangMemory(app)
     val look = at.romeserver.nativ.data.Look(app)
@@ -42,11 +42,27 @@ class AppGraph(val app: Application) {
     val hide = at.romeserver.nativ.data.HideStore(this)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
 
+    /** zählt Wiederverbindungen (offline → erreichbar): Seiten mit Fehler und gescheiterte Bilder laden dann von selbst nach */
+    val netEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)
+    init {
+        scope.launch {
+            var off = false
+            kotlinx.coroutines.flow.combine(conn.state, conn.net, serverDown) { s, n, d ->
+                !n || s is at.romeserver.nativ.data.Connection.State.Offline || (s is at.romeserver.nativ.data.Connection.State.Off && d)
+            }.collect { nowOff ->
+                if (off && !nowOff && conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) netEpoch.value++
+                if (nowOff || conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) off = nowOff
+            }
+        }
+    }
+
     /**
      * Benutzer wechseln (oder abmelden): alles, was zum bisherigen Konto gehört, vergessen – Vermittler-Angaben, vorbereitete
      * Seiten, Ausgeblendetes. Die Seiten selbst (ViewModels) hängen am Konto und fangen in Root von vorn an.
      */
     fun userChanged() {
+        // anderer Server → dessen Wege (Heimnetz/Tailscale)
+        conn.select(sessions.session.value?.server)
         rs.reset()
         preload.clear()
         hide.reset()
@@ -68,6 +84,7 @@ class AppGraph(val app: Application) {
 
     fun switchUser(s: at.romeserver.nativ.data.Session) {
         if (sessions.same(s, sessions.session.value)) return
+        conn.select(s.server)
         sessions.switch(s)
         userChanged()
     }

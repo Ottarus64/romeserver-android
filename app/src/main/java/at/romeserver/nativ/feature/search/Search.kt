@@ -549,12 +549,12 @@ private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Mo
 @Composable
 private fun PersonBubble(r: SRow, onClick: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(92.dp).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+    Column(Modifier.width(104.dp).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(100.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Person, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(34.dp))
             if (r.image != null) RsImage(r.image, Modifier.fillMaxSize())
         }
-        RsText(r.title, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), Modifier.padding(top = 8.dp), maxLines = 2, align = TextAlign.Center)
+        RsText(r.title, Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), Modifier.padding(top = 8.dp), maxLines = 2, align = TextAlign.Center)
     }
 }
 
@@ -576,22 +576,23 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
     val round = r.kind == HitKind.PERSON
     val warm = at.romeserver.nativ.feature.requests.LocalSeerrWarm.current
     Row(
-        Modifier.fillMaxWidth().rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick).padding(horizontal = 15.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick).padding(horizontal = 15.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val shape = if (round) CircleShape else RoundedCornerShape(9.dp)
-        val mod = when { wide -> Modifier.width(140.dp).aspectRatio(16f / 9f); round -> Modifier.size(72.dp); else -> Modifier.width(76.dp).aspectRatio(2f / 3f) }
+        // größer: Poster sind das, woran man einen Titel erkennt
+        val mod = when { wide -> Modifier.width(170.dp).aspectRatio(16f / 9f); round -> Modifier.size(88.dp); else -> Modifier.width(94.dp).aspectRatio(2f / 3f) }
         Box(mod.clip(shape).background(c.surface2), contentAlignment = Alignment.Center) {
             val icon = when (r.kind) { HitKind.SERIES, HitKind.EPISODE -> Icons.Rounded.Tv; HitKind.COLLECTION -> Icons.Rounded.VideoLibrary; HitKind.PERSON -> Icons.Rounded.Person; else -> Icons.Rounded.Movie }
             Icon(icon, null, tint = c.textDim.copy(alpha = 0.45f), modifier = Modifier.size(26.dp))
             if (r.image != null) RsImage(r.image, Modifier.fillMaxSize())
         }
-        Spacer(Modifier.width(15.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.text))
+            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text))
             MetaLine(r, Modifier.padding(top = 3.dp))
             r.overview?.let {
-                BasicText(it, Modifier.padding(top = 5.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textDim.copy(alpha = 0.85f)))
+                BasicText(it, Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 14.5.sp, lineHeight = 19.5.sp, color = c.textDim.copy(alpha = 0.85f)))
             }
         }
         r.seerr?.let { x ->
@@ -611,13 +612,13 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
 @Composable
 private fun MetaLine(r: SRow, modifier: Modifier) {
     val c = Rs.colors
-    val st = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = c.textDim)
+    val st = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, color = c.textDim)
     if (r.line == null && r.stars == null) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         r.line?.let { BasicText(it, style = st, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
         r.stars?.let { v ->
             if (r.line != null) BasicText("  ·  ", style = st.copy(color = c.textDim.copy(alpha = 0.6f)))
-            Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(12.dp))
+            Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(3.dp))
             BasicText(String.format(java.util.Locale.GERMAN, "%.1f", v), style = st)
         }

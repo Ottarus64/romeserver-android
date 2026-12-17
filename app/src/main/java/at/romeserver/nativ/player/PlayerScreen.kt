@@ -346,7 +346,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 }
                 // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
                 // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
-                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (ctl.hdrToSdr && !pip) HDR_DIM else 0f
+                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) HDR_DIM else SDR_DIM
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
                 // Untertitel nicht reinweiß (blenden neben dem gedämpften Bild) und beim Hellerwischen im selben Maß gedämpft
@@ -1038,5 +1038,7 @@ private val QualityIcon: ImageVector by lazy {
     }.build()
 }
 
-/** wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR) */
-private const val HDR_DIM = 0.17f
+/** wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR) – etwas dunkler als zuerst */
+private const val HDR_DIM = 0.24f
+/** normale (SDR-)Filme ebenfalls leicht gedämpft – ruhiger im Dunkeln, passt zu HDR */
+private const val SDR_DIM = 0.08f

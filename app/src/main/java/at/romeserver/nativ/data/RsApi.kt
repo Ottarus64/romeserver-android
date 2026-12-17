@@ -82,7 +82,7 @@ data class SeerrTitle(
     val genres: List<String> = emptyList(), val text: String = "", val poster: String? = null, val hinter: String? = null, val hinterGross: String? = null,
     val tagline: String = "", val fsk: String? = null, val bewertung: Double? = null, val bewertungen: SeerrRatings = SeerrRatings(),
     val status: String = "", val status4k: String = "", val jf: String? = null, val medienId: Int? = null, val laeuft: Boolean? = null,
-    val staffeln: List<SeerrSeason>? = null, val besetzung: List<SeerrCast> = emptyList(), val regie: List<String> = emptyList(),
+    val staffeln: List<SeerrSeason>? = null, val besetzung: List<SeerrCast> = emptyList(), val regie: List<String> = emptyList(), val regiePersonen: List<SeerrCast> = emptyList(),
     val studio: List<String> = emptyList(), val erschienen: String? = null, val kino: String? = null, val digital: String? = null,
     val naechste: SeerrNext? = null, val zustand: String? = null, val folgen: Int? = null, val anbieter: List<SeerrProvider> = emptyList(),
     val trailer: String? = null, val arr: SeerrArr? = null, val anfragen: List<SeerrTitleReq> = emptyList(), val verknuepft: Boolean = false,
@@ -134,8 +134,17 @@ data class RsDownloads(
 )
 
 // ---- Rechte (Admin) ----
-@Serializable data class RsPerson(val id: String = "", val name: String = "", val admin: Boolean = false, val bild: String? = null, val eigen: Boolean = false, val rechte: RsRechte = RsRechte())
-@Serializable data class RsRights(val standard: RsRechte = RsRechte(), val personen: List<RsPerson> = emptyList())
+/** Anfrage-Rechte einer Person – liegen in Seerr (da = hat dort ein Konto; seerrAdmin = dort Admin, nicht änderbar) */
+@Serializable data class RsAnfrageRechte(
+    val da: Boolean = false, val seerrAdmin: Boolean = false,
+    val anfragen: Boolean = false, val vierk: Boolean = false, val auto: Boolean = false, val verwalten: Boolean = false,
+)
+@Serializable data class RsPerson(
+    val id: String = "", val name: String = "", val admin: Boolean = false, val bild: String? = null, val eigen: Boolean = false,
+    val rechte: RsRechte = RsRechte(), val anfragen: RsAnfrageRechte? = null,
+)
+/** seerr: null = Vermittler kennt Anfrage-Rechte noch nicht (vor Schnittstelle 8), false = kein Seerr eingerichtet */
+@Serializable data class RsRights(val standard: RsRechte = RsRechte(), val personen: List<RsPerson> = emptyList(), val seerr: Boolean? = null)
 
 /** Fehler des Vermittlers (status 0 = nicht erreichbar) – message ist schon für Menschen formuliert */
 class RsError(val status: Int, message: String) : IOException(message)
