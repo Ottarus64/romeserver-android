@@ -723,8 +723,6 @@ fun Controls(
         if (ui.intro) {
             // Intro: keine Zeitleiste (sie gehört zum Film), nur ein ruhiger Hinweis
             Row(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 32.dp, bottom = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Rs.colors.accent))
-                Spacer(Modifier.width(10.dp))
                 RsText("Intro wird abgespielt", Rs.type.button.copy(fontSize = 16.sp), Color.White.copy(alpha = 0.9f))
             }
         } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, end = 28.dp, bottom = 12.dp)) {

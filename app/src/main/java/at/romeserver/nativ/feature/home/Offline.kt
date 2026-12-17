@@ -93,14 +93,6 @@ fun OfflineContent(
                 },
                 TextStyle(fontSize = 16.sp, lineHeight = 23.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 4, align = TextAlign.Center,
             )
-            // leiser Hinweis, dass weiter geprüft wird: ein Punkt, der ruhig atmet
-            Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                val t = rememberInfiniteTransition(label = "atmen")
-                val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "a")
-                Box(Modifier.size(7.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(c.accentText))
-                Spacer(Modifier.width(8.dp))
-                RsText(if (checking) "Wird geprüft …" else "Wird im Hintergrund weiter versucht", TextStyle(fontSize = 13.5.sp), c.textDim)
-            }
             Spacer(Modifier.height(26.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
