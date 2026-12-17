@@ -292,7 +292,9 @@ fun MainScaffold(graph: AppGraph) {
     }
     val offAll by graph.offline.all.collectAsState()
     val offMine = remember(offAll) { graph.offline.mine(offAll) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { graph.offline.watch(); graph.offline.sync() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { graph.offline.migrate(); graph.offline.watch(); graph.offline.sync(); graph.offline.pullServer() }
+    // Benachrichtigung für den Download-Fortschritt (Android 13+ fragt einmal)
+    val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     BackHandler(enabled = editHome) { editHome = false }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
@@ -340,6 +342,7 @@ fun MainScaffold(graph: AppGraph) {
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })
                     Route.OnDevice -> at.romeserver.nativ.feature.offline.DownloadsRoute(graph, open, back = { nav.back() })
+                    Route.OfflineSettings -> at.romeserver.nativ.feature.offline.DownloadSettingsRoute(graph, back = { nav.back() })
                     Route.Calendar -> at.romeserver.nativ.feature.requests.CalendarRoute(graph, open, openSeerr, back = { nav.back() })
                     is Route.Person -> at.romeserver.nativ.feature.person.PersonRoute(graph, r, open, back = { nav.back() })
                     is Route.Seerr -> at.romeserver.nativ.feature.requests.SeerrRoute(graph, r, open, back = { nav.back() }, home = { nav.home() })
@@ -481,9 +484,14 @@ fun MainScaffold(graph: AppGraph) {
             val cur = a?.takeIf { it.seasonId == null }?.let { x -> offMine.firstOrNull { it.id == x.id } }
             at.romeserver.nativ.feature.offline.DownloadSheet(
                 dlOffer, cur, remember(dlAsk) { graph.offline.freeBytes() }, graph.offline.wifiOnly,
+                ladder = graph.offline.ladder(),
                 onStart = { spec, name ->
                     val s = graph.sessions.session.value
                     val o = dlOffer
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
+                            graph.app, android.Manifest.permission.POST_NOTIFICATIONS,
+                        ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) runCatching { notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
                     if (s != null && o != null) {
                         graph.offline.start(s, o.ids, spec, name)
                         toast = at.romeserver.nativ.design.Toast(if (o.count > 1) "${o.count} Folgen werden geladen" else "Wird heruntergeladen")

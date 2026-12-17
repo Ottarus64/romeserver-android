@@ -844,7 +844,14 @@ class ScreensTest {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
         at.romeserver.nativ.feature.offline.DownloadSheet(
             at.romeserver.nativ.data.OfflineOffer("Mit dem Rücken zur Wand", 3_561_000, 1_200_000_000, 1, listOf("1"), "h264", 1280, 720, 2_600_000, ""),
-            null, 38_000_000_000, true, { _, _ -> }, {}, {}, startPick = "sparsam",
+            null, 38_000_000_000, true, { _, _ -> }, {}, {}, startPick = "s2",
+        )
+    }
+
+    @Test fun downloadSettings() = shot("77-download-einstellungen") {
+        at.romeserver.nativ.feature.offline.DownloadSettingsContent(
+            at.romeserver.nativ.data.OfflineLadder.DEFAULT, at.romeserver.nativ.feature.offline.LadderFrom.ADMIN, hasServer = true, admin = true,
+            wifiOnly = true, msg = null, {}, {}, {}, {}, {}, {}, startOpen = 1,
         )
     }
 

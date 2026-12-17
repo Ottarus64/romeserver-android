@@ -177,7 +177,11 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             "Version=\"${q(a.clientInfo.version)}\", Token=\"${s.token}\""
     }
 
-    private val plain by lazy { okhttp3.OkHttpClient.Builder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build() }
+    // über den gerade gültigen Weg (Heimnetz/Tailscale) – sonst hing es nach einem Wechsel an der alten Adresse
+    private val plain by lazy {
+        okhttp3.OkHttpClient.Builder().apply { conn?.let { addInterceptor(it.rewrite) } }
+            .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
 
     /** kleine Datei laden (Untertitel, Bild) */
     suspend fun fetchTo(s: Session, url: String, out: java.io.File): Boolean = withContext(Dispatchers.IO) {

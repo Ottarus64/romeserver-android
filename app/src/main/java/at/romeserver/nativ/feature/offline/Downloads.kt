@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,21 +128,21 @@ fun originalLabel(o: OfflineOffer): String = listOfNotNull(
 ).joinToString(" · ")
 
 /**
- * Blatt „Herunterladen“ (zustandslos bis auf die Auswahl): Original und genau drei Stufen (Hoch, Mittel, Sparsam – die
- * kleinste 720p), jeweils mit Größe. Erst „Herunterladen“ startet. Liegt der Titel schon auf dem Gerät: was und wie groß,
+ * Blatt „Herunterladen“ (zustandslos bis auf die Auswahl): Original und genau drei Stufen (wie eingestellt – Einstellungen →
+ * Downloads; Standard Hoch/Mittel 1080p, Sparsam 720p), jeweils mit Größe. Erst „Herunterladen“ startet. Liegt der Titel schon auf dem Gerät: was und wie groß,
  * und Löschen. offer = null → lädt noch.
  */
 @Composable
 fun DownloadSheet(
     offer: OfflineOffer?, current: OfflineEntry?, free: Long, wifiOnly: Boolean,
     onStart: (OfflineSpec, String) -> Unit, onDelete: () -> Unit, onAll: () -> Unit,
-    startPick: String = "mittel",
+    startPick: String = "s1", ladder: at.romeserver.nativ.data.OfflineLadder = at.romeserver.nativ.data.OfflineLadder.DEFAULT,
 ) {
     val c = Rs.colors
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val presets = remember(offer) { offer?.let(::offlinePresets).orEmpty() }
+    val presets = remember(offer, ladder) { offer?.let { offlinePresets(it, ladder) }.orEmpty() }
     var pick by remember(offer) { mutableStateOf(startPick) }
     val runMs = offer?.runMs ?: 0L
     val chosen: Pair<OfflineSpec, String>? = if (pick == "original") OfflineSpec.ORIGINAL to "Original"
@@ -235,6 +236,7 @@ private fun Option(name: String, sub: String, size: String, on: Boolean, onClick
 
 @Composable
 fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
+    LaunchedEffect(Unit) { graph.offline.pullServer() }
     val all by graph.offline.all.collectAsStateWithLifecycle()
     val session by graph.sessions.session.collectAsStateWithLifecycle()
     val mine = remember(all, session) { graph.offline.mine(all) }
@@ -247,6 +249,7 @@ fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
         onDelete = graph.offline::delete,
         onRetry = graph.offline::retry,
         back = back,
+        onSettings = { open(Route.OfflineSettings) },
     )
 }
 
@@ -258,6 +261,7 @@ fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
 fun DownloadsContent(
     list: List<OfflineEntry>, used: Long, free: Long, wifiOnly: Boolean,
     onWifi: () -> Unit, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit, back: () -> Unit,
+    onSettings: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -267,7 +271,11 @@ fun DownloadsContent(
     val shows = list.filter { it.done && it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp)) {
         item(key = "kopf") {
-            at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem Gerät · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp))
+            at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem Gerät · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp)) {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface).rsPressable(onSettings), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Tune, "Download-Einstellungen", tint = c.text, modifier = Modifier.size(21.dp))
+                }
+            }
         }
         item(key = "platz") { StorageCard(list.count { it.done }, used, free, wifiOnly, onWifi) }
         if (list.isEmpty()) item(key = "leer") {

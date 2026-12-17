@@ -52,6 +52,8 @@ sealed interface Route {
     data object Rights : Route { override val key = "rights" }
     /** auf das Gerät Geladenes (offline abspielbar) */
     data object OnDevice : Route { override val key = "geraet" }
+    /** Download-Einstellungen (Stufen, Codecs, Datenraten; Admin für alle) */
+    data object OfflineSettings : Route { override val key = "geraet-einst" }
 
     /** Kalender: neue Folgen der eigenen Serien und Angefragtes, das bald erscheint */
     data object Calendar : Route { override val key = "calendar" }

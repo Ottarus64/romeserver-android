@@ -1,8 +1,6 @@
 package at.romeserver.nativ.data
 
-import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,15 +28,18 @@ import java.io.File
  * maxW 0 = Auflösung wie das Original. Bitraten in bit/s.
  */
 @Immutable @Serializable
-data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoBps: Int = 0, val audioBps: Int = 192_000, val channels: Int = 2) {
+data class OfflineSpec(
+    val codec: String = "orig", val maxW: Int = 0, val videoBps: Int = 0, val audioBps: Int = 192_000, val channels: Int = 2,
+    val audioCodec: String = "aac",
+) {
     val original get() = codec == "orig"
 
     /** geschätzte Größe bei dieser Laufzeit (Original: unbekannt → 0) */
     fun estimate(runMs: Long): Long = if (original) 0 else (videoBps.toLong() + audioBps) * runMs / 8_000
 
     fun label(): String = if (original) "Original" else listOfNotNull(
-        when (codec) { "hevc" -> "HEVC"; "h264" -> "H.264"; else -> null },
         when (maxW) { 0 -> "Auflösung wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
+        when (codec) { "hevc" -> "HEVC"; "h264" -> "H.264"; "av1" -> "AV1"; else -> null },
         mbit(videoBps),
         if (channels > 2) "5.1" else null,
     ).joinToString(" · ")
@@ -50,23 +51,43 @@ data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoB
 }
 
 /**
- * Stufen wie bei Neptune (Hoch 1080p/8 Mbit, Mittel 720p/4 Mbit) – aber an die Quelle angepasst: nie mehr Datenrate als
- * das Original hat (sonst wäre „Hoch“ größer als die Datei selbst), und weg, wenn sie nicht mindestens ein Viertel Platz sparen.
+ * Eine Download-Stufe, wie man sie einstellt (Einstellungen → Downloads): Höchstbreite (3840/1920/1280), Bild-Datenrate,
+ * Bild-Codec („auto“ = HEVC, wenn der Server darf, sonst H.264), Ton-Codec, -Datenrate und -Kanäle.
  */
+@Immutable @Serializable
+data class OfflineStep(
+    val name: String, val maxW: Int, val videoBps: Int, val videoCodec: String = "auto",
+    val audioCodec: String = "aac", val audioBps: Int = 192_000, val channels: Int = 2,
+)
+
+/** Die drei Stufen (immer drei) und ob Untertitel mitgeladen werden. Kommt vom Admin (für alle) oder ist die eigene. */
+@Immutable @Serializable
+data class OfflineLadder(val steps: List<OfflineStep>, val subs: Boolean = true) {
+    companion object {
+        /** wie bei Neptune, aber 720p nur ganz unten: Hoch 1080p/8 Mbit, Mittel 1080p/4 Mbit, Sparsam 720p/2 Mbit */
+        val DEFAULT = OfflineLadder(listOf(
+            OfflineStep("Hoch", 1920, 8_000_000, audioBps = 384_000, channels = 6),
+            OfflineStep("Mittel", 1920, 4_000_000, audioBps = 192_000, channels = 2),
+            OfflineStep("Sparsam", 1280, 2_000_000, audioBps = 128_000, channels = 2),
+        ))
+    }
+}
+
 @Immutable
 data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpec)
 
-fun offlinePresets(o: OfflineOffer): List<OfflinePreset> {
-    // immer genau drei Stufen, die kleinste in 720p; jede höchstens ein Teil der Datenrate des Originals (sonst wäre eine
-    // Stufe größer als die Datei selbst) – bei einer kleinen Quelle rücken alle drei entsprechend nach unten
-    val src = o.srcVideoBps.takeIf { it > 0 } ?: Int.MAX_VALUE
-    fun bps(want: Int, share: Double) = (minOf(want.toLong(), (src * share).toLong()).toInt() / 250_000 * 250_000).coerceAtLeast(750_000)
-    fun w(target: Int) = if (o.srcWidth in 1..target) 0 else target
-    return listOf(
-        OfflinePreset("hoch", "Hoch", OfflineSpec("auto", w(1920), bps(8_000_000, 0.8), 384_000, 6)),
-        OfflinePreset("mittel", "Mittel", OfflineSpec("auto", w(1280), bps(4_000_000, 0.55), 192_000, 2)),
-        OfflinePreset("sparsam", "Sparsam", OfflineSpec("auto", w(1280), bps(2_000_000, 0.3), 128_000, 2)),
-    )
+/**
+ * Die Stufen für einen Titel: nie mehr Datenrate als 90 % des Originals (sonst wäre eine Stufe größer als die Datei
+ * selbst), nie höher aufgelöst als das Original – bei einer kleinen Quelle rücken sie entsprechend nach unten.
+ */
+fun offlinePresets(o: OfflineOffer, ladder: OfflineLadder = OfflineLadder.DEFAULT): List<OfflinePreset> {
+    val src = o.srcVideoBps.takeIf { it > 0 }?.let { (it * 0.9).toLong() } ?: Long.MAX_VALUE
+    return ladder.steps.take(3).mapIndexed { i, st ->
+        // je tiefer die Stufe, desto deutlicher unter dem Original (sonst wären bei kleinen Dateien alle drei gleich)
+        val share = listOf(1.0, 0.6, 0.35).getOrElse(i) { 0.35 }
+        val bps = (minOf(st.videoBps.toLong(), (src * share).toLong()).toInt() / 250_000 * 250_000).coerceAtLeast(750_000)
+        OfflinePreset("s$i", st.name, OfflineSpec(st.videoCodec, if (o.srcWidth in 1..st.maxW) 0 else st.maxW, bps, st.audioBps, st.channels, st.audioCodec))
+    }
 }
 
 @Immutable @Serializable
@@ -86,6 +107,8 @@ data class OfflineEntry(
     val posMs: Long = 0, val played: Boolean = false, val dirty: Boolean = false,
     /** warum es gerade steht („Wartet auf WLAN“ …) bzw. woran es scheiterte */
     val note: String? = null,
+    /** Pfad am Server (ohne Adresse) – geladen wird über den gerade gültigen Weg (Heimnetz/Tailscale) */
+    val path: String = "",
 ) {
     val done get() = state == "fertig"
     /** wie geladen: „Original“, „H.264 · 720p · 4 Mbit/s“ (ältere Einträge: frühere Stufennamen) */
@@ -117,13 +140,50 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
     private val dir = File(app.filesDir, "offline").apply { mkdirs() }
     private val list = File(dir, "liste.json")
-    private val dm = app.getSystemService(DownloadManager::class.java)
     private val prefs = app.getSharedPreferences("rs-offline", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     private val _all = MutableStateFlow(read())
     /** alle Downloads auf dem Gerät (jedes Konto) */
     val all: StateFlow<List<OfflineEntry>> = _all
+
+    // ---- Stufen (Einstellungen → Downloads) ----
+
+    private val _ladderMine = MutableStateFlow(runCatching { json.decodeFromString<OfflineLadder>(prefs.getString("stufen", null)!!) }.getOrNull())
+    /** eigene Stufen (null = keine eigenen) */
+    val ladderMine: StateFlow<OfflineLadder?> = _ladderMine
+    private val _ladderServer = MutableStateFlow(runCatching { json.decodeFromString<OfflineLadder>(prefs.getString("stufen-server", null)!!) }.getOrNull())
+    /** vom Admin für alle vorgegeben (über den Vermittler; zuletzt bekannt) */
+    val ladderServer: StateFlow<OfflineLadder?> = _ladderServer
+
+    /** was gilt: eigene, sonst die des Admins, sonst die eingebauten */
+    fun ladder(): OfflineLadder = _ladderMine.value ?: _ladderServer.value ?: OfflineLadder.DEFAULT
+
+    fun setMine(l: OfflineLadder?) {
+        _ladderMine.value = l
+        prefs.edit().apply { if (l == null) remove("stufen") else putString("stufen", json.encodeToString(l)) }.apply()
+    }
+
+    /** Vorgabe des Admins holen (Vermittler ab Schnittstelle 9) */
+    suspend fun pullServer() {
+        runCatching {
+            val raw = graph.rs.raw("GET", "/offline-stufen")
+            val o = json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+            val st = o?.get("stufen")
+            val l = if (st == null || st is kotlinx.serialization.json.JsonNull) null else json.decodeFromJsonElement(OfflineLadder.serializer(), st)
+            _ladderServer.value = l
+            prefs.edit().apply { if (l == null) remove("stufen-server") else putString("stufen-server", json.encodeToString(l)) }.apply()
+        }.onFailure { Timber.d(it, "Download-Stufen vom Vermittler") }
+    }
+
+    /** Admin: Stufen für alle festlegen (null = Vorgabe entfernen) */
+    suspend fun pushServer(l: OfflineLadder?): Boolean = runCatching {
+        val body = if (l == null) "{\"stufen\":null}" else "{\"stufen\":" + json.encodeToString(l) + "}"
+        graph.rs.raw("PUT", "/offline-stufen", body)
+        _ladderServer.value = l
+        prefs.edit().apply { if (l == null) remove("stufen-server") else putString("stufen-server", json.encodeToString(l)) }.apply()
+        true
+    }.onFailure { Timber.w(it, "Download-Stufen für alle") }.getOrDefault(false)
 
     /** nur über WLAN laden (Standard) */
     var wifiOnly: Boolean
@@ -201,12 +261,13 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val src = item.mediaSources?.firstOrNull() ?: return
         val base = graph.conn.current() ?: s.server
         val iid = item.id.toString().replace("-", "")
+        val subsWanted = ladder().subs
         val audio = pickAudio(item, src)
         val ext = if (q.original) src.path?.substringAfterLast('.', "mkv")?.takeIf { it.length in 2..4 } ?: "mkv" else "mkv"
-        val url = if (q.original) "$base/Items/$iid/Download" else buildString {
-            append("$base/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
-            // HEVC, wenn der Server darf, sonst H.264 (er nimmt den ersten, den er kodieren kann)
-            append("&videoCodec=${if (q.codec == "auto") "hevc,h264" else q.codec}&audioCodec=aac&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
+        val path = if (q.original) "/Items/$iid/Download" else buildString {
+            append("/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
+            // „auto“: HEVC, wenn der Server darf, sonst H.264 (er nimmt den ersten, den er kodieren kann)
+            append("&videoCodec=${if (q.codec == "auto") "hevc,h264" else q.codec}&audioCodec=${q.audioCodec}&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
             append("&videoBitRate=${q.videoBps}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
             if (q.maxW > 0) append("&maxWidth=${q.maxW}")
             append("&h264-profile=high&h264-level=41&hevc-profile=main&hevc-level=150")
@@ -220,21 +281,10 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val run = (item.runTimeTicks ?: 0L) / 10_000L
         val est = if (q.original) src.size ?: 0L else q.estimate(run)
         val title = item.name.orEmpty()
-        val req = DownloadManager.Request(Uri.parse(url))
-            .addRequestHeader("Authorization", graph.repo.authHeader(s))
-            .setTitle(if (item.seriesName != null) "${item.seriesName} · $title" else title)
-            .setDescription("Romeserver · $name")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            // „nur WLAN“ über die Netzart – nicht über „getaktet“: viele WLANs (Hotspot, manche Router) gelten als getaktet,
-            // dann wartete der Download dort für immer
-            .apply { if (wifiOnly) setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI) }
-            .setAllowedOverRoaming(false)
-            .setDestinationInExternalFilesDir(app, "Offline", fname)
-        val dmId = dm.enqueue(req)
         // Untertitel (Text) als eigene Dateien; beim Original nur die, die neben der Datei liegen (eingebettete sind drin)
         val subDir = File(dir, "sub").apply { mkdirs() }
         val subs = src.mediaStreams.orEmpty().filter { st ->
-            st.type == MediaStreamType.SUBTITLE && st.isTextSubtitleStream && (!q.original || st.isExternal)
+            subsWanted && st.type == MediaStreamType.SUBTITLE && st.isTextSubtitleStream && (!q.original || st.isExternal)
         }.mapNotNull { st ->
             val f = File(subDir, "$iid-${st.index}.srt")
             val ok = graph.repo.fetchTo(s, "$base/Videos/$iid/${src.id}/Subtitles/${st.index}/Stream.srt", f)
@@ -250,7 +300,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val e = OfflineEntry(
             id = item.id.toString(), owner = owner(s), kind = if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.EPISODE) "folge" else "film",
             title = title, series = item.seriesName, seriesId = item.seriesId?.toString(), season = item.parentIndexNumber, episode = item.indexNumber,
-            year = item.productionYear, quality = if (q.original) "original" else "eigen", spec = q, label = name, file = File(outDir, fname).path, dm = dmId, estimate = est, added = System.currentTimeMillis(),
+            year = item.productionYear, quality = if (q.original) "original" else "eigen", spec = q, label = name, file = File(outDir, fname).path, path = path, estimate = est, added = System.currentTimeMillis(),
             runMs = run, poster = poster, subs = subs, posMs = (item.userData?.playbackPositionTicks ?: 0L) / 10_000L, played = item.userData?.played == true,
         )
         synchronized(this) { write(_all.value.filterNot { it.id == e.id && it.owner == e.owner } + e) }
@@ -292,61 +342,141 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
 
     // ---- Beobachten ----
 
-    private var watcher: Job? = null
+    // ---- Laden (eigener Downloader) ----
+    //
+    // Nicht mehr über den Download-Dienst von Android: der holte die Datei über eine feste Adresse – unterwegs (Tailscale)
+    // kam er an die Heimadresse nicht heran und stand für immer bei 0. Jetzt lädt die App selbst, über den gerade gültigen
+    // Weg (Wechsel Heimnetz ↔ Tailscale mitten im Download inklusive), setzt nach Abbrüchen an derselben Stelle fort
+    // (Original; umgewandelte Dateien beginnen neu) und läuft als Vordergrund-Dienst weiter, wenn die App zu ist.
 
-    /** Stand der laufenden Downloads beim Download-Dienst abfragen (solange welche laufen) */
+    private val http by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .addInterceptor(graph.conn.rewrite)
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            // umgewandelte Dateien: der Server rechnet erst, bevor Daten kommen
+            .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
+    private var runner: Job? = null
+
+    /** Warteschlange anstoßen: Dienst starten (hält die App am Leben) – geht das nicht (App im Hintergrund), gleich hier */
     fun watch() {
-        if (watcher?.isActive == true) return
-        watcher = scope.launch {
+        if (_all.value.none { it.state == "laedt" }) return
+        val started = runCatching {
+            androidx.core.content.ContextCompat.startForegroundService(app, android.content.Intent(app, OfflineService::class.java))
+        }.isSuccess
+        if (!started) runQueue()
+    }
+
+    /** vom Dienst (oder direkt): alle wartenden nacheinander laden; fertig, wenn nichts mehr wartet */
+    fun runQueue(onProgress: (OfflineEntry?) -> Unit = {}): Job {
+        runner?.takeIf { it.isActive }?.let { return it }
+        return scope.launch {
             while (isActive) {
-                val running = _all.value.filter { it.state == "laedt" }
-                if (running.isEmpty()) break
-                running.forEach { e -> poll(e) }
-                delay(1_000)
+                val e = _all.value.filter { it.state == "laedt" && it.path.isNotEmpty() }.minByOrNull { it.added } ?: break
+                if (wifiOnly && !onWifi()) {
+                    _all.value.filter { it.state == "laedt" }.forEach { x -> update(x.id, x.owner) { it.copy(note = "Wartet auf WLAN") } }
+                    Timber.i("Downloads warten auf WLAN")
+                    break
+                }
+                onProgress(e)
+                fetch(e)
+            }
+            onProgress(null)
+        }.also { runner = it }
+    }
+
+    /** im WLAN (oder Ethernet)? – auch hinter Tailscale (VPN), dann zählt das Netz darunter */
+    private fun onWifi(): Boolean {
+        val cm = app.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.any { n ->
+            val c = cm.getNetworkCapabilities(n) ?: return@any false
+            c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                (c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
+    }
+
+    private suspend fun fetch(e0: OfflineEntry) {
+        val s = graph.sessions.accounts.value.firstOrNull { owner(it) == e0.owner }
+        if (s == null) { update(e0.id, e0.owner) { it.copy(state = "fehler", note = "Konto nicht mehr angemeldet") }; return }
+        val f = File(e0.file).apply { parentFile?.mkdirs() }
+        val resumable = e0.spec?.original != false
+        var tries = 0
+        while (true) {
+            val e = _all.value.firstOrNull { it.id == e0.id && it.owner == e0.owner && it.state == "laedt" } ?: return   // gelöscht/abgebrochen
+            val have = if (resumable && f.exists()) f.length() else 0L
+            val base = graph.conn.current() ?: s.server
+            val req = okhttp3.Request.Builder().url(base + e.path).header("Authorization", graph.repo.authHeader(s))
+                .apply { if (have > 0) header("Range", "bytes=$have-") }.build()
+            try {
+                update(e.id, e.owner) { it.copy(note = if (tries == 0 && have == 0L) "Startet …" else null) }
+                http.newCall(req).execute().use { r ->
+                    if (r.code == 416 && have > 0) return@use      // schon ganz da
+                    if (!r.isSuccessful) {
+                        val note = when (r.code) {
+                            401, 403 -> "Keine Berechtigung zum Herunterladen (Jellyfin: „Herunterladen erlauben“)"
+                            404 -> "Am Server nicht gefunden"
+                            else -> null
+                        }
+                        if (note != null) { update(e.id, e.owner) { it.copy(state = "fehler", note = note) }; Timber.w("Download %s: HTTP %d", e.title, r.code); return }
+                        throw java.io.IOException("HTTP ${r.code}")
+                    }
+                    val body = r.body ?: throw java.io.IOException("leer")
+                    val append = r.code == 206 && have > 0
+                    val len = body.contentLength()
+                    val total = if (len > 0) (if (append) have + len else len) else 0L
+                    Timber.i("Download %s: %s ab %d (%s)", e.title, if (append) "weiter" else "neu", have, if (total > 0) "$total B" else "Länge offen")
+                    java.io.FileOutputStream(f, append).use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        val inp = body.byteStream()
+                        var got = if (append) have else 0L
+                        var last = 0L
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            got += n
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - last > 500) {
+                                last = now
+                                // abgebrochen (gelöscht)? dann aufhören
+                                if (_all.value.none { it.id == e.id && it.owner == e.owner && it.state == "laedt" }) return
+                                val g = got
+                                update(e.id, e.owner) { it.copy(bytes = g, total = total, note = null) }
+                            }
+                        }
+                    }
+                }
+                val len = f.length()
+                update(e.id, e.owner) { it.copy(state = "fertig", bytes = len, total = len, note = null) }
+                Timber.i("Download fertig: %s (%d B)", e.title, len)
+                return
+            } catch (x: java.io.IOException) {
+                tries++
+                Timber.w(x, "Download %s unterbrochen (%d.)", e.title, tries)
+                if (tries >= 8) { update(e.id, e.owner) { it.copy(state = "fehler", note = "Verbindung zum Server abgebrochen") }; return }
+                update(e.id, e.owner) { it.copy(note = "Verbindung unterbrochen – versucht es erneut") }
+                graph.conn.refreshAsync(force = true)
+                delay(minOf(30_000L, 2_000L * tries * tries))
+                if (wifiOnly && !onWifi()) { update(e.id, e.owner) { it.copy(note = "Wartet auf WLAN") }; return }
             }
         }
     }
 
-    private fun poll(e: OfflineEntry) {
-        val c = runCatching { dm.query(DownloadManager.Query().setFilterById(e.dm)) }.getOrNull()
-        if (c == null || !c.moveToFirst()) { c?.close(); if (!File(e.file).exists()) update(e.id, e.owner) { it.copy(state = "fehler") }; return }
-        c.use {
-            val st = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val got = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val tot = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0)
-            when (st) {
-                DownloadManager.STATUS_SUCCESSFUL -> update(e.id, e.owner) { x -> x.copy(state = "fertig", bytes = File(x.file).length(), total = File(x.file).length()) }
-                DownloadManager.STATUS_FAILED -> {
-                    val why = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                    Timber.w("Download %s gescheitert (%d)", e.title, why)
-                    val note = when (why) {
-                        401, 403 -> "Keine Berechtigung zum Herunterladen"
-                        404 -> "Am Server nicht gefunden"
-                        in 500..599 -> "Server-Fehler ($why)"
-                        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Zu wenig Speicher"
-                        DownloadManager.ERROR_CANNOT_RESUME, DownloadManager.ERROR_HTTP_DATA_ERROR -> "Verbindung abgebrochen"
-                        else -> null
-                    }
-                    update(e.id, e.owner) { x -> x.copy(state = "fehler", note = note) }
-                }
-                else -> {
-                    // steht er? sagen, warum
-                    val note = if (st == DownloadManager.STATUS_PAUSED) when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))) {
-                        DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Wartet auf WLAN"
-                        DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Wartet auf Netz"
-                        DownloadManager.PAUSED_WAITING_TO_RETRY -> "Versucht es gleich erneut"
-                        else -> "Pausiert"
-                    } else if (st == DownloadManager.STATUS_PENDING) "In der Warteschlange" else null
-                    if (got != e.bytes || tot != e.total || note != e.note) update(e.id, e.owner) { x -> x.copy(bytes = got, total = tot, note = note) }
-                }
-            }
+    /** beim Start: Downloads aus dem alten Weg (Download-Dienst von Android) neu anstoßen */
+    fun migrate() {
+        _all.value.filter { it.state == "laedt" && (it.dm >= 0 || it.path.isEmpty()) }.forEach { e ->
+            runCatching { if (e.dm >= 0) app.getSystemService(android.app.DownloadManager::class.java)?.remove(e.dm) }
+            update(e.id, e.owner) { it.copy(state = "fehler", dm = -1, note = "Bitte neu starten (antippen)") }
         }
     }
 
     // ---- Löschen ----
 
     fun delete(e: OfflineEntry) {
-        runCatching { if (e.dm >= 0) dm.remove(e.dm) }
+        runCatching { if (e.dm >= 0) app.getSystemService(android.app.DownloadManager::class.java)?.remove(e.dm) }
         File(e.file).delete()
         e.subs.forEach { File(it.file).delete() }
         // Bild und Angaben nur weg, wenn kein anderes Konto denselben Titel hat

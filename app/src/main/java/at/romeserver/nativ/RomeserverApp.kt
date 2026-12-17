@@ -54,6 +54,11 @@ class AppGraph(val app: Application) {
         prefs.edit().putString("rs-home-rows", r.joinToString(",")).apply()
     }
 
+    init {
+        // wieder Netz (z. B. zurück im WLAN): wartende Downloads weiter
+        scope.launch { conn.net.collect { if (it) runCatching { offline.watch() } } }
+    }
+
     /** zählt Wiederverbindungen (offline → erreichbar): Seiten mit Fehler und gescheiterte Bilder laden dann von selbst nach */
     val netEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)
     init {
