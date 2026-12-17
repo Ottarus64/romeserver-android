@@ -49,7 +49,7 @@ data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoB
 
 /**
  * Stufen wie bei Neptune (Hoch 1080p/8 Mbit, Mittel 720p/4 Mbit) – aber an die Quelle angepasst: nie mehr Datenrate als
- * das Original hat (sonst wäre „Hoch“ größer als die Datei selbst), und weg, wenn sie kaum Platz sparen würden.
+ * das Original hat (sonst wäre „Hoch“ größer als die Datei selbst), und weg, wenn sie nicht mindestens ein Viertel Platz sparen.
  */
 @Immutable
 data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpec)
@@ -62,7 +62,7 @@ fun offlinePresets(o: OfflineOffer): List<OfflinePreset> = listOf(
     val cap = if (o.srcVideoBps > 0) (o.srcVideoBps * 0.8).toInt() else Int.MAX_VALUE
     val sp = p.spec.copy(videoBps = minOf(p.spec.videoBps, cap).coerceAtLeast(1_000_000), maxW = if (o.srcWidth in 1..p.spec.maxW) 0 else p.spec.maxW)
     val est = sp.estimate(o.runMs)
-    if (o.originalBytes > 0 && est > o.originalBytes * 0.85) null else p.copy(spec = sp)
+    if (o.originalBytes > 0 && est > o.originalBytes * 0.75) null else p.copy(spec = sp)
 }
 
 @Immutable @Serializable
