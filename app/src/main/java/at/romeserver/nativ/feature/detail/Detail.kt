@@ -568,8 +568,8 @@ private fun Actions(
         PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
         d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
         if (d.kind == Kind.SERIES) CircleButton(Icons.Rounded.Shuffle, "Zufällige Folge", size = 48.dp, onClick = onShuffle)
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
-        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
+        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, tint = at.romeserver.nativ.design.WatchedTint, onClick = onPlayed)
+        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, tint = at.romeserver.nativ.design.WatchlistTint, onClick = onLiked)
         // Film: Herunterladen als Knopf; Serie: die gezeigte Staffel im Menü (sonst wird die Reihe zu voll)
         if (!series && d.kind == Kind.MOVIE) at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
@@ -603,7 +603,7 @@ private fun EpisodeRow(e: EpisodeCard, onClick: () -> Unit) {
                 }
             }
             if (e.played) {
-                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp).clip(CircleShape).background(at.romeserver.nativ.design.WatchedFill), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
                 }
             }

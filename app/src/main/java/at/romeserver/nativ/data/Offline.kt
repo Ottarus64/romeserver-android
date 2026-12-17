@@ -386,8 +386,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
     // (Original; umgewandelte Dateien beginnen neu) und läuft als Vordergrund-Dienst weiter, wenn die App zu ist.
 
     private val http by lazy {
-        okhttp3.OkHttpClient.Builder()
-            .addInterceptor(graph.conn.rewrite)
+        graph.conn.http()
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             // umgewandelte Dateien: der Server rechnet erst, bevor Daten kommen
             .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)

@@ -105,7 +105,7 @@ val GoldStar: ImageVector by lazy {
     }.build()
 }
 
-private val Played = Color(0xFF1FA374)
+private val Played = at.romeserver.nativ.design.WatchedFill
 private fun fmt1(v: Float) = String.format(java.util.Locale.US, "%.1f", v)
 
 /** Folgen als Reihe (seitlich, wie bisher) oder als Liste */
@@ -159,7 +159,7 @@ private fun EpisodeImage(e: EpisodeCard, radius: Dp, playSize: Dp, onPlay: () ->
             }
         }
         if (e.played) {
-            Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(21.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Check, "Gesehen", tint = Color.White, modifier = Modifier.size(15.dp))
             }
         }
@@ -279,11 +279,11 @@ fun SeasonHead(
             RsImage(season.posterUrl, Modifier.fillMaxSize())
             val open = season.unplayed
             when {
-                season.played || open == 0 -> Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(26.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
+                season.played || open == 0 -> Box(Modifier.align(Alignment.TopStart).padding(5.dp).size(26.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, "Gesehen", tint = Color.White, modifier = Modifier.size(17.dp))
                 }
                 open != null -> Box(
-                    Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp).heightIn(min = 28.dp).shadow(4.dp, CircleShape).clip(CircleShape)
+                    Modifier.align(Alignment.TopStart).padding(top = 3.dp, start = 5.dp).heightIn(min = 28.dp).shadow(4.dp, CircleShape).clip(CircleShape)
                         .background(c.accentFill).padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) { BasicText("$open", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)) }

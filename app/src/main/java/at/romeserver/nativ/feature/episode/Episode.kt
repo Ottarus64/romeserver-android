@@ -450,8 +450,8 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
     val resume = d.progress != null && !d.played
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.weight(1f, fill = false).height(54.dp), onClick = onPlay)
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
-        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
+        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, tint = at.romeserver.nativ.design.WatchedTint, onClick = onPlayed)
+        CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, tint = at.romeserver.nativ.design.WatchlistTint, onClick = onLiked)
         // zur Serie – nur wenn darunter nicht schon die Serie liegt
         onSeries?.let { CircleButton(Icons.Rounded.Tv, "Zur Serie", size = 48.dp, onClick = it) }
         val off = at.romeserver.nativ.feature.offline.LocalOffline.current

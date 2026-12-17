@@ -334,7 +334,22 @@ class ScreensTest {
 
     @Test fun connectionPill() = shot("29-hinweis-tailscale") {
         HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
-        Box(Modifier.fillMaxSize()) { ConnectionPill("Über Tailscale verbunden", 2, Modifier.align(Alignment.TopCenter)) }
+        Box(Modifier.fillMaxSize()) { ConnectionPill("Tailscale", 2, Modifier.align(Alignment.TopCenter)) }
+    }
+
+    // sicher offline, obwohl vorhin Reihen geladen waren: das Offline-Bild mit den Downloads statt veralteter Reihen
+    @Test fun homeOfflineMitReihen() = shot("79-start-offline-statt-reihen") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false, offline = true, offlineView = true, twoWays = true, downloads = 3), "Romeo", {}, {}, {}, {})
+    }
+
+    // alle drei Meldungen untereinander (Heimnetz, Tailscale, Server weg)
+    @Test fun connectionPills() = shot("29b-hinweise-alle") {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Rs.colors.bg), horizontalAlignment = Alignment.CenterHorizontally) {
+            ConnectionPill("Heimnetz", 1)
+            ConnectionPill("Tailscale", 2)
+            ConnectionPill("Server nicht erreichbar", 3)
+            ConnectionPill("Kein Netz", 3)
+        }
     }
 
     @Test fun splash() = shot("30-startbild") {
@@ -770,7 +785,7 @@ class ScreensTest {
 
     @Test fun connPill() = shot("71-verbindung-meldung") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF16171A))) {
-            at.romeserver.nativ.ui.ConnectionPill("Wieder verbunden · über Tailscale", 2, Modifier.align(Alignment.TopCenter))
+            at.romeserver.nativ.ui.ConnectionPill("Tailscale", 2, Modifier.align(Alignment.TopCenter))
         }
     }
 

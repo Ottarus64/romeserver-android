@@ -138,7 +138,7 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
         ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.3).build() }
             // Bilder aus Reihen, die noch über den anderen Weg (Heimnetz/Tailscale) geladen wurden, kommen trotzdem an
-            .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.OkHttpClient.Builder().addInterceptor(graph.conn.rewrite).build() })) }
+            .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { graph.conn.http().build() })) }
             .crossfade(180)
             .build()
 }

@@ -151,7 +151,8 @@ class RsError(val status: Int, message: String) : IOException(message)
 
 class RsApi(private val graph: AppGraph) {
     val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; isLenient = true }
-    private val http = OkHttpClient.Builder()
+    // gemeinsamer Pool: nach einem Netzwechsel keine toten Verbindungen zum Vermittler
+    private val http = OkHttpClient.Builder().connectionPool(graph.conn.pool)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(40, TimeUnit.SECONDS)
         .build()

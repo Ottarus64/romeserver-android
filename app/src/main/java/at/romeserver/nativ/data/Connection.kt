@@ -39,6 +39,12 @@ import java.util.concurrent.TimeUnit
  * Anders als in der alten App gibt es keinen Vermittler: Jellyfin-Aufrufe nehmen einfach die gerade gültige Adresse
  * ([current]); Bilder und Videos, deren Adressen noch den alten Weg enthalten, biegt [rewrite] unterwegs um – so laufen
  * Reihen und Wiedergaben nach einem Wechsel einfach weiter.
+ *
+ * Schneller Wechsel (Vorbild AFinity): Bevor gefragt wird, schaut die App ins Netz selbst – liegt die Heim-Adresse direkt
+ * im WLAN, in dem man gerade ist (Route ohne Gateway)? Wenn nein, wird auf sie gar nicht erst gewartet. Je Netz merkt sie
+ * sich den Weg, der zuletzt ging, und nimmt ihn beim Wiederkommen sofort (geprüft wird danach). Alle Verbindungen teilen
+ * einen Pool ([pool]); bei jedem Netzwechsel fliegen die alten, toten Verbindungen hinaus, statt auf Zeitüberschreitung
+ * zu warten.
  */
 class Connection(context: Context) {
     enum class Kind { LOCAL, TAILSCALE }
@@ -69,6 +75,12 @@ class Connection(context: Context) {
     val net: StateFlow<Boolean> = _net
 
     // Prüfen immer über eine frische Verbindung: eine alte (z. B. noch aus dem WLAN) wäre nach einem Netzwechsel tot
+    /** gemeinsamer Verbindungs-Pool aller Clients der App – nach einem Netzwechsel wird er geleert */
+    val pool = ConnectionPool()
+
+    /** Grundlage für jeden Client, der mit dem Server spricht: gemeinsamer Pool, folgt dem gültigen Weg */
+    fun http(): OkHttpClient.Builder = OkHttpClient.Builder().connectionPool(pool).addInterceptor(rewrite)
+
     private val probeClient = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .retryOnConnectionFailure(false)
@@ -82,6 +94,9 @@ class Connection(context: Context) {
     /** Adresse für Jellyfin-Aufrufe: der gerade gültige Weg; offline/unbekannt der zuletzt gültige, sonst null (→ Anmelde-Adresse) */
     fun current(): String? = (_state.value as? State.Online)?.base ?: prefs.getString("last", null)?.takeIf { it == local || it == tailscale }
 
+    // vor init: watchNetwork() setzt sie dort schon
+    private var transport = ""
+    @Volatile private var lastKey: String? = null
     private var lastProbe = 0L
     private var loop: Job? = null
     private var debounce: Job? = null
@@ -166,17 +181,20 @@ class Connection(context: Context) {
             val before = _state.value
             if (before !is State.Online) _state.value = State.Probing
             val id = prefs.getString("id", null)
-            val l = local
+            val where = localWhere()
+            // Heim-Adresse gar nicht erreichbar von hier (mobil, fremdes WLAN ohne passende Route) → nicht fragen, nicht warten
+            val l = local?.takeIf { where != Where.NONE }
             val t = tailscale
-            val lj = l?.let { scope.async { probe(it, 1_800) } }
+            val lj = l?.let { scope.async { probe(it, if (where == Where.LINK) 1_500 else 1_800) } }
             val tj = t?.let { scope.async { probe(it, 3_000) } }
-            // auf die lokale warten – hat Tailscale schon geantwortet, nur noch kurz (unterwegs liefe sie sonst ins Leere)
+            // auf die lokale warten – hat Tailscale schon geantwortet, nur noch kurz (liegt sie im WLAN, etwas länger)
             var lr: Probe? = null
             if (lj != null) {
                 val end = SystemClock.elapsedRealtime() + 2_000
+                val grace = if (where == Where.LINK) 500L else 200L
                 while (true) {
                     if (lj.isCompleted) { lr = lj.await(); break }
-                    if (tj != null && tj.isCompleted && tj.await().ok) { lr = withTimeoutOrNull(250) { lj.await() }; break }
+                    if (tj != null && tj.isCompleted && tj.await().ok) { lr = withTimeoutOrNull(grace) { lj.await() }; break }
                     if (SystemClock.elapsedRealtime() > end) break
                     delay(20)
                 }
@@ -193,7 +211,10 @@ class Connection(context: Context) {
                     State.Online(t, Kind.TAILSCALE, tr.ms)
                 } else State.Offline
             }
-            (next as? State.Online)?.let { prefs.edit { putString("last", it.base) } }
+            (next as? State.Online)?.let { on ->
+                prefs.edit { putString("last", on.base); netKey()?.let { putString("weg-$it", on.kind.name) } }
+            }
+            if ((before as? State.Online)?.base != (next as? State.Online)?.base) pool.evictAll()
             _state.value = next
         }
     }
@@ -246,11 +267,10 @@ class Connection(context: Context) {
 
     // ---- Netzwechsel und regelmäßige Prüfung ----
 
-    private var transport = ""
-
     private fun watchNetwork() {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
         _net.value = cm.activeNetwork != null
+        lastKey = netKey()
         runCatching {
             cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { _net.value = true; changed() }
@@ -266,13 +286,100 @@ class Connection(context: Context) {
                     if (sig != transport) { transport = sig; changed() }
                 }
             })
+            // Mit Tailscale ist das VPN das Standardnetz und bleibt es auch, wenn darunter WLAN gegen mobil getauscht wird –
+            // das merkt nur, wer auf die Netze darunter selbst hört (wie AFinity)
+            cm.registerNetworkCallback(
+                android.net.NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = keyChanged()
+                    override fun onLost(network: Network) = keyChanged()
+                    override fun onLinkPropertiesChanged(network: Network, lp: android.net.LinkProperties) = keyChanged()
+                },
+            )
         }
+    }
+
+    /** nur reagieren, wenn sich das Netz wirklich geändert hat (anderes WLAN, WLAN weg, mobil dazu) */
+    private fun keyChanged() {
+        val k = netKey()
+        if (k != lastKey) { lastKey = k; changed() }
     }
 
     private fun changed() {
         if (!enabled) return
+        // tote Verbindungen des alten Netzes sofort weg – sonst hängen Anfragen bis zur Zeitüberschreitung
+        pool.evictAll()
+        quickSwitch()
         debounce?.cancel()
-        debounce = scope.launch { delay(450); refresh(force = true) }
+        debounce = scope.launch { delay(300); refresh(force = true) }
+    }
+
+    /**
+     * Sofort, ohne zu fragen: liegt die Heim-Adresse nicht mehr im Netz, gilt gleich Tailscale; kommt man in ein Netz, in
+     * dem zuletzt das Heimnetz ging, gilt gleich wieder das Heimnetz. Die Prüfung danach bestätigt oder korrigiert.
+     */
+    private fun quickSwitch() {
+        val s = _state.value as? State.Online ?: return
+        val l = local ?: return
+        val t = tailscale
+        val where = localWhere()
+        val remembered = netKey()?.let { prefs.getString("weg-$it", null) }
+        when {
+            s.kind == Kind.LOCAL && where == Where.NONE && t != null -> _state.value = State.Online(t, Kind.TAILSCALE, s.ms)
+            s.kind == Kind.TAILSCALE && where == Where.LINK && remembered == Kind.LOCAL.name -> _state.value = State.Online(l, Kind.LOCAL, s.ms)
+        }
+    }
+
+    // ---- Wo liegt die Heim-Adresse? ----
+
+    private enum class Where { LINK, ROUTED, NONE, UNKNOWN }
+
+    /**
+     * LINK = direkt im WLAN/LAN, in dem man gerade ist; ROUTED = über ein VPN erreichbar (z. B. Tailscale-Subnetz);
+     * NONE = von hier aus keine Route (mobil unterwegs); UNKNOWN = Name statt Zahl o. Ä. → wie bisher einfach fragen.
+     */
+    @Suppress("DEPRECATION")
+    private fun localWhere(): Where {
+        val host = local?.toHttpUrlOrNull()?.host ?: return Where.UNKNOWN
+        val addr = runCatching { if (android.net.InetAddresses.isNumericAddress(host)) android.net.InetAddresses.parseNumericAddress(host) else null }.getOrNull()
+            ?: return Where.UNKNOWN
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return Where.UNKNOWN
+        var routed = false
+        for (n in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            val lp = cm.getLinkProperties(n) ?: continue
+            val vpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            val hit = lp.routes.any { r -> !r.isDefaultRoute && r.destination.contains(addr) && (vpn || !r.hasGateway()) }
+            if (!hit) continue
+            if (!vpn && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return Where.LINK
+            if (vpn) routed = true
+        }
+        return if (routed) Where.ROUTED else Where.NONE
+    }
+
+    /**
+     * Kennung des Netzes darunter (ohne VPN): direkt angebundene Bereiche + DNS des WLANs/LANs, sonst „mobil“. So wird das
+     * Heim-WLAN wiedererkannt, ohne den WLAN-Namen zu brauchen (der verlangt die Standort-Berechtigung).
+     */
+    @Suppress("DEPRECATION")
+    private fun netKey(): String? {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return null
+        val parts = cm.allNetworks.mapNotNull { n ->
+            val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+            val lp = cm.getLinkProperties(n) ?: return@mapNotNull null
+            when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                    "w:" + lp.routes.filter { !it.isDefaultRoute && !it.hasGateway() }.map { it.destination.toString() }.sorted().joinToString(",") +
+                        "|" + lp.dnsServers.mapNotNull { it.hostAddress }.sorted().joinToString(",")
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobil"
+                else -> null
+            }
+        }.sorted()
+        if (parts.isEmpty()) return null
+        // im WLAN zählt nur das WLAN (mobil läuft oft nebenher mit)
+        val key = parts.filter { it.startsWith("w:") }.ifEmpty { parts }.joinToString(";")
+        return Integer.toHexString(key.hashCode())
     }
 
     private fun startLoop() {

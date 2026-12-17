@@ -85,19 +85,30 @@ fun MetaRow(meta: List<Meta>, modifier: Modifier = Modifier, color: Color = Rs.c
 
 /** Runder Knopf (Gesehen, Merkliste …) – dunkle, leicht durchscheinende Fläche */
 @Composable
-fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 46.dp, active: Boolean = false, onClick: () -> Unit) {
+fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 46.dp, active: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     val c = Rs.colors
+    // mit eigener Farbe (Gesehen grün, Merkliste gold): das Zeichen trägt sie immer, an = zarte Fläche in derselben Farbe
+    val bg by androidx.compose.animation.animateColorAsState(
+        if (active) (tint ?: c.accent).copy(alpha = 0.22f) else c.button, androidx.compose.animation.core.tween(200), label = "fläche",
+    )
     Box(
         modifier
             .size(size)
             .clip(CircleShape)
-            .background(if (active) c.accent.copy(alpha = 0.22f) else c.button)
+            .background(bg)
             .rsPressable(onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = if (active) c.accentText else c.text, modifier = Modifier.size(size * 0.48f))
+        Icon(icon, contentDescription = label, tint = tint ?: if (active) c.accentText else c.text, modifier = Modifier.size(size * 0.48f))
     }
 }
+
+/** Gesehen: Fläche der Haken auf Postern und Folgen */
+val WatchedFill = Color(0xFF1FA374)
+/** Gesehen: Farbe des Hakens auf dunklen Knöpfen (etwas heller, damit er auf dem Grau leuchtet) */
+val WatchedTint = Color(0xFF34C77B)
+/** Merkliste: immer dieselbe warme Farbe */
+val WatchlistTint = Color(0xFFF2B544)
 
 /** Großer Abspielen-Knopf in der Akzentfarbe, mit Beschriftung (Abspielen / Fortsetzen) */
 @Composable

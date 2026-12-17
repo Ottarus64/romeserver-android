@@ -55,6 +55,8 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     private val jellyfin = createJellyfin {
         this.context = context.applicationContext
         clientInfo = ClientInfo(name = "Romeserver", version = BuildConfig.VERSION_NAME)
+        // gemeinsamer Pool mit allen anderen Clients: nach einem Netzwechsel werden tote Verbindungen auf einen Schlag verworfen
+        conn?.let { c -> org.jellyfin.sdk.api.okhttp.OkHttpFactory(c.http().build()).let { f -> apiClientFactory = f; socketConnectionFactory = f } }
     }
 
     private var cached: Pair<Session, ApiClient>? = null
@@ -182,7 +184,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
 
     // über den gerade gültigen Weg (Heimnetz/Tailscale) – sonst hing es nach einem Wechsel an der alten Adresse
     private val plain by lazy {
-        okhttp3.OkHttpClient.Builder().apply { conn?.let { addInterceptor(it.rewrite) } }
+        (conn?.http() ?: okhttp3.OkHttpClient.Builder())
             .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS).callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
     }
 

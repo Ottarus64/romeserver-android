@@ -195,12 +195,12 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, caption: String?
     }
 }
 
-/** Gesehen-Haken bzw. Zahl ungesehener Folgen oben rechts (wie Jellyfins Kennzeichen) */
+/** Gesehen-Haken (grün) bzw. Zahl ungesehener Folgen oben links – rechts oben tragen die Poster schon die Bewertung */
 @Composable
 private fun Indicator(card: MediaCard, modifier: Modifier) {
     val c = Rs.colors
     when {
-        card.played -> Box(modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
+        card.played -> Box(modifier.padding(6.dp).size(22.dp).clip(CircleShape).background(at.romeserver.nativ.design.WatchedFill), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
         card.unplayed != null -> Box(modifier.padding(6.dp).height(22.dp).clip(RoundedCornerShape(11.dp)).background(c.accentFill).padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
@@ -265,7 +265,7 @@ fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
-            Indicator(card, Modifier.align(Alignment.TopEnd))
+            Indicator(card, Modifier.align(Alignment.TopStart))
         }
         Spacer(Modifier.height(9.dp))
         RsText(card.title, CardTitle.copy(fontSize = 15.sp), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
@@ -300,7 +300,7 @@ fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
             )
             Box(Modifier.align(Alignment.BottomEnd).width(width).aspectRatio(2f / 3f).clip(RsShapes.card)) {
                 RsImage(card.imageUrl, Modifier.fillMaxSize())
-                Indicator(card, Modifier.align(Alignment.TopEnd))
+                Indicator(card, Modifier.align(Alignment.TopStart))
             }
         }
         Spacer(Modifier.height(9.dp))

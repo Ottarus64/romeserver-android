@@ -1,5 +1,9 @@
 package at.romeserver.nativ.feature.home
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -87,6 +91,8 @@ data class HomeState(
     val downloads: Int = 0,
     /** neue App-Version verfügbar → Punkt am Profilbild */
     val update: Boolean = false,
+    /** sicher offline (nicht nur ein kurzer Wechsel): statt der Reihen von vorhin das Offline-Bild mit den Downloads */
+    val offlineView: Boolean = false,
 )
 
 class HomeViewModel(private val graph: AppGraph) : ViewModel() {
@@ -205,6 +211,13 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val net by graph.conn.net.collectAsStateWithLifecycle()
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val offline = !net || cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
+    // Offline-Bild erst, wenn es wirklich offline ist – ein Wechsel Heimnetz ↔ Tailscale oder WLAN → mobil dauert kurz
+    // und soll die Startseite nicht umblenden
+    val hardOff = !net || cs is at.romeserver.nativ.data.Connection.State.Offline
+    var offView by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(hardOff) {
+        if (hardOff) { kotlinx.coroutines.delay(1_200); offView = true }
+    }
     val upd by graph.updater.state.collectAsStateWithLifecycle()
     val offN = at.romeserver.nativ.feature.offline.LocalOffline.current.mine.count { it.done }
     val st = raw.copy(
@@ -214,11 +227,16 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         twoWays = graph.conn.local != null && graph.conn.tailscale != null,
         noNet = !net,
         downloads = offN,
+        offlineView = offView,
     )
-    // wieder erreichbar (Netz zurück, Server antwortet) → von selbst neu laden; die Startseite stand leer oder war veraltet
+    // wieder erreichbar (Netz zurück, Server antwortet) → Reihen von vorhin sofort zurück und still neu laden
+    // (sie waren offline nicht mehr gültig: Bilder, Fortschritt); stand die Startseite leer, lädt sie ganz
     val back = net && cs !is at.romeserver.nativ.data.Connection.State.Offline && cs !is at.romeserver.nativ.data.Connection.State.Probing
     LaunchedEffect(back) {
-        if (back && raw.error != null && !tapped) vm.load()
+        if (!back) return@LaunchedEffect
+        val wasOff = offView
+        offView = false
+        if ((raw.error != null || wasOff) && !tapped) vm.load()
     }
     // Splash: wartet auf die erste fertige Startseite (oder ihr Offline-Bild)
     LaunchedEffect(raw.loading) { if (!raw.loading) graph.homeReady.value = true }
@@ -330,8 +348,15 @@ fun HomeContent(
     val spot = st.spotlight.isNotEmpty()
     // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
     val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)
+    // sicher offline: auch mit Reihen von vorhin das Offline-Bild (die Reihen bleiben im Hintergrund und kommen zurück)
+    val offView = empty || (st.offlineView && st.offline && !st.loading)
     Box(Modifier.fillMaxSize()) {
-        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onConnection, noNet = st.noNet, downloads = st.downloads, onDownloads = onDownloads)
+        androidx.compose.animation.AnimatedContent(
+            offView,
+            transitionSpec = { fadeIn(tween(280, delayMillis = 60)) togetherWith fadeOut(tween(200)) },
+            label = "offline",
+        ) { off ->
+        if (off) OfflineContent(st.twoWays, st.checking, onRetry, onConnection, noNet = st.noNet, downloads = st.downloads, onDownloads = onDownloads)
         else
         LazyColumn(
             state = list,
@@ -373,6 +398,7 @@ fun HomeContent(
                     }
                 }
             }
+        }
         }
         // Sobald das Spotlight weggescrollt ist, liegt ein ruhiger Verlauf hinter dem Kopf – sonst kollidieren Kreise und Karten
         val past by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }

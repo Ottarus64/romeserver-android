@@ -126,9 +126,8 @@ data class Quality(val label: String, val bitrate: Int)
  */
 private var httpClient: OkHttpClient? = null
 
-private fun http(graph: AppGraph): OkHttpClient = httpClient ?: OkHttpClient.Builder()
-        // Heimnetz ↔ Tailscale: das Video kommt nach einem Wechsel über den neuen Weg
-        .addInterceptor(graph.conn.rewrite)
+private fun http(graph: AppGraph): OkHttpClient = httpClient ?: graph.conn.http()
+        // Heimnetz ↔ Tailscale: das Video kommt nach einem Wechsel über den neuen Weg (gemeinsamer Pool, Umbiegen)
         .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(40, java.util.concurrent.TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)

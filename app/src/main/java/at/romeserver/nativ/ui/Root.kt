@@ -33,6 +33,9 @@ import androidx.compose.runtime.getValue
 import at.romeserver.nativ.data.avatarUrl
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -562,54 +565,64 @@ private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boo
         if (off) {
             kotlinx.coroutines.delay(1_500)
             wasOff = true
-            note = (if (!net) "Kein Netz – offline" else "Server nicht erreichbar") to 3
+            note = (if (!net) "Kein Netz" else "Server nicht erreichbar") to 3
             return@LaunchedEffect
         }
         if (st is at.romeserver.nativ.data.Connection.State.Probing) return@LaunchedEffect
         val before = lastKind
         if (kind != null) lastKind = kind
+        // nur der Weg, kein Satz drumherum – das Zeichen sagt den Rest
         val text = when {
-            wasOff -> if (kind == ts) "Wieder verbunden · über Tailscale" else if (kind != null) "Wieder verbunden · Heimnetz" else "Wieder verbunden"
-            kind != null && before != null && before != kind -> if (kind == ts) "Über Tailscale verbunden" else "Wieder im Heimnetz"
+            wasOff || (kind != null && before != null && before != kind) -> if (kind == ts) "Tailscale" else if (kind != null) "Heimnetz" else "Verbunden"
             else -> null
         }
         wasOff = false
         if (text == null) { note = null; return@LaunchedEffect }
         note = text to (if (kind == ts) 2 else 1)
-        kotlinx.coroutines.delay(2_400)
+        kotlinx.coroutines.delay(2_000)
         note = null
     }
     val n = note?.takeUnless { homeShown && it.second == 3 }
     ConnectionPill(n?.first, n?.second ?: 0, modifier)
 }
 
-/** Die Pille selbst (zustandslos): Punkt in der Farbe des Weges, kurzer Text; gleitet von oben herein */
+/**
+ * Die Meldung selbst (zustandslos): kleine dunkle Kapsel wie die Hinweise des Systems – dasselbe Zeichen wie am Profilbild
+ * (WLAN grün, Tailscale-Punkte blau, Wolke rot) und ein Wort. Taucht leicht vergrößert auf, nichts rutscht über den Rand.
+ */
 @Composable
 fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
     var shown by remember { mutableStateOf(text ?: "") }
     var shownKind by remember { mutableStateOf(kind) }
     if (text != null) { shown = text; shownKind = kind }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
     androidx.compose.animation.AnimatedVisibility(
-        text != null, modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 8.dp),
-        enter = androidx.compose.animation.slideInVertically(tween(320, easing = RsMotion.enter)) { -it * 2 } + fadeIn(tween(200)),
-        exit = androidx.compose.animation.slideOutVertically(tween(260, easing = RsMotion.exit)) { -it * 2 } + fadeOut(tween(200)),
+        text != null, modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 6.dp),
+        enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.8f, 500f), initialScale = 0.86f) + fadeIn(tween(160)),
+        exit = androidx.compose.animation.scaleOut(tween(180, easing = RsMotion.exit), targetScale = 0.92f) + fadeOut(tween(160)),
     ) {
         androidx.compose.foundation.layout.Row(
-            Modifier.shadow(10.dp, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Rs.colors.surface2)
-                .padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            Modifier.shadow(6.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
+                .clip(shape).background(androidx.compose.ui.graphics.Color(0xF21C1C1F))
+                .border(0.5.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f), shape)
+                .padding(start = 13.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val dot by androidx.compose.animation.animateColorAsState(
-                when (shownKind) { 1 -> androidx.compose.ui.graphics.Color(0xFF2FBF71); 2 -> androidx.compose.ui.graphics.Color(0xFF5B8DEF); else -> androidx.compose.ui.graphics.Color(0xFFE5484D) },
-                tween(220), label = "punkt",
-            )
-            Box(Modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
-            androidx.compose.foundation.layout.Spacer(Modifier.width(9.dp))
+            AnimatedContent(shownKind, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "zeichen") { k ->
+                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                    when (k) {
+                        1 -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.Wifi, null, tint = androidx.compose.ui.graphics.Color(0xFF3DD68C), modifier = Modifier.size(18.dp))
+                        2 -> at.romeserver.nativ.design.TailscaleMark(androidx.compose.ui.graphics.Color(0xFF6E9CF5), Modifier.size(14.dp))
+                        else -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.CloudOff, null, tint = androidx.compose.ui.graphics.Color(0xFFFF6369), modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
             AnimatedContent(
                 shown,
                 transitionSpec = { fadeIn(tween(200, delayMillis = 60)) togetherWith fadeOut(tween(120)) using androidx.compose.animation.SizeTransform(clip = false) },
                 label = "text",
-            ) { t -> at.romeserver.nativ.design.RsText(t, Rs.type.cardTitle.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), Rs.colors.text) }
+            ) { t -> at.romeserver.nativ.design.RsText(t, Rs.type.cardTitle.copy(fontSize = 14.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), androidx.compose.ui.graphics.Color.White) }
         }
     }
 }
