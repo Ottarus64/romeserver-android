@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import kotlinx.coroutines.awaitAll
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.jellyfin.sdk.api.client.extensions.sessionApi
@@ -1167,6 +1168,49 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         val uid = UUID.fromString(s.userId)
         if (on) api.playStateApi.markPlayedItem(itemId = iid, userId = uid) else api.playStateApi.markUnplayedItem(itemId = iid, userId = uid)
         Unit
+    }
+
+    /** Gesehen-Stand aller Folgen einer Serie (oder einer Staffel) – für Sicherung und Reparatur */
+    suspend fun seenState(s: Session, seriesId: String, seasonId: String? = null): List<SeenSnap> = withContext(Dispatchers.IO) {
+        api(s).tvShowsApi.getEpisodes(
+            GetEpisodesRequest(
+                seriesId = UUID.fromString(seriesId), userId = UUID.fromString(s.userId), seasonId = seasonId?.let { UUID.fromString(it) },
+                enableImages = false, enableUserData = true,
+            ),
+        ).content.items.orEmpty().map { e ->
+            val u = e.userData
+            SeenSnap(e.id.toString(), u?.played == true, u?.playbackPositionTicks ?: 0, u?.playCount ?: 0, u?.lastPlayedDate?.toString())
+        }
+    }
+
+    /**
+     * Folgen auf einen gesicherten Stand zurücksetzen: ungesehen ganz zurück (auch Datum und Zähler weg), sonst Haken,
+     * Stelle, Zähler und Datum genau wie vorher. Nur wenige gleichzeitig, damit der Server nicht stockt.
+     */
+    suspend fun restoreSeen(s: Session, eps: List<SeenSnap>): Int = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        kotlinx.coroutines.coroutineScope {
+            eps.map { e ->
+                async {
+                    gate.acquire()
+                    try {
+                        runCatching {
+                            val iid = UUID.fromString(e.id)
+                            if (!e.played) api.playStateApi.markUnplayedItem(itemId = iid, userId = uid)
+                            if (!e.untouched) api.itemsApi.updateItemUserData(
+                                itemId = iid, userId = uid,
+                                data = org.jellyfin.sdk.model.api.UpdateUserItemDataDto(
+                                    played = e.played, playbackPositionTicks = e.pos, playCount = e.count,
+                                    lastPlayedDate = e.last?.let { java.time.LocalDateTime.parse(it) },
+                                ),
+                            )
+                        }.isSuccess
+                    } finally { gate.release() }
+                }
+            }.awaitAll().count { it }
+        }
     }
 
     suspend fun setLiked(s: Session, id: String, on: Boolean) = withContext(Dispatchers.IO) {

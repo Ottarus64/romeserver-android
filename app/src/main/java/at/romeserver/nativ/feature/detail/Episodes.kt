@@ -269,6 +269,8 @@ fun SeasonHead(
     onView: () -> Unit,
     onShuffle: () -> Unit,
     onLink: (String) -> Unit,
+    /** Staffel als gesehen/ungesehen markieren; null = kein Knopf */
+    onPlayed: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
@@ -308,6 +310,15 @@ fun SeasonHead(
                 SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
                 Spacer(Modifier.width(8.dp))
                 SmallRound(Icons.Rounded.Shuffle, "Zufällige Folge der Staffel", onShuffle)
+                if (onPlayed != null) {
+                    Spacer(Modifier.width(8.dp))
+                    // Staffel gesehen: grüner Haken auf grüner Fläche; sonst wie die anderen Knöpfe
+                    val done = season.played || season.unplayed == 0
+                    val bg = androidx.compose.animation.animateColorAsState(if (done) Played.copy(alpha = 0.24f) else c.button, androidx.compose.animation.core.tween(200), label = "staffel").value
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, if (done) "Staffel ungesehen machen" else "Staffel als gesehen markieren", tint = if (done) at.romeserver.nativ.design.WatchedTint else c.accentText, modifier = Modifier.size(19.dp))
+                    }
+                }
             }
             val parts = buildList {
                 season.year?.let { add(it.toString()) }

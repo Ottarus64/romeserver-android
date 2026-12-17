@@ -342,6 +342,27 @@ class ScreensTest {
         HomeContent(HomeState(spotlight = spot, sections = sections, loading = false, offline = true, offlineView = true, twoWays = true, downloads = 3), "Romeo", {}, {}, {}, {})
     }
 
+    // Staffelkopf mit Gesehen-Knopf (gesehen = grün) und Rückfrage „Verlauf reparieren“
+    @Test fun seenRepair() = shot("80-staffel-gesehen-reparieren") {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Rs.colors.bg).padding(top = 40.dp)) {
+            at.romeserver.nativ.feature.detail.SeasonHead(
+                at.romeserver.nativ.data.SeasonRef("s1", "Staffel 1", played = true, unplayed = 0, year = 1997, count = 13),
+                many = true, episodes = 13, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
+            )
+            Box(Modifier.padding(top = 24.dp))
+            at.romeserver.nativ.feature.detail.SeasonHead(
+                at.romeserver.nativ.data.SeasonRef("s2", "Staffel 2", unplayed = 18, year = 1998, count = 18),
+                many = true, episodes = 18, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
+            )
+            Box(Modifier.padding(24.dp)) {
+                at.romeserver.nativ.feature.detail.SeenAskCard(
+                    at.romeserver.nativ.feature.detail.SeenAsk("Verlauf reparieren?", "214 Folgen wurden am 17. 12. um 19:52 auf einmal als gesehen markiert. Diese wieder auf ungesehen setzen? Alle anderen bleiben, wie sie sind.", "Auf ungesehen setzen"),
+                    {}, {},
+                )
+            }
+        }
+    }
+
     // alle drei Meldungen untereinander (Heimnetz, Tailscale, Server weg)
     @Test fun connectionPills() = shot("29b-hinweise-alle") {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Rs.colors.bg), horizontalAlignment = Alignment.CenterHorizontally) {
