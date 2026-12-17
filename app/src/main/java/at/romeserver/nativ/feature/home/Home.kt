@@ -374,10 +374,12 @@ fun HomeContent(
         // Sobald das Spotlight weggescrollt ist, liegt ein ruhiger Verlauf hinter dem Kopf – sonst kollidieren Kreise und Karten
         val past by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
-        val bg = Rs.colors.bg
+        // schwarz und hinter den Kreisen ganz deckend (vorher im Hintergrundton und zu früh ausgeblendet – das Zeichen lag dann
+        // halb auf den Karten)
+        val k = androidx.compose.ui.graphics.Color.Black
         Box(
-            Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.92f), bg.copy(alpha = 0f)))),
+            Modifier.fillMaxWidth().height(top + 96.dp).graphicsLayer { alpha = a }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.62f to k.copy(alpha = 0.94f), 1f to k.copy(alpha = 0f))),
         )
         // Kopf: Romeserver-Zeichen und Profilbild schweben über allem und bleiben beim Scrollen stehen (wie bisher)
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {

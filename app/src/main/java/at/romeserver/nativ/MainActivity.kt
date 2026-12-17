@@ -64,10 +64,10 @@ class MainActivity : ComponentActivity() {
                         },
                     ) { RomeserverRoot(graph) }
                     if (splash) {
-                        val target = at.romeserver.nativ.design.headerLogoCenter()
+                        // Abgang ohne Flug ins Kopf-Zeichen: das Logo tritt leicht nach vorn und blendet aus
                         at.romeserver.nativ.design.Splash(
                             ready = session == null || homeReady || timeUp,
-                            flyTo = if (session != null && homeReady) target else null,
+                            flyTo = null,
                             onLeave = { scope.launch { appIn.animateTo(1f, androidx.compose.animation.core.tween(310, easing = at.romeserver.nativ.design.RsMotion.enter)) } },
                             onDone = { splash = false },
                         )

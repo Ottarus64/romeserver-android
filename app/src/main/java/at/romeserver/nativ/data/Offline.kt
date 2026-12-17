@@ -23,17 +23,46 @@ import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import timber.log.Timber
 import java.io.File
 
-/** Qualität eines Downloads: Original (die Datei selbst) oder vom Server umgewandelt (H.264/AAC, spart Platz) */
-enum class OfflineQuality(val key: String, val label: String, val sub: String, val videoBps: Int, val width: Int) {
-    ORIGINAL("original", "Original", "Die Datei, wie sie auf dem Server liegt", 0, 0),
-    HOCH("hoch", "Hoch", "1080p · etwa 8 Mbit/s", 8_000_000, 1920),
-    MITTEL("mittel", "Mittel", "720p · etwa 4 Mbit/s", 4_000_000, 1280),
-    KLEIN("klein", "Klein", "480p · etwa 1,5 Mbit/s – am sparsamsten", 1_500_000, 854);
+/**
+ * Wie ein Download aussehen soll. codec „orig“ = die Datei selbst; sonst wandelt der Server beim Laden um (H.264 läuft
+ * überall, HEVC ist bei gleicher Qualität etwa ein Drittel kleiner – braucht am Server „HEVC-Kodierung erlauben“).
+ * maxW 0 = Auflösung wie das Original. Bitraten in bit/s.
+ */
+@Immutable @Serializable
+data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoBps: Int = 0, val audioBps: Int = 192_000, val channels: Int = 2) {
+    val original get() = codec == "orig"
+
+    /** geschätzte Größe bei dieser Laufzeit (Original: unbekannt → 0) */
+    fun estimate(runMs: Long): Long = if (original) 0 else (videoBps.toLong() + audioBps) * runMs / 8_000
+
+    fun label(): String = if (original) "Original" else listOf(
+        if (codec == "hevc") "HEVC" else "H.264",
+        when (maxW) { 0 -> "wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
+        mbit(videoBps),
+    ).joinToString(" · ")
 
     companion object {
-        const val AUDIO_BPS = 192_000
-        fun of(k: String) = entries.firstOrNull { it.key == k } ?: ORIGINAL
+        val ORIGINAL = OfflineSpec()
+        fun mbit(bps: Int) = (if (bps % 1_000_000 == 0) "${bps / 1_000_000}" else String.format(java.util.Locale.GERMAN, "%.1f", bps / 1e6)) + " Mbit/s"
     }
+}
+
+/**
+ * Stufen wie bei Neptune (Hoch 1080p/8 Mbit, Mittel 720p/4 Mbit) – aber an die Quelle angepasst: nie mehr Datenrate als
+ * das Original hat (sonst wäre „Hoch“ größer als die Datei selbst), und weg, wenn sie kaum Platz sparen würden.
+ */
+@Immutable
+data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpec)
+
+fun offlinePresets(o: OfflineOffer): List<OfflinePreset> = listOf(
+    OfflinePreset("hoch", "Hoch", OfflineSpec("h264", 1920, 8_000_000, 384_000, 6)),
+    OfflinePreset("mittel", "Mittel", OfflineSpec("h264", 1280, 4_000_000, 192_000, 2)),
+).mapNotNull { p ->
+    // Datenrate höchstens 80 % des Originals (Umwandeln verliert ohnehin, mehr bringt nichts)
+    val cap = if (o.srcVideoBps > 0) (o.srcVideoBps * 0.8).toInt() else Int.MAX_VALUE
+    val sp = p.spec.copy(videoBps = minOf(p.spec.videoBps, cap).coerceAtLeast(1_000_000), maxW = if (o.srcWidth in 1..p.spec.maxW) 0 else p.spec.maxW)
+    val est = sp.estimate(o.runMs)
+    if (o.originalBytes > 0 && est > o.originalBytes * 0.85) null else p.copy(spec = sp)
 }
 
 @Immutable @Serializable
@@ -47,18 +76,24 @@ data class OfflineSub(val index: Int, val lang: String, val title: String, val f
 data class OfflineEntry(
     val id: String, val owner: String, val kind: String,
     val title: String, val series: String? = null, val seriesId: String? = null, val season: Int? = null, val episode: Int? = null, val year: Int? = null,
-    val quality: String, val file: String, val dm: Long = -1, val state: String = "laedt",
+    val quality: String, val file: String, val spec: OfflineSpec? = null, val label: String = "", val dm: Long = -1, val state: String = "laedt",
     val bytes: Long = 0, val total: Long = 0, val estimate: Long = 0, val added: Long = 0, val runMs: Long = 0,
     val poster: String? = null, val subs: List<OfflineSub> = emptyList(),
     val posMs: Long = 0, val played: Boolean = false, val dirty: Boolean = false,
 ) {
     val done get() = state == "fertig"
+    /** wie geladen: „Original“, „H.264 · 720p · 4 Mbit/s“ (ältere Einträge: frühere Stufennamen) */
+    val shown get() = label.ifBlank { mapOf("original" to "Original", "hoch" to "Hoch", "mittel" to "Mittel", "klein" to "Klein")[quality] ?: quality }
     val progress: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else if (estimate > 0) (bytes.toFloat() / estimate).coerceIn(0f, 0.97f) else 0f
 }
 
 /** Angaben für das Blatt „Herunterladen“: wie lang, wie groß im Original, wie viele Folgen */
 @Immutable
-data class OfflineOffer(val title: String, val runMs: Long, val originalBytes: Long, val count: Int, val ids: List<String>)
+data class OfflineOffer(
+    val title: String, val runMs: Long, val originalBytes: Long, val count: Int, val ids: List<String>,
+    /** Original (erste Datei): Codec, Breite/Höhe, Bild-Datenrate, HDR-Art – für Stufen, Grenzen und die Zeile „Original“ */
+    val srcCodec: String = "", val srcWidth: Int = 0, val srcHeight: Int = 0, val srcVideoBps: Int = 0, val srcRange: String = "",
+)
 
 /** Eintrag und Medienquelle zum Abspielen ohne Server (eigene Datei je Download) */
 @Serializable
@@ -119,12 +154,17 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
             if (items.isEmpty()) return@runCatching null
             val first = items.first()
             val title = if (seasonId != null) "${first.seriesName.orEmpty()} · ${first.seasonName ?: "Staffel"}" else first.name.orEmpty()
+            val src = first.mediaSources?.firstOrNull()
+            val v = src?.mediaStreams?.firstOrNull { it.type == MediaStreamType.VIDEO }
             OfflineOffer(
                 title = title,
                 runMs = items.sumOf { (it.runTimeTicks ?: 0L) / 10_000L },
                 originalBytes = items.sumOf { it.mediaSources?.firstOrNull()?.size ?: 0L },
                 count = items.size,
                 ids = items.map { it.id.toString() },
+                srcCodec = v?.codec.orEmpty(), srcWidth = v?.width ?: 0, srcHeight = v?.height ?: 0,
+                srcVideoBps = v?.bitRate ?: ((src?.bitrate ?: 0) - 640_000).coerceAtLeast(0),
+                srcRange = v?.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" }.orEmpty(),
             )
         }.onFailure { Timber.w(it, "Download anbieten") }.getOrNull()
     }
@@ -132,17 +172,23 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
     // ---- Laden ----
 
     /** Laden beginnen (für jeden Eintrag der Liste) – bereits vorhandene in anderer Qualität werden ersetzt */
-    fun start(s: Session, ids: List<String>, q: OfflineQuality) {
+    fun start(s: Session, ids: List<String>, q: OfflineSpec, name: String = q.label()) {
+        if (!q.original) lastCustom = q
         scope.launch {
-            ids.forEach { id -> runCatching { startOne(s, id, q) }.onFailure { Timber.w(it, "Download %s", id) } }
+            ids.forEach { id -> runCatching { startOne(s, id, q, name) }.onFailure { Timber.w(it, "Download %s", id) } }
             watch()
         }
     }
 
-    private suspend fun startOne(s: Session, id: String, q: OfflineQuality) {
+    /** zuletzt gewählte eigene Einstellung (wird beim nächsten Mal vorgeschlagen) */
+    var lastCustom: OfflineSpec
+        get() = runCatching { json.decodeFromString<OfflineSpec>(prefs.getString("eigen", null)!!) }.getOrDefault(OfflineSpec("h264", 1280, 3_000_000, 192_000, 2))
+        set(v) { prefs.edit().putString("eigen", json.encodeToString(v)).apply() }
+
+    private suspend fun startOne(s: Session, id: String, q: OfflineSpec, name: String) {
         val o = owner(s)
         _all.value.firstOrNull { it.id == id && it.owner == o }?.let { old ->
-            if (old.quality == q.key && old.state != "fehler") return
+            if (old.spec == q && old.state != "fehler") return
             delete(old)
         }
         val item = graph.repo.itemFull(s, id) ?: return
@@ -150,34 +196,36 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val base = graph.conn.current() ?: s.server
         val iid = item.id.toString().replace("-", "")
         val audio = pickAudio(item, src)
-        val ext = if (q == OfflineQuality.ORIGINAL) src.path?.substringAfterLast('.', "mkv")?.takeIf { it.length in 2..4 } ?: "mkv" else "mkv"
-        val url = if (q == OfflineQuality.ORIGINAL) "$base/Items/$iid/Download" else buildString {
+        val ext = if (q.original) src.path?.substringAfterLast('.', "mkv")?.takeIf { it.length in 2..4 } ?: "mkv" else "mkv"
+        val url = if (q.original) "$base/Items/$iid/Download" else buildString {
             append("$base/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
-            append("&videoCodec=h264&audioCodec=aac&audioChannels=2&audioBitRate=${OfflineQuality.AUDIO_BPS}")
-            append("&videoBitRate=${q.videoBps}&maxWidth=${q.width}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
-            append("&h264-profile=high&h264-level=41&subtitleMethod=Drop")
+            append("&videoCodec=${q.codec}&audioCodec=aac&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
+            append("&videoBitRate=${q.videoBps}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
+            if (q.maxW > 0) append("&maxWidth=${q.maxW}")
+            append(if (q.codec == "hevc") "&hevc-profile=main&hevc-level=150" else "&h264-profile=high&h264-level=41")
+            append("&subtitleMethod=Drop")
             audio?.let { append("&audioStreamIndex=${it.index}") }
             append("&deviceId=${graph.repo.deviceId(s)}&playSessionId=rs-offline-$iid")
         }
         val outDir = app.getExternalFilesDir("Offline") ?: File(app.filesDir, "Offline").apply { mkdirs() }
-        val name = "$iid-${q.key}.$ext"
-        File(outDir, name).delete()
+        val fname = "$iid-${if (q.original) "original" else "${q.codec}-${q.maxW}-${q.videoBps / 1000}"}.$ext"
+        File(outDir, fname).delete()
         val run = (item.runTimeTicks ?: 0L) / 10_000L
-        val est = if (q == OfflineQuality.ORIGINAL) src.size ?: 0L else (q.videoBps.toLong() + OfflineQuality.AUDIO_BPS) * run / 8_000
+        val est = if (q.original) src.size ?: 0L else q.estimate(run)
         val title = item.name.orEmpty()
         val req = DownloadManager.Request(Uri.parse(url))
             .addRequestHeader("Authorization", graph.repo.authHeader(s))
             .setTitle(if (item.seriesName != null) "${item.seriesName} · $title" else title)
-            .setDescription("Romeserver · ${q.label}")
+            .setDescription("Romeserver · $name")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             .setAllowedOverMetered(!wifiOnly)
             .setAllowedOverRoaming(false)
-            .setDestinationInExternalFilesDir(app, "Offline", name)
+            .setDestinationInExternalFilesDir(app, "Offline", fname)
         val dmId = dm.enqueue(req)
         // Untertitel (Text) als eigene Dateien; beim Original nur die, die neben der Datei liegen (eingebettete sind drin)
         val subDir = File(dir, "sub").apply { mkdirs() }
         val subs = src.mediaStreams.orEmpty().filter { st ->
-            st.type == MediaStreamType.SUBTITLE && st.isTextSubtitleStream && (q != OfflineQuality.ORIGINAL || st.isExternal)
+            st.type == MediaStreamType.SUBTITLE && st.isTextSubtitleStream && (!q.original || st.isExternal)
         }.mapNotNull { st ->
             val f = File(subDir, "$iid-${st.index}.srt")
             val ok = graph.repo.fetchTo(s, "$base/Videos/$iid/${src.id}/Subtitles/${st.index}/Stream.srt", f)
@@ -193,7 +241,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val e = OfflineEntry(
             id = item.id.toString(), owner = owner(s), kind = if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.EPISODE) "folge" else "film",
             title = title, series = item.seriesName, seriesId = item.seriesId?.toString(), season = item.parentIndexNumber, episode = item.indexNumber,
-            year = item.productionYear, quality = q.key, file = File(outDir, name).path, dm = dmId, estimate = est, added = System.currentTimeMillis(),
+            year = item.productionYear, quality = if (q.original) "original" else "eigen", spec = q, label = name, file = File(outDir, fname).path, dm = dmId, estimate = est, added = System.currentTimeMillis(),
             runMs = run, poster = poster, subs = subs, posMs = (item.userData?.playbackPositionTicks ?: 0L) / 10_000L, played = item.userData?.played == true,
         )
         synchronized(this) { write(_all.value.filterNot { it.id == e.id && it.owner == e.owner } + e) }
@@ -208,22 +256,25 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
             ?: streams.firstOrNull { it.type == MediaStreamType.AUDIO }
     }
 
-    private fun localSource(src: MediaSourceInfo, q: OfflineQuality, audio: MediaStream?, subs: List<OfflineSub>): MediaSourceInfo {
+    private fun localSource(src: MediaSourceInfo, q: OfflineSpec, audio: MediaStream?, subs: List<OfflineSub>): MediaSourceInfo {
         val streams = src.mediaStreams.orEmpty()
         val ext = subs.associateBy { it.index }
-        if (q == OfflineQuality.ORIGINAL) {
+        if (q.original) {
             return src.copy(mediaStreams = streams.map { st -> ext[st.index]?.let { st.copy(deliveryMethod = SubtitleDeliveryMethod.EXTERNAL, deliveryUrl = it.file) } ?: st })
         }
         val v = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
         val out = ArrayList<MediaStream>()
-        v?.let { out += it.copy(index = 0, codec = "h264", videoRange = org.jellyfin.sdk.model.api.VideoRange.SDR, videoRangeType = org.jellyfin.sdk.model.api.VideoRangeType.SDR, bitDepth = 8) }
-        audio?.let { out += it.copy(index = out.size, codec = "aac", channels = 2, isExternal = false) }
+        v?.let {
+            out += if (q.codec == "hevc") it.copy(index = 0, codec = "hevc")
+            else it.copy(index = 0, codec = "h264", videoRange = org.jellyfin.sdk.model.api.VideoRange.SDR, videoRangeType = org.jellyfin.sdk.model.api.VideoRangeType.SDR, bitDepth = 8)
+        }
+        audio?.let { out += it.copy(index = out.size, codec = "aac", channels = minOf(it.channels ?: 2, q.channels), isExternal = false) }
         subs.forEach { sb ->
             streams.firstOrNull { it.index == sb.index }?.let { st ->
                 out += st.copy(index = out.size, codec = "srt", isExternal = true, deliveryMethod = SubtitleDeliveryMethod.EXTERNAL, deliveryUrl = sb.file)
             }
         }
-        return src.copy(mediaStreams = out, container = "mkv", size = null, bitrate = q.videoBps + OfflineQuality.AUDIO_BPS,
+        return src.copy(mediaStreams = out, container = "mkv", size = null, bitrate = q.videoBps + q.audioBps,
             defaultAudioStreamIndex = if (audio != null) 1 else null, defaultSubtitleStreamIndex = null)
     }
 
@@ -285,9 +336,9 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
     /** gescheitert → mit derselben Qualität neu */
     fun retry(e: OfflineEntry) {
         val s = graph.sessions.session.value ?: return
-        val q = OfflineQuality.of(e.quality)
+        val q = e.spec ?: OfflineSpec.ORIGINAL
         delete(e)
-        start(s, listOf(e.id), q)
+        start(s, listOf(e.id), q, e.label.ifBlank { q.label() })
     }
 
     // ---- Gesehen (offline) ----

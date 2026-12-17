@@ -812,7 +812,7 @@ class ScreensTest {
 
     private fun dl(id: String, kind: String, t: String, st: String, q: String, s: Int? = null, e: Int? = null, series: String? = null, played: Boolean = false, pos: Long = 0) =
         at.romeserver.nativ.data.OfflineEntry(
-            id = id, owner = "x", kind = kind, title = t, series = series, season = s, episode = e, quality = q, file = "/x",
+            id = id, owner = "x", kind = kind, title = t, series = series, season = s, episode = e, quality = q, label = mapOf("mittel" to "H.264 · 720p · 4 Mbit/s", "hoch" to "H.264 · 1080p · 8 Mbit/s", "klein" to "HEVC · 720p · 2 Mbit/s").getOrDefault(q, ""), file = "/x",
             state = st, bytes = if (st == "laedt") 420_000_000 else 1_900_000_000, total = if (st == "laedt") 1_100_000_000 else 1_900_000_000,
             runMs = 6_000_000, played = played, posMs = pos,
         )
@@ -832,8 +832,17 @@ class ScreensTest {
     @Test fun downloadSheet() = shot("75-herunterladen") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
         at.romeserver.nativ.feature.offline.DownloadSheet(
-            at.romeserver.nativ.data.OfflineOffer("Dune: Part Two", 9_960_000, 64_000_000_000, 1, listOf("1")),
-            null, 38_000_000_000, true, {}, {}, {},
+            at.romeserver.nativ.data.OfflineOffer("Dune: Part Two", 9_960_000, 64_000_000_000, 1, listOf("1"), "hevc", 3840, 2160, 48_000_000, "DOVIWithHDR10"),
+            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("h264", 1280, 3_000_000), { _, _ -> }, {}, {},
+        )
+    }
+
+    // eigene Einstellung offen; die Sopranos-Folge (1,2 GB, 720p): „Hoch“ fällt weg, weil kaum kleiner als das Original
+    @Test fun downloadSheetOwn() = shot("76-herunterladen-eigene") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+        at.romeserver.nativ.feature.offline.DownloadSheet(
+            at.romeserver.nativ.data.OfflineOffer("Mit dem Rücken zur Wand", 3_561_000, 1_200_000_000, 1, listOf("1"), "h264", 1280, 720, 2_600_000, ""),
+            null, 38_000_000_000, true, at.romeserver.nativ.data.OfflineSpec("hevc", 0, 2_000_000), { _, _ -> }, {}, {}, startPick = "eigen",
         )
     }
 
