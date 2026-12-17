@@ -399,7 +399,7 @@ private fun UsersPage(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            RsButton("Bestätigen", enabled = code.length == 6, onClick = { onQuick(code) })
+            RsButton("Bestätigen", Modifier.width(132.dp), enabled = code.length == 6, onClick = { onQuick(code) })
         }
         androidx.compose.animation.AnimatedVisibility(quickMsg != null) {
             RsText(quickMsg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (quickMsg?.first == true) Color(0xFF2FBF71) else c.danger, Modifier.padding(top = 10.dp))
