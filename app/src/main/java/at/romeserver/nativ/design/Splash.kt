@@ -203,8 +203,9 @@ fun Splash(ready: Boolean, flyTo: Offset?, onLeave: () -> Unit, onDone: () -> Un
             fly.animateTo(1f, tween(560, easing = flyEase))
             mark.animateTo(0f, tween(120))
         } else {
-            scope.launch { bg.animateTo(0f, tween(400, easing = RsMotion.standard)) }
-            out.animateTo(1f, tween(360, easing = CubicBezierEasing(0.5f, 0f, 0.75f, 0f)))
+            // alles gleichzeitig weg: Grund, Zeichen, Schriftzug und Schein mit derselben Kurve (vorher blieb das Zeichen länger stehen)
+            scope.launch { bg.animateTo(0f, tween(380, easing = RsMotion.standard)) }
+            out.animateTo(1f, tween(380, easing = RsMotion.standard))
         }
         onDone()
     }
