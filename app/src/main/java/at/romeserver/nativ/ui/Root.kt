@@ -279,6 +279,19 @@ fun MainScaffold(graph: AppGraph) {
     // Menü einer Karte (langes Drücken) und kurzer Hinweis mit „Rückgängig“ – über allem
     var cardMenu by remember { mutableStateOf<at.romeserver.nativ.design.CardMenu?>(null) }
     var editHome by remember { mutableStateOf(false) }
+    // „Herunterladen“: Blatt mit Qualität (Root, damit es über allem liegt); Angebot (Größe, Folgen) wird beim Öffnen geholt
+    var dlAsk by remember { mutableStateOf<at.romeserver.nativ.feature.offline.DownloadAsk?>(null) }
+    var dlOffer by remember { mutableStateOf<at.romeserver.nativ.data.OfflineOffer?>(null) }
+    BackHandler(enabled = dlAsk != null) { dlAsk = null }
+    androidx.compose.runtime.LaunchedEffect(dlAsk) {
+        val a = dlAsk ?: return@LaunchedEffect
+        dlOffer = null
+        val s = graph.sessions.session.value ?: return@LaunchedEffect
+        dlOffer = graph.offline.offer(s, a.id, a.seasonId)
+    }
+    val offAll by graph.offline.all.collectAsState()
+    val offMine = remember(offAll) { graph.offline.mine(offAll) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { graph.offline.watch(); graph.offline.sync() }
     BackHandler(enabled = editHome) { editHome = false }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
@@ -295,6 +308,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
         at.romeserver.nativ.feature.home.LocalEditHome provides { editHome = true },
+        at.romeserver.nativ.feature.offline.LocalOffline provides at.romeserver.nativ.feature.offline.OfflineUi(offMine) { dlAsk = it },
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
@@ -317,12 +331,13 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
-                    Route.Settings -> SettingsRoute(graph, back = { nav.back() }, onRights = { open(Route.Rights) })
-                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) })
+                    Route.Settings -> SettingsRoute(graph, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) })
+                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })
+                    Route.OnDevice -> at.romeserver.nativ.feature.offline.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Calendar -> at.romeserver.nativ.feature.requests.CalendarRoute(graph, open, openSeerr, back = { nav.back() })
                     is Route.Person -> at.romeserver.nativ.feature.person.PersonRoute(graph, r, open, back = { nav.back() })
                     is Route.Seerr -> at.romeserver.nativ.feature.requests.SeerrRoute(graph, r, open, back = { nav.back() }, home = { nav.home() })
@@ -446,6 +461,36 @@ fun MainScaffold(graph: AppGraph) {
         ) {
             val rows by graph.homeRows.collectAsState()
             at.romeserver.nativ.feature.home.HomeEditSheet(rows, graph::setHomeRows) { editHome = false }
+        }
+        androidx.compose.animation.AnimatedVisibility(dlAsk != null, enter = androidx.compose.animation.fadeIn(tween(240)), exit = androidx.compose.animation.fadeOut(tween(200))) {
+            Box(
+                Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { dlAsk = null },
+            )
+        }
+        var lastAsk by remember { mutableStateOf<at.romeserver.nativ.feature.offline.DownloadAsk?>(null) }
+        if (dlAsk != null) lastAsk = dlAsk
+        androidx.compose.animation.AnimatedVisibility(
+            dlAsk != null,
+            enter = slideInVertically(tween(340, easing = RsMotion.sheet)) { it },
+            exit = slideOutVertically(tween(240, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            val a = lastAsk
+            val cur = a?.takeIf { it.seasonId == null }?.let { x -> offMine.firstOrNull { it.id == x.id } }
+            at.romeserver.nativ.feature.offline.DownloadSheet(
+                dlOffer, cur, remember(dlAsk) { graph.offline.freeBytes() }, graph.offline.wifiOnly,
+                onPick = { q ->
+                    val s = graph.sessions.session.value
+                    val o = dlOffer
+                    if (s != null && o != null) {
+                        graph.offline.start(s, o.ids, q)
+                        toast = at.romeserver.nativ.design.Toast(if (o.count > 1) "${o.count} Folgen werden geladen" else "Wird heruntergeladen")
+                    }
+                    dlAsk = null
+                },
+                onDelete = { cur?.let(graph.offline::delete); dlAsk = null },
+                onAll = { dlAsk = null; openPrepared(Route.OnDevice) },
+            )
         }
         var lastToast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
         if (toast != null) lastToast = toast

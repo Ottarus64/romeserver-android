@@ -119,6 +119,8 @@ data class DetailState(
 class DetailViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
     private val _state = MutableStateFlow(DetailState(view = if (graph.prefs.getString("rs-ep-view", "reihe") == "liste") EpView.LISTE else EpView.REIHE))
     val state: StateFlow<DetailState> = _state
+    // vor dem ersten Laden anlegen – sonst setzte die spätere Zuweisung die Zeit des schon vorbereiteten Ladens zurück
+    private var loadedAt = 0L
 
     init { load() }
 
@@ -127,8 +129,6 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         _state.value = _state.value.copy(view = v)
         graph.prefs.edit().putString("rs-ep-view", if (v == EpView.LISTE) "liste" else "reihe").apply()
     }
-
-    private var loadedAt = 0L
 
     init {
         // wieder verbunden: stand die Seite mit Fehler da, jetzt still laden – sonst nur auffrischen
@@ -343,7 +343,7 @@ fun DetailContent(
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season))
                     Column(Modifier.padding(horizontal = 22.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
@@ -559,19 +559,29 @@ private fun Tomato(fresh: Boolean, modifier: Modifier) {
 @Composable
 private fun Actions(
     d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit,
-    onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier,
+    onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val off = at.romeserver.nativ.feature.offline.LocalOffline.current
+    val series = d.kind == Kind.SERIES
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
         d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
         if (d.kind == Kind.SERIES) CircleButton(Icons.Rounded.Shuffle, "Zufällige Folge", size = 48.dp, onClick = onShuffle)
         CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, onClick = onPlayed)
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
-        if (d.progress != null) Box {
+        // Film: Herunterladen als Knopf; Serie: die gezeigte Staffel im Menü (sonst wird die Reihe zu voll)
+        if (!series && d.kind == Kind.MOVIE) at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
+            off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
+        }
+        if (d.progress != null || (series && season != null)) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
-                androidx.compose.material.DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
+                if (d.progress != null) androidx.compose.material.DropdownMenuItem(onClick = { more = false; onFromStart() }) { RsText("Von vorne abspielen", Rs.type.body, Rs.colors.text) }
+                if (series && season != null) androidx.compose.material.DropdownMenuItem(onClick = {
+                    more = false
+                    off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))
+                }) { RsText("${season.name} herunterladen", Rs.type.body, Rs.colors.text) }
             }
         }
     }

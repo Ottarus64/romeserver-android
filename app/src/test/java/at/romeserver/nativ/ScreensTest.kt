@@ -810,6 +810,33 @@ class ScreensTest {
         at.romeserver.nativ.feature.home.HomeEditSheet(listOf("resume", "nextup", "library", "watchlist", "latm", "lats"), {}, {})
     }
 
+    private fun dl(id: String, kind: String, t: String, st: String, q: String, s: Int? = null, e: Int? = null, series: String? = null, played: Boolean = false, pos: Long = 0) =
+        at.romeserver.nativ.data.OfflineEntry(
+            id = id, owner = "x", kind = kind, title = t, series = series, season = s, episode = e, quality = q, file = "/x",
+            state = st, bytes = if (st == "laedt") 420_000_000 else 1_900_000_000, total = if (st == "laedt") 1_100_000_000 else 1_900_000_000,
+            runMs = 6_000_000, played = played, posMs = pos,
+        )
+
+    @Test fun deviceDownloads() = shot("74-downloads") {
+        at.romeserver.nativ.feature.offline.DownloadsContent(
+            listOf(
+                dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
+                dl("2", "film", "Interstellar", "laedt", "hoch"),
+                dl("3", "folge", "Hallo, Ms. Cobel", "fertig", "klein", 2, 1, "Severance", played = true),
+                dl("4", "folge", "Goodbye, Mrs. Selvig", "fehler", "klein", 2, 2, "Severance"),
+            ),
+            5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, {},
+        )
+    }
+
+    @Test fun downloadSheet() = shot("75-herunterladen") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
+        at.romeserver.nativ.feature.offline.DownloadSheet(
+            at.romeserver.nativ.data.OfflineOffer("Dune: Part Two", 9_960_000, 64_000_000_000, 1, listOf("1")),
+            null, 38_000_000_000, true, {}, {}, {},
+        )
+    }
+
     @Test fun loginQuick() = shot("69-anmelden-quickconnect") {
         LoginContent(LoginState(server = "192.168.1.5:8096", quickCode = "482913"), {}, {}, {}, {})
     }

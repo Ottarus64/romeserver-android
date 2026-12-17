@@ -1,0 +1,318 @@
+package at.romeserver.nativ.data
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.MediaSourceInfo
+import org.jellyfin.sdk.model.api.MediaStream
+import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
+import timber.log.Timber
+import java.io.File
+
+/** Qualität eines Downloads: Original (die Datei selbst) oder vom Server umgewandelt (H.264/AAC, spart Platz) */
+enum class OfflineQuality(val key: String, val label: String, val sub: String, val videoBps: Int, val width: Int) {
+    ORIGINAL("original", "Original", "Die Datei, wie sie auf dem Server liegt", 0, 0),
+    HOCH("hoch", "Hoch", "1080p · etwa 8 Mbit/s", 8_000_000, 1920),
+    MITTEL("mittel", "Mittel", "720p · etwa 4 Mbit/s", 4_000_000, 1280),
+    KLEIN("klein", "Klein", "480p · etwa 1,5 Mbit/s – am sparsamsten", 1_500_000, 854);
+
+    companion object {
+        const val AUDIO_BPS = 192_000
+        fun of(k: String) = entries.firstOrNull { it.key == k } ?: ORIGINAL
+    }
+}
+
+@Immutable @Serializable
+data class OfflineSub(val index: Int, val lang: String, val title: String, val file: String)
+
+/**
+ * Ein Download. state: „laedt“, „fertig“, „fehler“. owner: Konto (Server|Benutzer) – Fortschritt gehört dem Konto.
+ * posMs/played/dirty: offline gesehen, beim nächsten Verbinden an den Server melden.
+ */
+@Immutable @Serializable
+data class OfflineEntry(
+    val id: String, val owner: String, val kind: String,
+    val title: String, val series: String? = null, val seriesId: String? = null, val season: Int? = null, val episode: Int? = null, val year: Int? = null,
+    val quality: String, val file: String, val dm: Long = -1, val state: String = "laedt",
+    val bytes: Long = 0, val total: Long = 0, val estimate: Long = 0, val added: Long = 0, val runMs: Long = 0,
+    val poster: String? = null, val subs: List<OfflineSub> = emptyList(),
+    val posMs: Long = 0, val played: Boolean = false, val dirty: Boolean = false,
+) {
+    val done get() = state == "fertig"
+    val progress: Float get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else if (estimate > 0) (bytes.toFloat() / estimate).coerceIn(0f, 0.97f) else 0f
+}
+
+/** Angaben für das Blatt „Herunterladen“: wie lang, wie groß im Original, wie viele Folgen */
+@Immutable
+data class OfflineOffer(val title: String, val runMs: Long, val originalBytes: Long, val count: Int, val ids: List<String>)
+
+/** Eintrag und Medienquelle zum Abspielen ohne Server (eigene Datei je Download) */
+@Serializable
+private data class OfflineMeta(val item: BaseItemDto, val source: MediaSourceInfo)
+
+/**
+ * Downloads aufs Gerät, auch in kleinerer Qualität: Original über /Items/{id}/Download, sonst wandelt der Server beim
+ * Laden um (/Videos/{id}/stream.mkv mit H.264, AAC Stereo, Höchstbreite und Datenrate). Geladen wird über den
+ * Download-Dienst von Android – läuft weiter, wenn die App zu ist, zeigt Fortschritt in der Benachrichtigung und macht bei
+ * Netzabbruch selbst weiter. Text-Untertitel kommen als eigene Dateien daneben (bei umgewandelten Dateien die einzige
+ * Möglichkeit; bei Originalen nur die, die neben der Datei liegen). Offline gesehen wird hier gemerkt und beim nächsten
+ * Verbinden an den Server gemeldet.
+ */
+class OfflineStore(private val app: Context, private val graph: at.romeserver.nativ.AppGraph) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+    private val dir = File(app.filesDir, "offline").apply { mkdirs() }
+    private val list = File(dir, "liste.json")
+    private val dm = app.getSystemService(DownloadManager::class.java)
+    private val prefs = app.getSharedPreferences("rs-offline", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    private val _all = MutableStateFlow(read())
+    /** alle Downloads auf dem Gerät (jedes Konto) */
+    val all: StateFlow<List<OfflineEntry>> = _all
+
+    /** nur über WLAN laden (Standard) */
+    var wifiOnly: Boolean
+        get() = prefs.getBoolean("wlan", true)
+        set(v) { prefs.edit().putBoolean("wlan", v).apply() }
+
+    private fun read(): List<OfflineEntry> = runCatching { json.decodeFromString<List<OfflineEntry>>(list.readText()) }.getOrDefault(emptyList())
+
+    @Synchronized private fun write(l: List<OfflineEntry>) {
+        _all.value = l
+        runCatching { File(dir, "liste.tmp").apply { writeText(json.encodeToString(l)) }.renameTo(list) }
+    }
+
+    @Synchronized private fun update(id: String, owner: String, f: (OfflineEntry) -> OfflineEntry) =
+        write(_all.value.map { if (it.id == id && it.owner == owner) f(it) else it })
+
+    private fun owner(s: Session) = s.server.trimEnd('/') + "|" + s.userId
+    private fun owner() = graph.sessions.session.value?.let(::owner)
+
+    /** Downloads des angemeldeten Kontos */
+    fun mine(l: List<OfflineEntry> = _all.value) = owner()?.let { o -> l.filter { it.owner == o } }.orEmpty()
+
+    /** fertig geladen und noch da → abspielbar ohne Server */
+    fun playable(id: String): OfflineEntry? = mine().firstOrNull { it.id == id && it.done && File(it.file).exists() }
+
+    fun entry(id: String): OfflineEntry? = mine().firstOrNull { it.id == id }
+
+    // ---- Anbieten ----
+
+    /** Was es zu laden gäbe: ein Film/eine Folge, oder bei einer Staffel alle ihre Folgen */
+    suspend fun offer(s: Session, id: String, seasonId: String? = null): OfflineOffer? = withContext(Dispatchers.IO) {
+        runCatching {
+            val items = if (seasonId != null) graph.repo.seasonEpisodesFull(s, id, seasonId) else listOfNotNull(graph.repo.itemFull(s, id))
+            if (items.isEmpty()) return@runCatching null
+            val first = items.first()
+            val title = if (seasonId != null) "${first.seriesName.orEmpty()} · ${first.seasonName ?: "Staffel"}" else first.name.orEmpty()
+            OfflineOffer(
+                title = title,
+                runMs = items.sumOf { (it.runTimeTicks ?: 0L) / 10_000L },
+                originalBytes = items.sumOf { it.mediaSources?.firstOrNull()?.size ?: 0L },
+                count = items.size,
+                ids = items.map { it.id.toString() },
+            )
+        }.onFailure { Timber.w(it, "Download anbieten") }.getOrNull()
+    }
+
+    // ---- Laden ----
+
+    /** Laden beginnen (für jeden Eintrag der Liste) – bereits vorhandene in anderer Qualität werden ersetzt */
+    fun start(s: Session, ids: List<String>, q: OfflineQuality) {
+        scope.launch {
+            ids.forEach { id -> runCatching { startOne(s, id, q) }.onFailure { Timber.w(it, "Download %s", id) } }
+            watch()
+        }
+    }
+
+    private suspend fun startOne(s: Session, id: String, q: OfflineQuality) {
+        val o = owner(s)
+        _all.value.firstOrNull { it.id == id && it.owner == o }?.let { old ->
+            if (old.quality == q.key && old.state != "fehler") return
+            delete(old)
+        }
+        val item = graph.repo.itemFull(s, id) ?: return
+        val src = item.mediaSources?.firstOrNull() ?: return
+        val base = graph.conn.current() ?: s.server
+        val iid = item.id.toString().replace("-", "")
+        val audio = pickAudio(item, src)
+        val ext = if (q == OfflineQuality.ORIGINAL) src.path?.substringAfterLast('.', "mkv")?.takeIf { it.length in 2..4 } ?: "mkv" else "mkv"
+        val url = if (q == OfflineQuality.ORIGINAL) "$base/Items/$iid/Download" else buildString {
+            append("$base/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
+            append("&videoCodec=h264&audioCodec=aac&audioChannels=2&audioBitRate=${OfflineQuality.AUDIO_BPS}")
+            append("&videoBitRate=${q.videoBps}&maxWidth=${q.width}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
+            append("&h264-profile=high&h264-level=41&subtitleMethod=Drop")
+            audio?.let { append("&audioStreamIndex=${it.index}") }
+            append("&deviceId=${graph.repo.deviceId(s)}&playSessionId=rs-offline-$iid")
+        }
+        val outDir = app.getExternalFilesDir("Offline") ?: File(app.filesDir, "Offline").apply { mkdirs() }
+        val name = "$iid-${q.key}.$ext"
+        File(outDir, name).delete()
+        val run = (item.runTimeTicks ?: 0L) / 10_000L
+        val est = if (q == OfflineQuality.ORIGINAL) src.size ?: 0L else (q.videoBps.toLong() + OfflineQuality.AUDIO_BPS) * run / 8_000
+        val title = item.name.orEmpty()
+        val req = DownloadManager.Request(Uri.parse(url))
+            .addRequestHeader("Authorization", graph.repo.authHeader(s))
+            .setTitle(if (item.seriesName != null) "${item.seriesName} · $title" else title)
+            .setDescription("Romeserver · ${q.label}")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setAllowedOverMetered(!wifiOnly)
+            .setAllowedOverRoaming(false)
+            .setDestinationInExternalFilesDir(app, "Offline", name)
+        val dmId = dm.enqueue(req)
+        // Untertitel (Text) als eigene Dateien; beim Original nur die, die neben der Datei liegen (eingebettete sind drin)
+        val subDir = File(dir, "sub").apply { mkdirs() }
+        val subs = src.mediaStreams.orEmpty().filter { st ->
+            st.type == MediaStreamType.SUBTITLE && st.isTextSubtitleStream && (q != OfflineQuality.ORIGINAL || st.isExternal)
+        }.mapNotNull { st ->
+            val f = File(subDir, "$iid-${st.index}.srt")
+            val ok = graph.repo.fetchTo(s, "$base/Videos/$iid/${src.id}/Subtitles/${st.index}/Stream.srt", f)
+            if (ok) OfflineSub(st.index, st.language ?: "und", st.displayTitle ?: st.language ?: "Untertitel", f.path) else null
+        }
+        // Bild für die Liste (offline gibt es keinen Server)
+        val poster = (item.seriesId?.takeIf { item.seriesPrimaryImageTag != null }?.let { sid -> "$base/Items/$sid/Images/Primary?maxWidth=300&tag=${item.seriesPrimaryImageTag}" }
+            ?: item.imageTags?.get(org.jellyfin.sdk.model.api.ImageType.PRIMARY)?.let { t -> "$base/Items/$iid/Images/Primary?maxWidth=300&tag=$t" })
+            ?.let { u -> File(File(dir, "bild").apply { mkdirs() }, "$iid.jpg").takeIf { f -> graph.repo.fetchTo(s, u, f) }?.path }
+        // Medienquelle so, wie die Datei wirklich ist: umgewandelt nur Bild, eine Tonspur und die Untertitel daneben
+        val local = localSource(src, q, audio, subs)
+        File(dir, "$iid.json").writeText(json.encodeToString(OfflineMeta(item, local)))
+        val e = OfflineEntry(
+            id = item.id.toString(), owner = owner(s), kind = if (item.type == org.jellyfin.sdk.model.api.BaseItemKind.EPISODE) "folge" else "film",
+            title = title, series = item.seriesName, seriesId = item.seriesId?.toString(), season = item.parentIndexNumber, episode = item.indexNumber,
+            year = item.productionYear, quality = q.key, file = File(outDir, name).path, dm = dmId, estimate = est, added = System.currentTimeMillis(),
+            runMs = run, poster = poster, subs = subs, posMs = (item.userData?.playbackPositionTicks ?: 0L) / 10_000L, played = item.userData?.played == true,
+        )
+        synchronized(this) { write(_all.value.filterNot { it.id == e.id && it.owner == e.owner } + e) }
+    }
+
+    /** Tonspur für umgewandelte Downloads: gemerkte/gewünschte Sprache, sonst die des Servers */
+    private fun pickAudio(item: BaseItemDto, src: MediaSourceInfo): MediaStream? {
+        val streams = src.mediaStreams.orEmpty()
+        val pick = runCatching { graph.lang.pick(item.seriesId?.toString(), streams) }.getOrNull()
+        return pick?.audio?.let { i -> streams.getOrNull(i) }?.takeIf { it.type == MediaStreamType.AUDIO }
+            ?: streams.firstOrNull { it.type == MediaStreamType.AUDIO && it.index == src.defaultAudioStreamIndex }
+            ?: streams.firstOrNull { it.type == MediaStreamType.AUDIO }
+    }
+
+    private fun localSource(src: MediaSourceInfo, q: OfflineQuality, audio: MediaStream?, subs: List<OfflineSub>): MediaSourceInfo {
+        val streams = src.mediaStreams.orEmpty()
+        val ext = subs.associateBy { it.index }
+        if (q == OfflineQuality.ORIGINAL) {
+            return src.copy(mediaStreams = streams.map { st -> ext[st.index]?.let { st.copy(deliveryMethod = SubtitleDeliveryMethod.EXTERNAL, deliveryUrl = it.file) } ?: st })
+        }
+        val v = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
+        val out = ArrayList<MediaStream>()
+        v?.let { out += it.copy(index = 0, codec = "h264", videoRange = org.jellyfin.sdk.model.api.VideoRange.SDR, videoRangeType = org.jellyfin.sdk.model.api.VideoRangeType.SDR, bitDepth = 8) }
+        audio?.let { out += it.copy(index = out.size, codec = "aac", channels = 2, isExternal = false) }
+        subs.forEach { sb ->
+            streams.firstOrNull { it.index == sb.index }?.let { st ->
+                out += st.copy(index = out.size, codec = "srt", isExternal = true, deliveryMethod = SubtitleDeliveryMethod.EXTERNAL, deliveryUrl = sb.file)
+            }
+        }
+        return src.copy(mediaStreams = out, container = "mkv", size = null, bitrate = q.videoBps + OfflineQuality.AUDIO_BPS,
+            defaultAudioStreamIndex = if (audio != null) 1 else null, defaultSubtitleStreamIndex = null)
+    }
+
+    /** Eintrag und Quelle zum Abspielen */
+    fun meta(e: OfflineEntry): Pair<BaseItemDto, MediaSourceInfo>? = runCatching {
+        json.decodeFromString<OfflineMeta>(File(dir, e.id.replace("-", "") + ".json").readText()).let { it.item to it.source }
+    }.onFailure { Timber.w(it, "Download-Angaben fehlen") }.getOrNull()
+
+    // ---- Beobachten ----
+
+    private var watcher: Job? = null
+
+    /** Stand der laufenden Downloads beim Download-Dienst abfragen (solange welche laufen) */
+    fun watch() {
+        if (watcher?.isActive == true) return
+        watcher = scope.launch {
+            while (isActive) {
+                val running = _all.value.filter { it.state == "laedt" }
+                if (running.isEmpty()) break
+                running.forEach { e -> poll(e) }
+                delay(1_000)
+            }
+        }
+    }
+
+    private fun poll(e: OfflineEntry) {
+        val c = runCatching { dm.query(DownloadManager.Query().setFilterById(e.dm)) }.getOrNull()
+        if (c == null || !c.moveToFirst()) { c?.close(); if (!File(e.file).exists()) update(e.id, e.owner) { it.copy(state = "fehler") }; return }
+        c.use {
+            val st = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            val got = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+            val tot = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0)
+            when (st) {
+                DownloadManager.STATUS_SUCCESSFUL -> update(e.id, e.owner) { x -> x.copy(state = "fertig", bytes = File(x.file).length(), total = File(x.file).length()) }
+                DownloadManager.STATUS_FAILED -> {
+                    val why = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                    Timber.w("Download %s gescheitert (%d)", e.title, why)
+                    update(e.id, e.owner) { x -> x.copy(state = "fehler") }
+                }
+                else -> if (got != e.bytes || tot != e.total) update(e.id, e.owner) { x -> x.copy(bytes = got, total = tot) }
+            }
+        }
+    }
+
+    // ---- Löschen ----
+
+    fun delete(e: OfflineEntry) {
+        runCatching { if (e.dm >= 0) dm.remove(e.dm) }
+        File(e.file).delete()
+        e.subs.forEach { File(it.file).delete() }
+        // Bild und Angaben nur weg, wenn kein anderes Konto denselben Titel hat
+        if (_all.value.none { it.id == e.id && it.owner != e.owner }) {
+            e.poster?.let { File(it).delete() }
+            File(dir, e.id.replace("-", "") + ".json").delete()
+        }
+        synchronized(this) { write(_all.value.filterNot { it.id == e.id && it.owner == e.owner }) }
+    }
+
+    /** gescheitert → mit derselben Qualität neu */
+    fun retry(e: OfflineEntry) {
+        val s = graph.sessions.session.value ?: return
+        val q = OfflineQuality.of(e.quality)
+        delete(e)
+        start(s, listOf(e.id), q)
+    }
+
+    // ---- Gesehen (offline) ----
+
+    /** Stelle beim Abspielen merken; dirty → beim nächsten Verbinden melden */
+    fun position(id: String, ms: Long, played: Boolean, sent: Boolean) {
+        val o = owner() ?: return
+        update(id, o) { it.copy(posMs = if (played) 0 else ms, played = it.played || played, dirty = !sent) }
+    }
+
+    /** offline Gesehenes nachtragen (beim Start und nach jedem Wiederverbinden) */
+    fun sync() {
+        val s = graph.sessions.session.value ?: return
+        val o = owner(s)
+        val todo = _all.value.filter { it.owner == o && it.dirty }
+        if (todo.isEmpty()) return
+        scope.launch {
+            todo.forEach { e ->
+                val ok = graph.repo.reportOffline(s, e.id, e.posMs, e.played)
+                if (ok) update(e.id, e.owner) { it.copy(dirty = false) }
+            }
+        }
+    }
+
+    /** belegter Platz (fertige und laufende) und frei auf dem Gerät */
+    fun usedBytes(l: List<OfflineEntry>) = l.sumOf { if (it.done) it.total else it.bytes }
+    fun freeBytes(): Long = (app.getExternalFilesDir("Offline") ?: app.filesDir).usableSpace
+}

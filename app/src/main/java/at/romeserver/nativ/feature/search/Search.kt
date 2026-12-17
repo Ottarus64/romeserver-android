@@ -230,7 +230,10 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private fun readRecent() = graph.prefs.getString("rs-search-recent", "").orEmpty().split('\n').filter { it.isNotBlank() }
+    // je Profil (Server + Benutzer) – sonst sah jedes Profil, was die anderen gesucht haben
+    private fun recentKey() = "rs-search-recent@" + graph.sessions.session.value?.let { it.server.trimEnd('/') + "|" + it.userId }.orEmpty()
+
+    private fun readRecent() = graph.prefs.getString(recentKey(), "").orEmpty().split('\n').filter { it.isNotBlank() }
 
     fun query(q: String) {
         val qn = SearchText.norm(q)
@@ -345,13 +348,13 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
         val t = _state.value.query.trim()
         if (t.length < 2) return
         val l = (listOf(t) + _state.value.recent.filter { !it.equals(t, true) }).take(8)
-        graph.prefs.edit().putString("rs-search-recent", l.joinToString("\n")).apply()
+        graph.prefs.edit().putString(recentKey(), l.joinToString("\n")).apply()
         _state.value = _state.value.copy(recent = l)
     }
 
     fun forget(t: String) {
         val l = _state.value.recent - t
-        graph.prefs.edit().putString("rs-search-recent", l.joinToString("\n")).apply()
+        graph.prefs.edit().putString(recentKey(), l.joinToString("\n")).apply()
         _state.value = _state.value.copy(recent = l)
     }
 }

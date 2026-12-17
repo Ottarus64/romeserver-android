@@ -249,6 +249,17 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     var uiDim by remember { mutableFloatStateOf(1f) }
     // Stellung des Helligkeitsreglers (0…1, wie man ihn sieht) – danach richten sich HDR-Dämpfung und Untertitel
     var light by remember { mutableFloatStateOf(currentBrightness(ctx as? Activity)) }
+    // Regler in den Schnelleinstellungen verstellt (solange im Player nicht selbst gewischt wurde): mitgehen
+    DisposableEffect(Unit) {
+        val act = ctx as? Activity
+        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if ((act?.window?.attributes?.screenBrightness ?: -1f) < 0f) light = currentBrightness(act)
+            }
+        }
+        ctx.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS), false, obs)
+        onDispose { ctx.contentResolver.unregisterContentObserver(obs) }
+    }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
     var panel by remember { mutableStateOf<Panel?>(null) }

@@ -148,6 +148,59 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         }
     }
 
+    // ---- Downloads (OfflineStore) ----
+
+    /** Eintrag mit Medienquellen (Größe, Spuren) */
+    suspend fun itemFull(s: Session, id: String): BaseItemDto? = withContext(Dispatchers.IO) {
+        runCatching { api(s).userLibraryApi.getItem(itemId = UUID.fromString(id), userId = UUID.fromString(s.userId)).content }.getOrNull()
+    }
+
+    /** alle Folgen einer Staffel mit Medienquellen */
+    suspend fun seasonEpisodesFull(s: Session, seriesId: String, seasonId: String): List<BaseItemDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            api(s).tvShowsApi.getEpisodes(
+                org.jellyfin.sdk.model.api.request.GetEpisodesRequest(
+                    seriesId = UUID.fromString(seriesId), seasonId = UUID.fromString(seasonId), userId = UUID.fromString(s.userId),
+                    fields = listOf(ItemFields.MEDIA_SOURCES),
+                ),
+            ).content.items.orEmpty()
+        }.getOrDefault(emptyList())
+    }
+
+    fun deviceId(s: Session): String = api(s).deviceInfo.id
+
+    /** Anmeldung für Anfragen außerhalb des SDK (Download-Dienst von Android, Bilder, Untertitel) */
+    fun authHeader(s: Session): String {
+        val a = api(s)
+        fun q(v: String) = v.replace("\"", "'")
+        return "MediaBrowser Client=\"${q(a.clientInfo.name)}\", Device=\"${q(a.deviceInfo.name)}\", DeviceId=\"${q(a.deviceInfo.id)}\", " +
+            "Version=\"${q(a.clientInfo.version)}\", Token=\"${s.token}\""
+    }
+
+    private val plain by lazy { okhttp3.OkHttpClient.Builder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    /** kleine Datei laden (Untertitel, Bild) */
+    suspend fun fetchTo(s: Session, url: String, out: java.io.File): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            plain.newCall(okhttp3.Request.Builder().url(url).header("Authorization", authHeader(s)).build()).execute().use { r ->
+                if (!r.isSuccessful) return@use false
+                val b = r.body ?: return@use false
+                out.outputStream().use { o -> b.byteStream().copyTo(o) }
+                true
+            }
+        }.getOrDefault(false)
+    }
+
+    /** offline Gesehenes melden: Stelle bzw. gesehen */
+    suspend fun reportOffline(s: Session, id: String, posMs: Long, played: Boolean): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val iid = UUID.fromString(id)
+            if (played) api(s).playStateApi.markPlayedItem(itemId = iid, userId = UUID.fromString(s.userId))
+            else api(s).playStateApi.reportPlaybackStopped(org.jellyfin.sdk.model.api.PlaybackStopInfo(itemId = iid, positionTicks = posMs * 10_000L, failed = false))
+            true
+        }.getOrDefault(false)
+    }
+
     /** Benutzer des Servers (für Admins: „Als Benutzer anmelden“) – (id, Name, Bild) */
     suspend fun users(s: Session): List<Triple<String, String, String?>> = withContext(Dispatchers.IO) {
         val api = api(s)

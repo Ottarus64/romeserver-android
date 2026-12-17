@@ -29,6 +29,7 @@ import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.BuildConfig
 import at.romeserver.nativ.data.Session
 import at.romeserver.nativ.player.deviceprofile.DeviceProfileBuilder
+import at.romeserver.nativ.player.source.PlaybackDetails
 import at.romeserver.nativ.player.source.ExternalSubtitleStream
 import at.romeserver.nativ.player.source.JellyfinMediaSource
 import at.romeserver.nativ.player.source.MediaSourceResolver
@@ -204,7 +205,8 @@ class PlayerController(
         .setWakeMode(C.WAKE_MODE_NETWORK)
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .build()
-        .also { it.addListener(this) }
+        // EventLogger: Decoder, Formate, Fehler ins Protokoll (Fehlerbericht)
+        .also { it.addListener(this); it.addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger()) }
 
     // Kopfhörer-/Bluetooth-Tasten und System-Medienbedienung
     private val mediaSession = MediaSession.Builder(context, player).setId("rs-${UUID.randomUUID()}").build()
@@ -351,6 +353,9 @@ class PlayerController(
         error = null
         ended = false
         buffering = true
+        // auf dem Gerät geladen → von dort (schneller, kein Netz nötig, spart Daten)
+        if (!asIntro) graph.offline.playable(id.toString())?.let { e -> return@coroutineScope loadLocal(e, resume, at, audioIndex, subtitleIndex) }
+        local = null
         maxBitrate = cap()
         // Auf der Detailseite schon vorbereitet? Dann liegen Eintrag, Abspiel-Infos und Intros bereit (nur beim ersten
         // Start ohne eigene Spurwahl – sonst passt die Anfrage nicht)
@@ -474,6 +479,49 @@ class PlayerController(
         Unit
     }
 
+    /** Datei auf dem Gerät, die gerade läuft (null = vom Server) */
+    private var local: java.io.File? = null
+
+    /**
+     * Download abspielen: Eintrag und Spuren stehen in der Download-Datei, der Server wird nicht gebraucht. Die Stelle zum
+     * Weiterschauen: was der Server weiß (kurz gefragt, falls erreichbar), sonst die offline gemerkte.
+     */
+    private suspend fun loadLocal(e: at.romeserver.nativ.data.OfflineEntry, resume: Boolean, at: Duration?, audio: Int?, sub: Int?) {
+        val (saved, info) = graph.offline.meta(e) ?: run { error = "Download beschädigt – bitte neu laden"; buffering = false; return }
+        val fresh = if (e.dirty) null else kotlinx.coroutines.withTimeoutOrNull(1_500) {
+            runCatching { withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = saved.id, userId = userId).content } }.getOrNull()
+        }
+        val item = fresh ?: saved
+        local = java.io.File(e.file)
+        maxBitrate = null
+        currentItem = item
+        currentId = item.id.toString()
+        title = (if (item.type == BaseItemKind.EPISODE) item.seriesName else item.name).orEmpty()
+        subtitle = if (item.type == BaseItemKind.EPISODE) {
+            val sn = item.parentIndexNumber; val en = item.indexNumber
+            listOfNotNull(if (sn != null && en != null) "S$sn:E$en" else null, item.name).joinToString(" · ")
+        } else item.productionYear?.toString()
+        chapters = item.chapters.orEmpty().map { Chapter(it.name?.ifBlank { null } ?: "Kapitel", it.startPositionTicks / 10_000L) }
+        val serverPos = fresh?.userData?.playbackPositionTicks?.let { it / 10_000L }
+        val start = at ?: if (resume) (serverPos ?: e.posMs).milliseconds else Duration.ZERO
+        val src = RemoteJellyfinMediaSource(
+            item.id, item, info.copy(supportsDirectPlay = true, supportsDirectStream = false, supportsTranscoding = false), "rs-offline",
+            null, null, PlaybackDetails(start, audio, sub),
+        )
+        src.startTime = start
+        source = src
+        startReported = false
+        initialTracksDone = false
+        knownDurationMs = (item.runTimeTicks ?: 0L) / 10_000L
+        triedReconnect = false
+        player.setMediaItem(mediaItem(src), start.inWholeMilliseconds)
+        player.prepare()
+        player.playWhenReady = true
+        Timber.i("Wiedergabe %s vom Gerät (%s)", item.id, e.quality)
+        scope.launch { loadSegments(item.id) }
+        scope.launch { loadEpisodes(item) }
+    }
+
     /** gemerkte Sprache anwenden: direkt nur umschalten; wird umgewandelt/eingebrannt, den Server mit den Spuren neu fragen */
     private suspend fun conduct(src: RemoteJellyfinMediaSource, id: UUID, start: Duration): RemoteJellyfinMediaSource {
         val pick = graph.lang.pick(src.item?.seriesId?.toString(), src.mediaStreams) ?: return src
@@ -494,6 +542,14 @@ class PlayerController(
     }
 
     private fun mediaItem(src: RemoteJellyfinMediaSource): MediaItem {
+        local?.let { f ->
+            // vom Gerät: die Datei, Untertitel daneben als Dateien
+            val subs = src.externalSubtitleStreams.map { st ->
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.fromFile(java.io.File(st.deliveryUrl)))
+                    .setId("${ExternalSubtitleStream.ID_PREFIX}${st.index}").setLabel(st.displayTitle).setMimeType(st.mimeType).setLanguage(st.language).build()
+            }
+            return MediaItem.Builder().setMediaId(src.itemId.toString()).setUri(android.net.Uri.fromFile(f)).setSubtitleConfigurations(subs).build()
+        }
         val info = src.sourceInfo
         val (url, mime) = when (src.playMethod) {
             PlayMethod.DIRECT_PLAY -> if (info.protocol == MediaProtocol.HTTP) {
@@ -824,7 +880,7 @@ class PlayerController(
         if (!startReported) return
         val pos = player.currentPosition
         val paused = !player.isPlaying
-        runCatching {
+        val sent = runCatching {
             withContext(Dispatchers.IO) {
                 api.playStateApi.reportPlaybackProgress(
                     PlaybackProgressInfo(
@@ -835,7 +891,9 @@ class PlayerController(
                     ),
                 )
             }
-        }
+        }.isSuccess
+        // vom Gerät: Stelle auch dort merken (offline → später melden)
+        if (local != null) graph.offline.position(src.itemId.toString(), pos, false, sent)
     }
 
     private fun reportStopped(finished: Boolean = false) {
@@ -851,14 +909,16 @@ class PlayerController(
         episodes = episodes.map {
             if (it.id == id.toString()) it.copy(played = it.played || seen, progress = if (seen) null else (pos.toFloat() / dur.coerceAtLeast(1)).takeIf { p -> p > 0.01f }) else it
         }
+        val fromDevice = local != null
         graph.scope.launch {
-            runCatching {
+            val sent = runCatching {
                 api.playStateApi.reportPlaybackStopped(
                     PlaybackStopInfo(itemId = id, positionTicks = pos.milliseconds.inWholeTicks, playSessionId = src.playSessionId, liveStreamId = src.liveStreamId, failed = false),
                 )
                 // fast ganz gesehen → als gesehen markieren (wie die bisherige App)
                 if (seen) api.playStateApi.markPlayedItem(itemId = id, userId = userId)
-            }
+            }.isSuccess
+            if (fromDevice) graph.offline.position(id.toString(), pos, seen, sent)
         }
     }
 

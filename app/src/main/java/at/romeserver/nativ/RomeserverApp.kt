@@ -42,6 +42,9 @@ class AppGraph(val app: Application) {
     val hide = at.romeserver.nativ.data.HideStore(this)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
 
+    /** Downloads aufs Gerät (auch umgewandelt, kleiner) – offline abspielbar */
+    val offline by lazy { at.romeserver.nativ.data.OfflineStore(app, this) }
+
     /** Reihen der Startseite (Auswahl und Reihenfolge) – die Startseite ordnet sich bei Änderung still um */
     val homeRows = kotlinx.coroutines.flow.MutableStateFlow(
         prefs.getString("rs-home-rows", null)?.split(',')?.filter { it.isNotBlank() } ?: JellyfinRepo.DEFAULT,
@@ -59,7 +62,7 @@ class AppGraph(val app: Application) {
             kotlinx.coroutines.flow.combine(conn.state, conn.net, serverDown) { s, n, d ->
                 !n || s is at.romeserver.nativ.data.Connection.State.Offline || (s is at.romeserver.nativ.data.Connection.State.Off && d)
             }.collect { nowOff ->
-                if (off && !nowOff && conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) netEpoch.value++
+                if (off && !nowOff && conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) { netEpoch.value++; offline.sync() }
                 if (nowOff || conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) off = nowOff
             }
         }
@@ -111,6 +114,8 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) timber.log.Timber.plant(timber.log.Timber.DebugTree())
+        // Protokoll für Fehlerberichte (Einstellungen → App & Updates)
+        at.romeserver.nativ.diag.Diag.init(this)
         // Update aus der bisherigen Romeserver-App: Anmeldung übernehmen, Reste wegräumen (einmalig, vor dem Graphen)
         val fromOld = at.romeserver.nativ.data.Legacy.run(this)
         graph = AppGraph(this)

@@ -454,6 +454,10 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, onClick = onLiked)
         // zur Serie – nur wenn darunter nicht schon die Serie liegt
         onSeries?.let { CircleButton(Icons.Rounded.Tv, "Zur Serie", size = 48.dp, onClick = it) }
+        val off = at.romeserver.nativ.feature.offline.LocalOffline.current
+        at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
+            off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
+        }
         if (resume) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {

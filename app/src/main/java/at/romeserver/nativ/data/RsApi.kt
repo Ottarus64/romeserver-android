@@ -168,7 +168,7 @@ class RsApi(private val graph: AppGraph) {
      * (Heimnetz/Tailscale), Port 8099 (wie in der bisherigen App).
      */
     fun base(): String? {
-        prefs.getString("url", null)?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }?.let { return it }
+        prefs.getString(urlKey(), null)?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }?.let { return it }
         val jf = graph.conn.current() ?: graph.sessions.session.value?.server ?: return null
         val u = runCatching { java.net.URI(jf) }.getOrNull() ?: return null
         val host = u.host ?: return null
@@ -177,8 +177,21 @@ class RsApi(private val graph: AppGraph) {
     }
 
     var override: String
-        get() = prefs.getString("url", "") ?: ""
-        set(v) { prefs.edit().putString("url", v.trim()).apply() }
+        get() = prefs.getString(urlKey(), "") ?: ""
+        set(v) { prefs.edit().putString(urlKey(), v.trim()).apply() }
+
+    /**
+     * Eingetragene Adresse gilt je Server (zweiter Server → eigener Vermittler). Die bisherige gemeinsame Eintragung gehört
+     * dem ersten Server, der danach fragt.
+     */
+    private fun urlKey(): String {
+        val srv = graph.sessions.session.value?.server?.trimEnd('/') ?: return "url"
+        val k = "url@$srv"
+        if (!prefs.contains(k) && prefs.contains("url") && !prefs.getBoolean("url-vergeben", false)) {
+            prefs.edit().putString(k, prefs.getString("url", "")).putBoolean("url-vergeben", true).apply()
+        }
+        return k
+    }
 
     private fun auth(): String = "MediaBrowser Token=\"${graph.sessions.session.value?.token.orEmpty()}\""
 

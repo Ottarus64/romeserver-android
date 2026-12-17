@@ -50,6 +50,8 @@ sealed interface Route {
 
     /** wer was darf (nur Admin) */
     data object Rights : Route { override val key = "rights" }
+    /** auf das Gerät Geladenes (offline abspielbar) */
+    data object OnDevice : Route { override val key = "geraet" }
 
     /** Kalender: neue Folgen der eigenen Serien und Angefragtes, das bald erscheint */
     data object Calendar : Route { override val key = "calendar" }

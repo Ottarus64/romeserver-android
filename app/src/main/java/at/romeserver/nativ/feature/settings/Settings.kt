@@ -54,6 +54,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -123,7 +124,10 @@ object SettingsPage {
 }
 
 @Composable
-fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}) {
+fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}, onDevice: () -> Unit = {}) {
+    val offAll by graph.offline.all.collectAsStateWithLifecycle()
+    val offMine = remember(offAll) { graph.offline.mine(offAll) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     // „Wer darf was“ nur für Admins (Vermittler sagt, wer man ist)
     val admin = graph.rs.me.collectAsStateWithLifecycle().value?.admin == true
     val look by graph.look.look.collectAsStateWithLifecycle()
@@ -194,6 +198,23 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         onRights = if (admin) onRights else null,
         quickUsers = quickUsers?.map { (id, name, img) -> QuickUser(id, name, img, all.any { it.userId == id && it.server == graph.sessions.session.value?.server }) },
         quickBusy = quickBusy,
+        onDeviceSub = if (offMine.isEmpty()) null else "${offMine.size} auf dem Gerät · ${at.romeserver.nativ.feature.offline.bytesDe(graph.offline.usedBytes(offMine))}",
+        onDevice = onDevice,
+        onReport = {
+            val s = graph.sessions.session.value
+            val disp = (ctx.getSystemService(android.hardware.display.DisplayManager::class.java))?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            @Suppress("DEPRECATION")
+            val hdr = disp?.hdrCapabilities?.supportedHdrTypes?.joinToString { when (it) { 1 -> "Dolby Vision"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "$it" } }.orEmpty().ifEmpty { "keins" }
+            at.romeserver.nativ.diag.Diag.share(ctx, listOf(
+                "App" to "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${ctx.packageName}",
+                "Bildschirm-HDR" to hdr,
+                "Server" to (s?.server?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "–"),
+                "Verbindung" to graph.conn.state.value.toString(),
+                "Netz am Gerät" to graph.conn.net.value.toString(),
+                "Qualität" to "zu Hause ${graph.play.value.qHome} · unterwegs ${graph.play.value.qAway}",
+                "HDR→SDR im Decoder" to if (graph.prefs.getBoolean("p-hdr-sdr-geht-nicht", false)) "geht auf diesem Gerät nicht" else "an",
+            ))
+        },
         onLoginAs = { id ->
             val me = graph.sessions.session.value
             val known = all.firstOrNull { it.userId == id && it.server == me?.server }
@@ -298,6 +319,11 @@ fun SettingsContent(
     quickUsers: List<QuickUser>? = null,
     quickBusy: String? = null,
     onLoginAs: (String) -> Unit = {},
+    /** Fehlerbericht (Protokoll) teilen */
+    onReport: () -> Unit = {},
+    /** Downloads auf dem Gerät: Kurzfassung und Seite öffnen */
+    onDeviceSub: String? = null,
+    onDevice: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -319,7 +345,7 @@ fun SettingsContent(
                 RsText(if (p == null) "Einstellungen" else SettingsPage.title(p), Rs.type.pageTitle, c.text, maxLines = 1)
             }
             when (p) {
-                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage)
+                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice)
                 SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout, onQuick, quickMsg, onRights)
                 SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs)
                 SettingsPage.PLAY -> PlayPage(play, onPlay)
@@ -329,7 +355,16 @@ fun SettingsContent(
                 else -> {
                     Spacer(Modifier.height(22.dp))
                     UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
-                    RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
+                    Section("Hilfe")
+                    Card {
+                        RsText("Fehlerbericht senden", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+                        RsText(
+                            "Läuft etwas nicht (Film startet nicht, Verbindung bricht ab)? Der Bericht enthält, was die App zuletzt getan hat – ohne Passwörter und Anmeldedaten. Einfach per Mail oder Messenger schicken.",
+                            Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 4,
+                        )
+                        RsButton("Bericht teilen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onReport)
+                    }
+                    RsText("Romeserver ${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
                 }
             }
         }
@@ -340,6 +375,7 @@ fun SettingsContent(
 private fun Overview(
     look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings,
     lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState, onPage: (String?) -> Unit,
+    devices: String? = null, onDevice: () -> Unit = {},
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
@@ -366,6 +402,7 @@ private fun Overview(
         NavRow(Icons.Rounded.Palette, Color(0xFFB4523A), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite") { onPage(SettingsPage.LOOK) }
         NavRow(Icons.Rounded.Wifi, Color(0xFF59609A), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Color(0xFF2FBF71); 2 -> Color(0xFF5B8DEF); 3 -> Color(0xFFE5484D); else -> null }) { onPage(SettingsPage.CONN) }
         NavRow(Icons.Rounded.QrCode2, Color(0xFF2F8F8A), "Quick Connect", "Geräte ohne Passwort anmelden") { onPage(SettingsPage.QUICK) }
+        NavRow(Icons.Rounded.DownloadForOffline, Color(0xFF4F7A3A), "Downloads", devices ?: "Filme und Folgen fürs Offline-Schauen", onClick = onDevice)
         NavRow(Icons.Rounded.SystemUpdate, Color(0xFF7B4D8E), "App & Updates",
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${BuildConfig.VERSION_NAME}" },
             dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }

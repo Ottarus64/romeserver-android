@@ -82,6 +82,8 @@ data class HomeState(
     val twoWays: Boolean = false,
     /** das Gerät selbst hat kein Netz */
     val noNet: Boolean = false,
+    /** heruntergeladen (offline abspielbar) – das Offline-Bild bietet sie an */
+    val downloads: Int = 0,
     /** neue App-Version verfügbar → Punkt am Profilbild */
     val update: Boolean = false,
 )
@@ -203,12 +205,14 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val offline = !net || cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
     val upd by graph.updater.state.collectAsStateWithLifecycle()
+    val offN = at.romeserver.nativ.feature.offline.LocalOffline.current.mine.count { it.done }
     val st = raw.copy(
         update = upd is at.romeserver.nativ.update.UpdateState.Available || upd is at.romeserver.nativ.update.UpdateState.Ready,
         offline = offline,
         checking = tapped || (offline && cs is at.romeserver.nativ.data.Connection.State.Probing),
         twoWays = graph.conn.local != null && graph.conn.tailscale != null,
         noNet = !net,
+        downloads = offN,
     )
     // wieder erreichbar (Netz zurück, Server antwortet) → von selbst neu laden; die Startseite stand leer oder war veraltet
     val back = net && cs !is at.romeserver.nativ.data.Connection.State.Offline && cs !is at.romeserver.nativ.data.Connection.State.Probing
@@ -279,6 +283,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         // eigenes Blatt über der Startseite (Root) statt Sprung in die Einstellungen
         onEdit = LocalEditHome.current,
         onConnection = { open(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.CONN)) },
+        onDownloads = { open(Route.OnDevice) },
         onRandom = onRandom,
         soon = soon,
         onSoon = { r -> at.romeserver.nativ.feature.requests.requestTap(r, open, openSeerr) },
@@ -311,6 +316,7 @@ fun HomeContent(
     /** langes Drücken auf eine Querkarte: (Reihe, Karte) */
     onLong: (String, MediaCard) -> Unit = { _, _ -> },
     onConnection: () -> Unit = onEdit,
+    onDownloads: () -> Unit = {},
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -322,7 +328,7 @@ fun HomeContent(
     // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
     val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)
     Box(Modifier.fillMaxSize()) {
-        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onConnection, noNet = st.noNet)
+        if (empty) OfflineContent(st.twoWays, st.checking, onRetry, onConnection, noNet = st.noNet, downloads = st.downloads, onDownloads = onDownloads)
         else
         LazyColumn(
             state = list,

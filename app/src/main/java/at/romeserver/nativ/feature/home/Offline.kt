@@ -68,7 +68,10 @@ fun RetryPill(checking: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
 
 /** Ganzer Bildschirm, wenn die Startseite nichts zeigen kann */
 @Composable
-fun OfflineContent(twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier, noNet: Boolean = false) {
+fun OfflineContent(
+    twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier, noNet: Boolean = false,
+    downloads: Int = 0, onDownloads: () -> Unit = {},
+) {
     val c = Rs.colors
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(horizontal = 36.dp).padding(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -109,6 +112,11 @@ fun OfflineContent(twoWays: Boolean, checking: Boolean, onRetry: () -> Unit, onS
                     contentAlignment = Alignment.Center,
                 ) { RsText("Verbindung", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text) }
             }
+            // Heruntergeladenes geht auch offline
+            if (downloads > 0) Box(
+                Modifier.padding(top = 12.dp).height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.button).rsPressable(onDownloads).padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center,
+            ) { RsText(if (downloads == 1) "1 Download ansehen" else "$downloads Downloads ansehen", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
         }
     }
 }
