@@ -426,7 +426,7 @@ private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: 
                     Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).clip(RoundedCornerShape(3.dp)).background(c.accentFill))
                 }
                 RsText(e.shown, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 1)
-                e.speed?.let { RsText("Server: $it", Rs.type.cardSub.copy(fontSize = 12.5.sp), if (it.contains("ohne")) c.danger else c.textDim, maxLines = 1) }
+                e.speed?.let { RsText("Server: $it", Rs.type.cardSub.copy(fontSize = 12.5.sp), if (it.contains("ohne Hardware")) c.danger else c.textDim, maxLines = 1) }
             }
         }
         Spacer(Modifier.width(8.dp))

@@ -84,6 +84,25 @@ data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpe
  * Die Stufen für einen Titel: nie mehr Datenrate als 90 % des Originals (sonst wäre eine Stufe größer als die Datei
  * selbst), nie höher aufgelöst als das Original – bei einer kleinen Quelle rücken sie entsprechend nach unten.
  */
+/**
+ * Zeile unter einem umgewandelten Download: wie viel schneller als Echtzeit, wie lange noch, womit.
+ * Faktor aus dem Fortschritt (Anteil × Laufzeit ÷ vergangene Zeit) – Bilder/s allein sagen ohne Bildrate der Quelle wenig.
+ */
+fun transcodeLine(t: TranscodeNow, elapsedMs: Long, runMs: Long): String {
+    val pct = t.pct?.takeIf { it > 0.5 }
+    val factor = when {
+        pct != null && runMs > 0 && elapsedMs > 0 -> pct / 100 * runMs / elapsedMs
+        (t.fps ?: 0f) > 0 -> (t.fps ?: 0f) / 24.0
+        else -> null
+    }
+    val left = pct?.let { ((elapsedMs * (100 - it) / it) / 60_000.0) }
+    return listOfNotNull(
+        if (t.direct) "Bild wird übernommen" else factor?.let { "${if (it >= 10) it.toInt().toString() else "%.1f".format(java.util.Locale.GERMAN, it)}× Echtzeit" },
+        left?.let { if (it < 1) "gleich fertig" else "noch ${kotlin.math.ceil(it).toInt()} Min." },
+        when (t.hw) { null -> null; "none" -> "ohne Hardware"; else -> t.hw.uppercase() },
+    ).joinToString(" · ")
+}
+
 fun offlinePresets(o: OfflineOffer, ladder: OfflineLadder = OfflineLadder.DEFAULT): List<OfflinePreset> {
     val src = o.srcVideoBps.takeIf { it > 0 }?.let { (it * 0.9).toLong() } ?: Long.MAX_VALUE
     val srcCodec = o.srcCodec.lowercase()
@@ -120,7 +139,7 @@ data class OfflineEntry(
     val note: String? = null,
     /** Pfad am Server (ohne Adresse) – geladen wird über den gerade gültigen Weg (Heimnetz/Tailscale) */
     val path: String = "",
-    /** umgewandelt: wie schnell der Server gerade rechnet und womit („186 Bilder/s · Hardware (QSV)“) */
+    /** umgewandelt: wie schnell der Server gerade rechnet und womit („12× Echtzeit · noch 3 Min. · QSV“) */
     val speed: String? = null,
 ) {
     val done get() = state == "fertig"
@@ -422,11 +441,21 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val resumable = e0.spec?.original != false
         // umgewandelt: nebenher beim Server nachsehen, wie schnell er rechnet und ob mit Hardware (steht in der Zeile)
         val watchJob = if (resumable) null else scope.launch {
+            val t0 = System.currentTimeMillis()
+            var logged = 0L
             delay(4_000)
             while (isActive) {
-                graph.repo.transcodeInfo(s)?.let { sp ->
-                    if (all.value.firstOrNull { it.id == e0.id && it.owner == e0.owner }?.speed != sp) Timber.i("Download %s: Server %s", e0.title, sp)
-                    update(e0.id, e0.owner) { it.copy(speed = sp) }
+                graph.repo.transcodeInfo(s)?.let { t ->
+                    val now = System.currentTimeMillis()
+                    val sp = transcodeLine(t, now - t0, e0.runMs)
+                    // nicht jede Zeile ins Protokoll – alle 30 s reicht zum Nachsehen
+                    if (now - logged > 30_000) { logged = now; Timber.i("Download %s: %s (%.0f %%, %s Bilder/s, %s)", e0.title, sp, t.pct ?: -1.0, t.fps, t.hw ?: "?") }
+                    update(e0.id, e0.owner) { cur ->
+                        // Fortschritt des Servers macht die Größe genau: bisher geladen ÷ Anteil fertig
+                        val pct = t.pct ?: 0.0
+                        val est = if (pct in 3.0..99.0 && cur.bytes > 0) (cur.bytes / (pct / 100)).toLong() else cur.estimate
+                        cur.copy(speed = sp, estimate = est)
+                    }
                 }
                 delay(4_000)
             }

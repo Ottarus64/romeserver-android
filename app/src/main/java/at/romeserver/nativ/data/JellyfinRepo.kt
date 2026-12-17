@@ -199,12 +199,21 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     }
 
     /** laufende Umwandlung dieses Geräts: Bilder pro Sekunde und ob mit Hardware (für die Download-Zeile) */
-    suspend fun transcodeInfo(s: Session): String? = withContext(Dispatchers.IO) {
+    suspend fun transcodeInfo(s: Session): TranscodeNow? = withContext(Dispatchers.IO) {
         runCatching {
             val t = api(s).sessionApi.getSessions(deviceId = deviceId(s)).content.firstNotNullOfOrNull { it.transcodingInfo } ?: return@runCatching null
-            val hw = t.hardwareAccelerationType?.takeIf { it != org.jellyfin.sdk.model.api.HardwareAccelerationType.NONE }?.serialName?.uppercase()
-            listOfNotNull(t.framerate?.takeIf { it > 0 }?.let { "${it.toInt()} Bilder/s" }, if (hw != null) "Hardware ($hw)" else "ohne Hardware-Beschleunigung").joinToString(" · ")
+            // Jellyfin meldet Nicht-Admins immer „none“ – die Beschleunigung ist dann schlicht unbekannt, nicht „aus“
+            val hw = if (isAdmin(s)) (t.hardwareAccelerationType?.serialName ?: "none") else null
+            TranscodeNow(t.completionPercentage, t.framerate, hw, t.isVideoDirect)
         }.getOrNull()
+    }
+
+    private val adminCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Admin am Server? (je Konto einmal gefragt) */
+    suspend fun isAdmin(s: Session): Boolean = adminCache["${s.server}|${s.userId}"] ?: withContext(Dispatchers.IO) {
+        runCatching { api(s).userApi.getCurrentUser().content.policy?.isAdministrator == true }.getOrNull()
+            ?.also { adminCache["${s.server}|${s.userId}"] = it } ?: false
     }
 
     /** Transkodier-Einstellungen des Servers (nur Admins) – roh, damit beim Zurückschreiben nichts verloren geht */
@@ -1283,3 +1292,6 @@ internal fun releaseGroup(path: String?): String? {
     if (!RELEASE_HINT.containsMatchIn(f.substring(0, m.range.first))) return null
     return m.groupValues[1].takeUnless { NOT_GROUP.matches(it) }
 }
+
+/** laufende Umwandlung am Server: Fortschritt in %, Bilder/s, Beschleunigung (null = unbekannt, weil kein Admin), Bild nur übernommen */
+data class TranscodeNow(val pct: Double?, val fps: Float?, val hw: String?, val direct: Boolean)
