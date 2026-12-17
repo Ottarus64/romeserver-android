@@ -172,11 +172,15 @@ private fun EpisodeImage(e: EpisodeCard, radius: Dp, playSize: Dp, onPlay: () ->
     }
 }
 
+/** langes Drücken auf eine Folge (Serienseite setzt es: Gesehen, „Bis hierher gesehen“) */
+val LocalEpisodeLong = androidx.compose.runtime.staticCompositionLocalOf<((EpisodeCard) -> Unit)?> { null }
+
 /** Karte in der Reihe: großes Standbild, darunter Titel, „Folge 1 · 53 Min.“ und zwei Zeilen Beschreibung */
 @Composable
 fun EpisodeShelfCard(e: EpisodeCard, width: Dp, current: Boolean, onClick: () -> Unit, onPlay: () -> Unit) {
     val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick)) {
+    val long = LocalEpisodeLong.current
+    Column(Modifier.width(width).rsPressable(null, long?.let { { it(e) } }, onClick)) {
         EpisodeImage(e, 10.dp, 32.dp, onPlay, Modifier.fillMaxWidth())
         Spacer(Modifier.height(11.dp))
         BasicText(
@@ -197,9 +201,10 @@ fun EpisodeShelfCard(e: EpisodeCard, width: Dp, current: Boolean, onClick: () ->
 @Composable
 fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay: () -> Unit) {
     val c = Rs.colors
+    val long = LocalEpisodeLong.current
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (current) c.accent.copy(alpha = 0.10f) else Color.Transparent).rsPressable(onClick).padding(8.dp),
+            .background(if (current) c.accent.copy(alpha = 0.10f) else Color.Transparent).rsPressable(null, long?.let { { it(e) } }, onClick).padding(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             EpisodeImage(e, 8.dp, 30.dp, onPlay, Modifier.fillMaxWidth(0.44f))

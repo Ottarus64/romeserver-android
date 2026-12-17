@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -328,6 +329,49 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 
     fun dismissAsk() { _state.value = _state.value.copy(ask = null) }
 
+    /** eine Folge gesehen/ungesehen (Menü beim langen Drücken) */
+    fun toggleEpisode(e: EpisodeCard) {
+        val s = graph.sessions.session.value ?: return
+        val v = !e.played
+        setEpisodes({ it.id == e.id }, v)
+        viewModelScope.launch {
+            runCatching { graph.repo.setPlayed(s, e.id, v) }.onFailure { setEpisodes({ it.id == e.id }, !v) }
+            refreshIfOld()
+        }
+    }
+
+    /**
+     * „Bis hierher gesehen“: alle Folgen der Serie bis einschließlich dieser (über alle Staffeln, ohne Specials) als gesehen –
+     * schon gesehene bleiben unberührt. Vorher gesichert, mit „Rückgängig“.
+     */
+    fun markUpTo(e: EpisodeCard, toast: (at.romeserver.nativ.design.Toast) -> Unit) {
+        val s = graph.sessions.session.value ?: return
+        viewModelScope.launch {
+            val r = runCatching {
+                val all = graph.repo.seenState(s, id)
+                val upTo = all.indexOfFirst { it.id == e.id }
+                if (upTo < 0) error("Folge nicht gefunden")
+                // Specials (Staffel 0) nicht mitnehmen – die stehen bei Jellyfin vorne, gehören aber nicht „davor“
+                val todo = all.take(upTo + 1).filter { !it.played && ((it.season ?: 1) > 0 || it.id == e.id) }
+                val b = at.romeserver.nativ.data.SeenBackup(System.currentTimeMillis(), "Bis „${e.title}“ als gesehen markiert", all)
+                saveBackup(b)
+                val ids = todo.map { it.id }.toSet()
+                setEpisodes({ it.id in ids }, true)
+                graph.repo.markPlayedMany(s, todo.map { it.id })
+                b to todo.size
+            }
+            r.onSuccess { (b, n) ->
+                toast(at.romeserver.nativ.design.Toast("$n ${if (n == 1) "Folge" else "Folgen"} als gesehen markiert", "Rückgängig") { undo(b, toast) })
+                reloadAll()
+            }.onFailure { toast(at.romeserver.nativ.design.Toast("Konnte nicht gespeichert werden")) }
+        }
+    }
+
+    private fun setEpisodes(which: (EpisodeCard) -> Boolean, v: Boolean) {
+        graph.preload.forget(id)
+        _state.value = _state.value.copy(episodes = _state.value.episodes.mapValues { (_, eps) -> eps.map { if (which(it)) it.copy(played = v, progress = if (v) null else it.progress) else it } })
+    }
+
     fun confirmAsk(toast: (at.romeserver.nativ.design.Toast) -> Unit) {
         val a = _state.value.ask ?: return
         val s = graph.sessions.session.value ?: return
@@ -393,7 +437,18 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
-    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
+    // langes Drücken auf eine Folge: gesehen/ungesehen und „Bis hierher gesehen“ (Menü als Blatt von unten)
+    val cardMenu = at.romeserver.nativ.design.LocalCardMenu.current
+    val epLong: (EpisodeCard) -> Unit = { e ->
+        cardMenu(at.romeserver.nativ.design.CardMenu(
+            e.title, e.label.ifEmpty { null }, e.imageUrl,
+            listOf(
+                at.romeserver.nativ.design.MenuAction(if (e.played) "Als ungesehen markieren" else "Als gesehen markieren", Icons.Rounded.Check) { vm.toggleEpisode(e) },
+                at.romeserver.nativ.design.MenuAction("Bis hierher als gesehen markieren", Icons.Rounded.DoneAll) { vm.markUpTo(e, toast) },
+            ),
+        ))
+    }
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors, LocalEpisodeLong provides epLong) {
     DetailContent(
         st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
         onBack = back,

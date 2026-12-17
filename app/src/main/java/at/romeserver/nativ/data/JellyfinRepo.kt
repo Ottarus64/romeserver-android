@@ -1170,6 +1170,17 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
         Unit
     }
 
+    /** mehrere Folgen als gesehen (je einzeln – so bleiben die übrigen der Staffel unberührt), höchstens 6 gleichzeitig */
+    suspend fun markPlayedMany(s: Session, ids: List<String>): Int = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        kotlinx.coroutines.coroutineScope {
+            ids.map { id -> async { gate.acquire(); try { runCatching { api.playStateApi.markPlayedItem(itemId = UUID.fromString(id), userId = uid) }.isSuccess } finally { gate.release() } } }
+                .awaitAll().count { it }
+        }
+    }
+
     /** Gesehen-Stand aller Folgen einer Serie (oder einer Staffel) – für Sicherung und Reparatur */
     suspend fun seenState(s: Session, seriesId: String, seasonId: String? = null): List<SeenSnap> = withContext(Dispatchers.IO) {
         api(s).tvShowsApi.getEpisodes(
@@ -1179,7 +1190,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             ),
         ).content.items.orEmpty().map { e ->
             val u = e.userData
-            SeenSnap(e.id.toString(), u?.played == true, u?.playbackPositionTicks ?: 0, u?.playCount ?: 0, u?.lastPlayedDate?.toString())
+            SeenSnap(e.id.toString(), u?.played == true, u?.playbackPositionTicks ?: 0, u?.playCount ?: 0, u?.lastPlayedDate?.toString(), e.parentIndexNumber)
         }
     }
 

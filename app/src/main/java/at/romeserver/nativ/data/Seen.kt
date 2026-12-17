@@ -6,7 +6,7 @@ import java.time.ZoneOffset
 
 /** Gesehen-Stand einer Folge, so wie Jellyfin ihn speichert – genug, um ihn exakt wiederherzustellen */
 @Serializable
-data class SeenSnap(val id: String, val played: Boolean, val pos: Long = 0, val count: Int = 0, val last: String? = null) {
+data class SeenSnap(val id: String, val played: Boolean, val pos: Long = 0, val count: Int = 0, val last: String? = null, val season: Int? = null) {
     /** nie angefasst: kein Haken, keine Stelle, kein Datum */
     val untouched get() = !played && pos == 0L && last == null
     val lastEpoch: Long? get() = last?.let { runCatching { LocalDateTime.parse(it).toEpochSecond(ZoneOffset.UTC) * 1000 }.getOrNull() }
