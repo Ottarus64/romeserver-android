@@ -57,14 +57,16 @@ data class OfflineSpec(val codec: String = "orig", val maxW: Int = 0, val videoB
 data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpec)
 
 fun offlinePresets(o: OfflineOffer): List<OfflinePreset> {
-    // „Hoch“ nur, wenn es wirklich spart (Datenrate höchstens 80 % des Originals, mindestens ein Viertel kleiner)
-    val cap = if (o.srcVideoBps > 0) (o.srcVideoBps * 0.8).toInt() else Int.MAX_VALUE
-    val hoch = OfflineSpec("auto", if (o.srcWidth in 1..1920) 0 else 1920, minOf(8_000_000, cap).coerceAtLeast(1_000_000), 384_000, 6)
-        .takeIf { o.originalBytes <= 0 || it.estimate(o.runMs) <= o.originalBytes * 0.75 }
-    // „Mittel“ (720p) gibt es immer – die kleinste Stufe; bei einer kleinen Quelle mit deutlich weniger Datenrate
-    val low = if (o.srcVideoBps > 0) minOf(4_000_000, (o.srcVideoBps * 0.6).toInt()) else 4_000_000
-    val mittel = OfflineSpec("auto", if (o.srcWidth in 1..1280) 0 else 1280, (low / 500_000 * 500_000).coerceAtLeast(1_000_000), 192_000, 2)
-    return listOfNotNull(hoch?.let { OfflinePreset("hoch", "Hoch", it) }, OfflinePreset("mittel", "Mittel", mittel))
+    // immer genau drei Stufen, die kleinste in 720p; jede höchstens ein Teil der Datenrate des Originals (sonst wäre eine
+    // Stufe größer als die Datei selbst) – bei einer kleinen Quelle rücken alle drei entsprechend nach unten
+    val src = o.srcVideoBps.takeIf { it > 0 } ?: Int.MAX_VALUE
+    fun bps(want: Int, share: Double) = (minOf(want.toLong(), (src * share).toLong()).toInt() / 250_000 * 250_000).coerceAtLeast(750_000)
+    fun w(target: Int) = if (o.srcWidth in 1..target) 0 else target
+    return listOf(
+        OfflinePreset("hoch", "Hoch", OfflineSpec("auto", w(1920), bps(8_000_000, 0.8), 384_000, 6)),
+        OfflinePreset("mittel", "Mittel", OfflineSpec("auto", w(1280), bps(4_000_000, 0.55), 192_000, 2)),
+        OfflinePreset("sparsam", "Sparsam", OfflineSpec("auto", w(1280), bps(2_000_000, 0.3), 128_000, 2)),
+    )
 }
 
 @Immutable @Serializable
@@ -82,6 +84,8 @@ data class OfflineEntry(
     val bytes: Long = 0, val total: Long = 0, val estimate: Long = 0, val added: Long = 0, val runMs: Long = 0,
     val poster: String? = null, val subs: List<OfflineSub> = emptyList(),
     val posMs: Long = 0, val played: Boolean = false, val dirty: Boolean = false,
+    /** warum es gerade steht („Wartet auf WLAN“ …) bzw. woran es scheiterte */
+    val note: String? = null,
 ) {
     val done get() = state == "fertig"
     /** wie geladen: „Original“, „H.264 · 720p · 4 Mbit/s“ (ältere Einträge: frühere Stufennamen) */
@@ -221,7 +225,9 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
             .setTitle(if (item.seriesName != null) "${item.seriesName} · $title" else title)
             .setDescription("Romeserver · $name")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setAllowedOverMetered(!wifiOnly)
+            // „nur WLAN“ über die Netzart – nicht über „getaktet“: viele WLANs (Hotspot, manche Router) gelten als getaktet,
+            // dann wartete der Download dort für immer
+            .apply { if (wifiOnly) setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI) }
             .setAllowedOverRoaming(false)
             .setDestinationInExternalFilesDir(app, "Offline", fname)
         val dmId = dm.enqueue(req)
@@ -313,9 +319,26 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
                 DownloadManager.STATUS_FAILED -> {
                     val why = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
                     Timber.w("Download %s gescheitert (%d)", e.title, why)
-                    update(e.id, e.owner) { x -> x.copy(state = "fehler") }
+                    val note = when (why) {
+                        401, 403 -> "Keine Berechtigung zum Herunterladen"
+                        404 -> "Am Server nicht gefunden"
+                        in 500..599 -> "Server-Fehler ($why)"
+                        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Zu wenig Speicher"
+                        DownloadManager.ERROR_CANNOT_RESUME, DownloadManager.ERROR_HTTP_DATA_ERROR -> "Verbindung abgebrochen"
+                        else -> null
+                    }
+                    update(e.id, e.owner) { x -> x.copy(state = "fehler", note = note) }
                 }
-                else -> if (got != e.bytes || tot != e.total) update(e.id, e.owner) { x -> x.copy(bytes = got, total = tot) }
+                else -> {
+                    // steht er? sagen, warum
+                    val note = if (st == DownloadManager.STATUS_PAUSED) when (it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))) {
+                        DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Wartet auf WLAN"
+                        DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Wartet auf Netz"
+                        DownloadManager.PAUSED_WAITING_TO_RETRY -> "Versucht es gleich erneut"
+                        else -> "Pausiert"
+                    } else if (st == DownloadManager.STATUS_PENDING) "In der Warteschlange" else null
+                    if (got != e.bytes || tot != e.total || note != e.note) update(e.id, e.owner) { x -> x.copy(bytes = got, total = tot, note = note) }
+                }
             }
         }
     }

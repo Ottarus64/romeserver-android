@@ -480,7 +480,7 @@ fun MainScaffold(graph: AppGraph) {
             val a = lastAsk
             val cur = a?.takeIf { it.seasonId == null }?.let { x -> offMine.firstOrNull { it.id == x.id } }
             at.romeserver.nativ.feature.offline.DownloadSheet(
-                dlOffer, cur, remember(dlAsk) { graph.offline.freeBytes() }, graph.offline.wifiOnly, remember(dlAsk) { graph.offline.lastCustom },
+                dlOffer, cur, remember(dlAsk) { graph.offline.freeBytes() }, graph.offline.wifiOnly,
                 onStart = { spec, name ->
                     val s = graph.sessions.session.value
                     val o = dlOffer

@@ -127,13 +127,13 @@ fun originalLabel(o: OfflineOffer): String = listOfNotNull(
 ).joinToString(" · ")
 
 /**
- * Blatt „Herunterladen“ (zustandslos bis auf die Auswahl): Original, die an die Quelle angepassten Stufen und eine eigene
- * Einstellung (Codec, Auflösung, Bild-Datenrate, Ton) – jeweils mit Größe. Erst „Herunterladen“ startet. Liegt der Titel
- * schon auf dem Gerät: was und wie groß, und Löschen. offer = null → lädt noch.
+ * Blatt „Herunterladen“ (zustandslos bis auf die Auswahl): Original und genau drei Stufen (Hoch, Mittel, Sparsam – die
+ * kleinste 720p), jeweils mit Größe. Erst „Herunterladen“ startet. Liegt der Titel schon auf dem Gerät: was und wie groß,
+ * und Löschen. offer = null → lädt noch.
  */
 @Composable
 fun DownloadSheet(
-    offer: OfflineOffer?, current: OfflineEntry?, free: Long, wifiOnly: Boolean, custom: OfflineSpec,
+    offer: OfflineOffer?, current: OfflineEntry?, free: Long, wifiOnly: Boolean,
     onStart: (OfflineSpec, String) -> Unit, onDelete: () -> Unit, onAll: () -> Unit,
     startPick: String = "mittel",
 ) {
@@ -142,18 +142,10 @@ fun DownloadSheet(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val presets = remember(offer) { offer?.let(::offlinePresets).orEmpty() }
-    var pick by remember(offer) { mutableStateOf(if (startPick == "eigen" || startPick == "original" || presets.any { it.key == startPick }) startPick else presets.lastOrNull()?.key ?: "eigen") }
-    var own by remember(offer) {
-        // eigene Einstellung nie über dem Original
-        val cap = offer?.srcVideoBps?.takeIf { it > 0 }?.let { (it * 0.9).toInt() } ?: Int.MAX_VALUE
-        mutableStateOf(custom.copy(videoBps = minOf(custom.videoBps, cap).coerceAtLeast(1_000_000)))
-    }
+    var pick by remember(offer) { mutableStateOf(startPick) }
     val runMs = offer?.runMs ?: 0L
-    val chosen: Pair<OfflineSpec, String>? = when (pick) {
-        "original" -> OfflineSpec.ORIGINAL to "Original"
-        "eigen" -> own to own.label()
-        else -> presets.firstOrNull { it.key == pick }?.let { it.spec to "${it.name} · ${it.spec.label()}" }
-    }
+    val chosen: Pair<OfflineSpec, String>? = if (pick == "original") OfflineSpec.ORIGINAL to "Original"
+        else presets.firstOrNull { it.key == pick }?.let { it.spec to "${it.name} · ${it.spec.label()}" }
     val est = chosen?.first?.let { if (it.original) offer?.originalBytes ?: 0 else it.estimate(runMs) } ?: 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
@@ -185,14 +177,13 @@ fun DownloadSheet(
                     }
                 }
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).animateContentSize(tween(220))) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 Option("Original", offer?.let(::originalLabel)?.ifBlank { null } ?: "Die Datei, wie sie auf dem Server liegt",
                     offer?.originalBytes?.takeIf { it > 0 }?.let(::bytesDe) ?: " ", pick == "original") { pick = "original" }
                 presets.forEach { p ->
                     Option(p.name, p.spec.label(), "≈ " + bytesDe(p.spec.estimate(runMs)), pick == p.key) { pick = p.key }
                 }
-                Option("Eigene Einstellung", own.label(), if (offer != null) "≈ " + bytesDe(own.estimate(runMs)) else " ", pick == "eigen") { pick = "eigen" }
-                if (pick == "eigen" && offer != null) OwnControls(offer, own) { own = it }
+                if (offer == null) repeat(3) { Option(" ", " ", " ", false) {} }
             }
             RsText(
                 "Frei auf dem Gerät: ${bytesDe(free)}" + if (wifiOnly) " · lädt nur im WLAN" else "",
@@ -239,50 +230,6 @@ private fun Option(name: String, sub: String, size: String, on: Boolean, onClick
     }
 }
 
-/** Eigene Einstellung: Codec, Auflösung (nie über dem Original), Bild-Datenrate (Regler, nie über dem Original), Ton */
-@Composable
-private fun OwnControls(o: OfflineOffer, sp: OfflineSpec, onChange: (OfflineSpec) -> Unit) {
-    val c = Rs.colors
-    val maxMbit = (if (o.srcVideoBps > 0) (o.srcVideoBps * 0.9 / 1e6).toFloat() else 20f).coerceIn(1.5f, 25f)
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 4.dp)) {
-        Small("Auflösung", Modifier.padding(top = 0.dp))
-        val res = listOf(0 to "Wie Original", 1920 to "1080p", 1280 to "720p").filter { (w, _) -> w == 0 || o.srcWidth == 0 || w < o.srcWidth }
-        Chips(res.map { it.first.toString() to it.second }, sp.maxW.toString()) { onChange(sp.copy(maxW = it.toInt())) }
-        Row(verticalAlignment = Alignment.Bottom) {
-            Small("Bild-Datenrate", Modifier.weight(1f))
-            RsText(OfflineSpec.mbit(sp.videoBps), Rs.type.button.copy(fontSize = 15.sp), c.accentText, Modifier.padding(bottom = 6.dp))
-        }
-        androidx.compose.material.Slider(
-            value = (sp.videoBps / 1e6f).coerceIn(1f, maxMbit),
-            onValueChange = { v -> onChange(sp.copy(videoBps = ((v * 2).roundToInt() * 500_000).coerceAtLeast(1_000_000))) },
-            valueRange = 1f..maxMbit,
-            colors = androidx.compose.material.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accentFill, inactiveTrackColor = c.button),
-        )
-        Small("Ton")
-        Chips(listOf("2" to "Stereo · 192 kbit/s", "6" to "5.1 · 384 kbit/s"), sp.channels.toString()) {
-            onChange(if (it == "6") sp.copy(channels = 6, audioBps = 384_000) else sp.copy(channels = 2, audioBps = 192_000))
-        }
-    }
-}
-
-@Composable
-private fun Small(t: String, modifier: Modifier = Modifier) =
-    RsText(t, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, modifier.padding(top = 12.dp, bottom = 6.dp))
-
-@Composable
-private fun Chips(opts: List<Pair<String, String>>, cur: String, onPick: (String) -> Unit) {
-    val c = Rs.colors
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        opts.forEach { (k, l) ->
-            val on = k == cur
-            Box(
-                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) c.accentFill else c.button).rsPressable { onPick(k) }.padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) { RsText(l, Rs.type.cardTitle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), if (on) Color.White else c.text, maxLines = 1) }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Seite „Downloads“
 
@@ -303,7 +250,10 @@ fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
     )
 }
 
-/** Downloads (zustandslos): Platz, „nur im WLAN“, Filme und Serien (Folgen darunter); antippen spielt ab */
+/**
+ * Downloads (zustandslos): oben Platz und „nur im WLAN“, dann was gerade lädt (mit Grund, wenn es steht), dann Filme und je
+ * Serie eine Karte mit ihren Folgen. Antippen spielt ab.
+ */
 @Composable
 fun DownloadsContent(
     list: List<OfflineEntry>, used: Long, free: Long, wifiOnly: Boolean,
@@ -312,99 +262,168 @@ fun DownloadsContent(
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val films = list.filter { it.kind == "film" }.sortedByDescending { it.added }
-    val shows = list.filter { it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
+    val busy = list.filter { !it.done }.sortedBy { it.added }
+    val films = list.filter { it.done && it.kind == "film" }.sortedByDescending { it.added }
+    val shows = list.filter { it.done && it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp)) {
         item(key = "kopf") {
             at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem Gerät · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp))
         }
-        item(key = "platz") {
-            Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).padding(16.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    RsText(bytesDe(used), Rs.type.sectionTitle.copy(fontSize = 22.sp), c.text)
-                    RsText("  belegt · ${bytesDe(free)} frei", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(bottom = 2.dp))
-                }
-                val share = if (used + free > 0) used.toFloat() / (used + free) else 0f
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0.01f, 1f)).background(c.accentFill))
-                }
-                Row(Modifier.padding(top = 12.dp).fillMaxWidth().rsPressable(onWifi), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        RsText("Nur im WLAN laden", Rs.type.body.copy(fontSize = 16.sp), c.text)
-                        RsText("Schont das mobile Datenvolumen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                    }
-                    MiniSwitch(wifiOnly)
-                }
-            }
-        }
+        item(key = "platz") { StorageCard(list.count { it.done }, used, free, wifiOnly, onWifi) }
         if (list.isEmpty()) item(key = "leer") {
-            Column(Modifier.fillMaxWidth().padding(top = 60.dp, start = 40.dp, end = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Download, null, tint = c.textDim, modifier = Modifier.size(44.dp))
-                RsText("Noch nichts heruntergeladen", Rs.type.button.copy(fontSize = 17.sp), c.text, Modifier.padding(top = 14.dp))
+            Column(Modifier.fillMaxWidth().padding(top = 56.dp, start = 40.dp, end = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(84.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Download, null, tint = c.accentText, modifier = Modifier.size(38.dp))
+                }
+                RsText("Noch nichts heruntergeladen", Rs.type.button.copy(fontSize = 18.sp), c.text, Modifier.padding(top = 16.dp))
                 RsText(
-                    "Auf der Seite eines Films oder einer Folge auf den Pfeil tippen – auch in kleinerer Qualität, das spart Platz.",
+                    "Auf der Seite eines Films oder einer Folge auf den Pfeil tippen – in kleinerer Qualität spart es viel Platz.",
                     Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 3, align = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
+        if (busy.isNotEmpty()) {
+            item(key = "h:b") { Label(if (busy.any { it.state == "laedt" }) "Wird geladen" else "Nicht fertig") }
+            item(key = "b") { Group { busy.forEachIndexed { i, e -> if (i > 0) Line(); BusyRow(e, onDelete, onRetry) } } }
+        }
         if (films.isNotEmpty()) {
             item(key = "h:f") { Label("Filme") }
-            items(films, key = { "f:" + it.id }) { e -> EntryRow(e, onPlay, onDelete, onRetry) }
+            item(key = "f") { Group { films.forEachIndexed { i, e -> if (i > 0) Line(); DoneRow(e, e.title, e.year?.toString(), true, onPlay, onDelete) } } }
         }
         shows.forEach { (name, eps) ->
-            item(key = "h:s:$name") { Label(name.ifBlank { "Serien" }) }
-            items(eps.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })), key = { "e:" + it.id }) { e -> EntryRow(e, onPlay, onDelete, onRetry) }
+            item(key = "h:s:$name") {
+                val size = eps.sumOf { it.total }
+                Label(name.ifBlank { "Serien" }, "${eps.size} ${if (eps.size == 1) "Folge" else "Folgen"} · ${bytesDe(size)}")
+            }
+            item(key = "s:$name") {
+                Group {
+                    eps.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })).forEachIndexed { i, e ->
+                        if (i > 0) Line()
+                        DoneRow(e, e.title, if (e.season != null && e.episode != null) "S${e.season}:E${e.episode}" else null, i == 0, onPlay, onDelete)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Platz: groß, was belegt ist; Balken belegt/frei; darunter „Nur im WLAN“ */
+@Composable
+private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, onWifi: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface)) {
+        Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.DownloadDone, null, tint = c.accentText, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                RsText(if (used > 0) bytesDe(used) else "0 MB", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), c.text)
+                RsText(
+                    (if (count == 1) "1 Titel" else "$count Titel") + " auf dem Gerät · ${bytesDe(free)} frei",
+                    Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1,
+                )
+            }
+        }
+        val share = if (used + free > 0) used.toFloat() / (used + free) else 0f
+        Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0.012f, 1f)).background(c.accentFill))
+        }
+        Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(1.dp).background(c.border))
+        Row(Modifier.fillMaxWidth().rsPressable(onWifi).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                RsText("Nur im WLAN laden", Rs.type.body.copy(fontSize = 16.sp), c.text)
+                RsText("Schont das mobile Datenvolumen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+            }
+            MiniSwitch(wifiOnly)
         }
     }
 }
 
 @Composable
-private fun Label(t: String) =
-    RsText(t, Rs.type.sectionTitle.copy(fontSize = 19.sp), Rs.colors.text, Modifier.padding(start = 15.dp, end = 15.dp, top = 24.dp, bottom = 6.dp), maxLines = 1)
+private fun Label(t: String, sub: String? = null) = Row(Modifier.padding(start = 17.dp, end = 15.dp, top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+    RsText(t, Rs.type.sectionTitle.copy(fontSize = 19.sp), Rs.colors.text, Modifier.weight(1f, fill = false), maxLines = 1)
+    sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Rs.colors.textDim, Modifier.padding(start = 10.dp, bottom = 2.dp), maxLines = 1) }
+}
 
 @Composable
-private fun EntryRow(e: OfflineEntry, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit) {
+private fun Group(content: @Composable () -> Unit) =
+    Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Rs.colors.surface).animateContentSize(tween(220))) { content() }
+
+@Composable
+private fun Line() = Box(Modifier.padding(start = 92.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
+
+@Composable
+private fun Poster(e: OfflineEntry, show: Boolean) {
     val c = Rs.colors
-    Row(
-        Modifier.fillMaxWidth().animateContentSize(tween(200)).rsPressable { if (e.done) onPlay(e) else if (e.state == "fehler") onRetry(e) }.padding(horizontal = 15.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(62.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
-            val img = e.poster?.takeIf { File(it).exists() }
-            if (img != null) at.romeserver.nativ.design.RsImage("file://$img", Modifier.fillMaxSize())
-            else Icon(Icons.Rounded.Movie, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
-        }
+    Box(Modifier.width(62.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(if (show) c.surface2 else Color.Transparent), contentAlignment = Alignment.Center) {
+        val img = e.poster?.takeIf { show && File(it).exists() }
+        if (img != null) at.romeserver.nativ.design.RsImage("file://$img", Modifier.fillMaxSize())
+        else if (show) Icon(Icons.Rounded.Movie, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+    }
+}
+
+/** fertig: Bild (bei Folgen nur an der ersten), Titel, Stufe und Größe, gesehen bis …; rechts Abspielen */
+@Composable
+private fun DoneRow(e: OfflineEntry, title: String, tag: String?, poster: Boolean, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().rsPressable { onPlay(e) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Poster(e, poster || e.kind == "film")
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            val head = if (e.kind == "folge" && e.season != null && e.episode != null) "S${e.season}:E${e.episode} · ${e.title}" else e.title
-            RsText(head, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 2)
-            val q = e.shown
-            when (e.state) {
-                "fertig" -> RsText(listOfNotNull(q, bytesDe(e.total), if (e.played) "gesehen" else null).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
-                "fehler" -> RsText("Fehlgeschlagen · antippen für neuen Versuch", Rs.type.cardSub.copy(fontSize = 14.sp), c.danger, maxLines = 1)
-                else -> {
-                    RsText("$q · lädt … ${if (e.total > 0) "${(e.progress * 100).toInt()} %" else bytesDe(e.bytes)}", Rs.type.cardSub.copy(fontSize = 14.sp), c.accentText)
-                    val p by animateFloatAsState(e.progress, tween(400), label = "p")
-                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(c.accentFill))
-                    }
-                }
-            }
-            // gesehen bis …
-            if (e.done && e.posMs > 0 && e.runMs > 0 && !e.played) {
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth(0.6f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
+            tag?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
+            RsText(title, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
+            RsText(listOfNotNull(e.shown, bytesDe(e.total), if (e.played) "gesehen" else null).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
+            if (e.posMs > 0 && e.runMs > 0 && !e.played) {
+                Box(Modifier.padding(top = 7.dp).fillMaxWidth(0.7f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth((e.posMs.toFloat() / e.runMs).coerceIn(0.02f, 1f)).background(c.accent))
                 }
             }
         }
-        Spacer(Modifier.width(6.dp))
-        if (e.done) Box(Modifier.size(40.dp).clip(CircleShape).background(c.button), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = c.text, modifier = Modifier.size(22.dp))
-        } else if (e.state == "fehler") Box(Modifier.size(40.dp).clip(CircleShape).rsPressable { onRetry(e) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Refresh, "Erneut", tint = c.textDim, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(36.dp).clip(CircleShape).rsPressable { onDelete(e) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Delete, "Löschen", tint = c.textDim.copy(alpha = 0.7f), modifier = Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(42.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+    }
+}
+
+/** lädt oder gescheitert: Fortschritt mit Zahlen bzw. Grund; rechts Abbrechen/Erneut */
+@Composable
+private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit) {
+    val c = Rs.colors
+    val failed = e.state == "fehler"
+    Row(Modifier.fillMaxWidth().rsPressable { if (failed) onRetry(e) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Poster(e, true)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            val head = if (e.kind == "folge" && e.season != null && e.episode != null) "${e.series.orEmpty()} · S${e.season}:E${e.episode}" else null
+            head?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, maxLines = 1) }
+            RsText(e.title, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
+            if (failed) RsText(e.note ?: "Fehlgeschlagen – antippen für neuen Versuch", Rs.type.cardSub.copy(fontSize = 13.sp), c.danger, maxLines = 1)
+            else {
+                val amount = when {
+                    e.total > 0 -> "${(e.progress * 100).toInt()} % · ${bytesDe(e.bytes)} von ${bytesDe(e.total)}"
+                    e.bytes > 0 -> "${bytesDe(e.bytes)} von ≈ ${bytesDe(e.estimate)}"
+                    else -> "startet …"
+                }
+                RsText(e.note ?: amount, Rs.type.cardSub.copy(fontSize = 13.sp), if (e.note != null) c.textDim else c.accentText, maxLines = 1)
+                val p by animateFloatAsState(e.progress, tween(400), label = "p")
+                Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).clip(RoundedCornerShape(3.dp)).background(c.accentFill))
+                }
+                RsText(e.shown, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 1)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (failed) Box(Modifier.size(40.dp).clip(CircleShape).background(c.button).rsPressable { onRetry(e) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Refresh, "Erneut", tint = c.text, modifier = Modifier.size(21.dp))
         }
         Box(Modifier.size(40.dp).clip(CircleShape).rsPressable { onDelete(e) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Delete, if (e.done) "Löschen" else "Abbrechen", tint = c.textDim, modifier = Modifier.size(21.dp))
+            Icon(Icons.Rounded.Delete, if (failed) "Löschen" else "Abbrechen", tint = c.textDim, modifier = Modifier.size(20.dp))
         }
     }
 }
