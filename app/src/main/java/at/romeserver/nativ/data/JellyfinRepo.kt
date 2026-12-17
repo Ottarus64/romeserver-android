@@ -17,6 +17,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.imageApi
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.jellyfin.sdk.api.client.extensions.sessionApi
 import org.jellyfin.sdk.api.client.extensions.quickConnectApi
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.genresApi
@@ -192,6 +195,33 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                 out.outputStream().use { o -> b.byteStream().copyTo(o) }
                 true
             }
+        }.getOrDefault(false)
+    }
+
+    /** laufende Umwandlung dieses Geräts: Bilder pro Sekunde und ob mit Hardware (für die Download-Zeile) */
+    suspend fun transcodeInfo(s: Session): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val t = api(s).sessionApi.getSessions(deviceId = deviceId(s)).content.firstNotNullOfOrNull { it.transcodingInfo } ?: return@runCatching null
+            val hw = t.hardwareAccelerationType?.takeIf { it != org.jellyfin.sdk.model.api.HardwareAccelerationType.NONE }?.serialName?.uppercase()
+            listOfNotNull(t.framerate?.takeIf { it > 0 }?.let { "${it.toInt()} Bilder/s" }, if (hw != null) "Hardware ($hw)" else "ohne Hardware-Beschleunigung").joinToString(" · ")
+        }.getOrNull()
+    }
+
+    /** Transkodier-Einstellungen des Servers (nur Admins) – roh, damit beim Zurückschreiben nichts verloren geht */
+    suspend fun encodingConfig(s: Session): org.json.JSONObject? = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = conn?.current() ?: s.server
+            plain.newCall(okhttp3.Request.Builder().url("$base/System/Configuration/encoding").header("Authorization", authHeader(s)).build()).execute().use { r ->
+                if (!r.isSuccessful) null else org.json.JSONObject(r.body?.string().orEmpty())
+            }
+        }.getOrNull()
+    }
+
+    suspend fun saveEncodingConfig(s: Session, o: org.json.JSONObject): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = conn?.current() ?: s.server
+            val body = o.toString().toRequestBody("application/json".toMediaType())
+            plain.newCall(okhttp3.Request.Builder().url("$base/System/Configuration/encoding").header("Authorization", authHeader(s)).post(body).build()).execute().use { it.isSuccessful }
         }.getOrDefault(false)
     }
 

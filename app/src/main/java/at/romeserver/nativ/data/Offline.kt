@@ -33,11 +33,15 @@ data class OfflineSpec(
     val audioCodec: String = "aac",
 ) {
     val original get() = codec == "orig"
+    /** Bild unverändert übernehmen (nur Ton/Behälter neu): kostet den Server fast nichts und geht so schnell wie das Netz */
+    val copy get() = codec.startsWith("copy")
 
     /** geschätzte Größe bei dieser Laufzeit (Original: unbekannt → 0) */
     fun estimate(runMs: Long): Long = if (original) 0 else (videoBps.toLong() + audioBps) * runMs / 8_000
 
-    fun label(): String = if (original) "Original" else listOfNotNull(
+    fun label(): String = if (original) "Original" else if (copy) listOfNotNull(
+        "Bild unverändert", mbit(videoBps), if (channels > 2) "5.1" else null,
+    ).joinToString(" · ") else listOfNotNull(
         when (maxW) { 0 -> "Auflösung wie Original"; 1920 -> "1080p"; 1280 -> "720p"; 3840 -> "4K"; else -> "${maxW}px" },
         when (codec) { "hevc" -> "HEVC"; "h264" -> "H.264"; "av1" -> "AV1"; else -> null },
         mbit(videoBps),
@@ -82,7 +86,14 @@ data class OfflinePreset(val key: String, val name: String, val spec: OfflineSpe
  */
 fun offlinePresets(o: OfflineOffer, ladder: OfflineLadder = OfflineLadder.DEFAULT): List<OfflinePreset> {
     val src = o.srcVideoBps.takeIf { it > 0 }?.let { (it * 0.9).toLong() } ?: Long.MAX_VALUE
+    val srcCodec = o.srcCodec.lowercase()
+    val copyable = srcCodec in setOf("h264", "hevc", "av1") && o.srcVideoBps > 0
     return ladder.steps.take(3).mapIndexed { i, st ->
+        // Original passt schon in die Stufe (Datenrate, Auflösung, Codec): Bild nicht neu rechnen, nur übernehmen – das
+        // spart dem Server die ganze Arbeit. Nur die oberste Stufe, die tieferen sollen ja wirklich kleiner werden
+        if (i == 0 && copyable && st.videoBps >= o.srcVideoBps && (o.srcWidth == 0 || o.srcWidth <= st.maxW) && (st.videoCodec == "auto" || st.videoCodec == srcCodec)) {
+            return@mapIndexed OfflinePreset("s$i", st.name, OfflineSpec("copy:$srcCodec", 0, o.srcVideoBps, st.audioBps, st.channels, st.audioCodec))
+        }
         // je tiefer die Stufe, desto deutlicher unter dem Original (sonst wären bei kleinen Dateien alle drei gleich)
         val share = listOf(1.0, 0.6, 0.35).getOrElse(i) { 0.35 }
         val bps = (minOf(st.videoBps.toLong(), (src * share).toLong()).toInt() / 250_000 * 250_000).coerceAtLeast(750_000)
@@ -109,6 +120,8 @@ data class OfflineEntry(
     val note: String? = null,
     /** Pfad am Server (ohne Adresse) – geladen wird über den gerade gültigen Weg (Heimnetz/Tailscale) */
     val path: String = "",
+    /** umgewandelt: wie schnell der Server gerade rechnet und womit („186 Bilder/s · Hardware (QSV)“) */
+    val speed: String? = null,
 ) {
     val done get() = state == "fertig"
     /** wie geladen: „Original“, „H.264 · 720p · 4 Mbit/s“ (ältere Einträge: frühere Stufennamen) */
@@ -267,16 +280,20 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val path = if (q.original) "/Items/$iid/Download" else buildString {
             append("/Videos/$iid/stream.mkv?static=false&mediaSourceId=${src.id}&container=mkv")
             // „auto“: HEVC, wenn der Server darf, sonst H.264 (er nimmt den ersten, den er kodieren kann)
-            append("&videoCodec=${if (q.codec == "auto") "hevc,h264" else q.codec}&audioCodec=${q.audioCodec}&audioChannels=${q.channels}&audioBitRate=${q.audioBps}")
-            append("&videoBitRate=${q.videoBps}&allowVideoStreamCopy=false&allowAudioStreamCopy=false")
-            if (q.maxW > 0) append("&maxWidth=${q.maxW}")
-            append("&h264-profile=high&h264-level=41&hevc-profile=main&hevc-level=150")
+            // Ton übernehmen, wenn er schon passt (spart Rechenzeit)
+            append("&audioCodec=${q.audioCodec}&audioChannels=${q.channels}&audioBitRate=${q.audioBps}&allowAudioStreamCopy=true")
+            if (q.copy) append("&videoCodec=${q.codec.substringAfter(':')}&allowVideoStreamCopy=true")
+            else {
+                append("&videoCodec=${if (q.codec == "auto") "hevc,h264" else q.codec}&videoBitRate=${q.videoBps}&allowVideoStreamCopy=false")
+                if (q.maxW > 0) append("&maxWidth=${q.maxW}")
+                append("&h264-profile=high&h264-level=41&hevc-profile=main&hevc-level=150")
+            }
             append("&subtitleMethod=Drop")
             audio?.let { append("&audioStreamIndex=${it.index}") }
             append("&deviceId=${graph.repo.deviceId(s)}&playSessionId=rs-offline-$iid")
         }
         val outDir = app.getExternalFilesDir("Offline") ?: File(app.filesDir, "Offline").apply { mkdirs() }
-        val fname = "$iid-${if (q.original) "original" else "${q.codec}-${q.maxW}-${q.videoBps / 1000}"}.$ext"
+        val fname = "$iid-${if (q.original) "original" else "${q.codec.replace(':', '-')}-${q.maxW}-${q.videoBps / 1000}"}.$ext"
         File(outDir, fname).delete()
         val run = (item.runTimeTicks ?: 0L) / 10_000L
         val est = if (q.original) src.size ?: 0L else q.estimate(run)
@@ -324,7 +341,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         val v = streams.firstOrNull { it.type == MediaStreamType.VIDEO }
         val out = ArrayList<MediaStream>()
         // welcher Codec es wird, entscheidet der Server (HEVC/H.264) – der Player liest ihn aus der Datei
-        v?.let { out += it.copy(index = 0, codec = if (q.codec == "h264") "h264" else "hevc", width = null, height = null, bitRate = q.videoBps) }
+        v?.let { out += if (q.copy) it.copy(index = 0) else it.copy(index = 0, codec = if (q.codec == "h264") "h264" else "hevc", width = null, height = null, bitRate = q.videoBps) }
         audio?.let { out += it.copy(index = out.size, codec = "aac", channels = minOf(it.channels ?: 2, q.channels), isExternal = false) }
         subs.forEach { sb ->
             streams.firstOrNull { it.index == sb.index }?.let { st ->
@@ -403,6 +420,21 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
         if (s == null) { update(e0.id, e0.owner) { it.copy(state = "fehler", note = "Konto nicht mehr angemeldet") }; return }
         val f = File(e0.file).apply { parentFile?.mkdirs() }
         val resumable = e0.spec?.original != false
+        // umgewandelt: nebenher beim Server nachsehen, wie schnell er rechnet und ob mit Hardware (steht in der Zeile)
+        val watchJob = if (resumable) null else scope.launch {
+            delay(4_000)
+            while (isActive) {
+                graph.repo.transcodeInfo(s)?.let { sp ->
+                    if (all.value.firstOrNull { it.id == e0.id && it.owner == e0.owner }?.speed != sp) Timber.i("Download %s: Server %s", e0.title, sp)
+                    update(e0.id, e0.owner) { it.copy(speed = sp) }
+                }
+                delay(4_000)
+            }
+        }
+        try { fetchLoop(e0, s, f, resumable) } finally { watchJob?.cancel() }
+    }
+
+    private suspend fun fetchLoop(e0: OfflineEntry, s: Session, f: File, resumable: Boolean) {
         var tries = 0
         while (true) {
             val e = _all.value.firstOrNull { it.id == e0.id && it.owner == e0.owner && it.state == "laedt" } ?: return   // gelöscht/abgebrochen
@@ -450,7 +482,7 @@ class OfflineStore(private val app: Context, private val graph: at.romeserver.na
                     }
                 }
                 val len = f.length()
-                update(e.id, e.owner) { it.copy(state = "fertig", bytes = len, total = len, note = null) }
+                update(e.id, e.owner) { it.copy(state = "fertig", bytes = len, total = len, note = null, speed = null) }
                 Timber.i("Download fertig: %s (%d B)", e.title, len)
                 return
             } catch (x: java.io.IOException) {

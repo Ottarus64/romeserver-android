@@ -821,7 +821,7 @@ class ScreensTest {
         at.romeserver.nativ.feature.offline.DownloadsContent(
             listOf(
                 dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
-                dl("2", "film", "Interstellar", "laedt", "hoch"),
+                dl("2", "film", "Interstellar", "laedt", "hoch").copy(speed = "214 Bilder/s · Hardware (QSV)"),
                 dl("3", "folge", "Hallo, Ms. Cobel", "fertig", "klein", 2, 1, "Severance", played = true),
                 dl("4", "folge", "Goodbye, Mrs. Selvig", "fehler", "klein", 2, 2, "Severance"),
                 dl("5", "folge", "Das magische Xylophon", "laedt", "original", 1, 1, "Bluey"),
@@ -852,6 +852,19 @@ class ScreensTest {
         at.romeserver.nativ.feature.offline.DownloadSettingsContent(
             at.romeserver.nativ.data.OfflineLadder.DEFAULT, at.romeserver.nativ.feature.offline.LadderFrom.ADMIN, hasServer = true, admin = true,
             wifiOnly = true, msg = null, {}, {}, {}, {}, {}, {}, startOpen = 1,
+        )
+    }
+
+    // Server-Check, wie er bei QSV mit zwei fehlenden Haken aussieht (lange Seite, damit die Karte im Bild ist)
+    @Config(qualifiers = "w412dp-h1800dp-xxhdpi")
+    @Test fun downloadServerCheck() = shot("78-server-check") {
+        val o = org.json.JSONObject().put("HardwareAccelerationType", "qsv").put("EnableHardwareEncoding", true)
+            .put("HardwareDecodingCodecs", org.json.JSONArray(listOf("h264", "hevc"))).put("EnableDecodingColorDepth10Hevc", false)
+            .put("EnableTonemapping", true).put("EnableVppTonemapping", false).put("AllowHevcEncoding", true).put("EncoderPreset", "veryfast")
+        at.romeserver.nativ.feature.offline.DownloadSettingsContent(
+            at.romeserver.nativ.data.OfflineLadder.DEFAULT, at.romeserver.nativ.feature.offline.LadderFrom.STANDARD, hasServer = false, admin = true,
+            wifiOnly = true, msg = null, {}, {}, {}, {}, {}, {},
+            hints = at.romeserver.nativ.data.ServerCheck.hints(o),
         )
     }
 

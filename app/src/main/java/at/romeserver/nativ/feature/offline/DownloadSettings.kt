@@ -67,7 +67,13 @@ fun DownloadSettingsRoute(graph: AppGraph, back: () -> Unit) {
     var wifi by remember { mutableStateOf(graph.offline.wifiOnly) }
     var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { graph.offline.pullServer() }
+    // Transkodier-Einstellungen lesen: klappt nur für Admins, sonst bleibt der Check einfach weg
+    var enc by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var encMsg by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        graph.offline.pullServer()
+        graph.sessions.session.value?.let { s -> enc = graph.repo.encodingConfig(s) }
+    }
     DownloadSettingsContent(
         ladder = mine ?: server ?: OfflineLadder.DEFAULT,
         from = when { mine != null -> LadderFrom.EIGEN; server != null -> LadderFrom.ADMIN; else -> LadderFrom.STANDARD },
@@ -81,6 +87,16 @@ fun DownloadSettingsRoute(graph: AppGraph, back: () -> Unit) {
         onPublish = { l -> scope.launch { msg = if (graph.offline.pushServer(l)) "Gilt jetzt für alle" else "Hat nicht geklappt – Vermittler aktuell?" } },
         onUnpublish = { scope.launch { msg = if (graph.offline.pushServer(null)) "Vorgabe für alle entfernt" else "Hat nicht geklappt" } },
         back = back,
+        hints = enc?.let { at.romeserver.nativ.data.ServerCheck.hints(it) },
+        hintMsg = encMsg,
+        onFix = {
+            val s = graph.sessions.session.value
+            val o = enc
+            if (s != null && o != null) scope.launch {
+                val n = at.romeserver.nativ.data.ServerCheck.fix(o)
+                encMsg = if (graph.repo.saveEncodingConfig(s, n)) { enc = graph.repo.encodingConfig(s) ?: n; "Übernommen – gilt ab der nächsten Umwandlung" } else "Hat nicht geklappt"
+            }
+        },
     )
 }
 
@@ -95,6 +111,7 @@ fun DownloadSettingsContent(
     onChange: (OfflineLadder) -> Unit, onReset: () -> Unit, onWifi: () -> Unit,
     onPublish: (OfflineLadder) -> Unit, onUnpublish: () -> Unit, back: () -> Unit,
     startOpen: Int = -1,
+    hints: List<at.romeserver.nativ.data.ServerHint>? = null, hintMsg: String? = null, onFix: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -149,6 +166,7 @@ fun DownloadSettingsContent(
                 msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
             }
         }
+        if (hints != null) item(key = "check") { ServerCheckCard(hints, hintMsg, onFix) }
         item(key = "hinweis") {
             RsText(
                 "„Automatisch“ nimmt HEVC, wenn der Server es kodieren darf (Dashboard → Wiedergabe → „HEVC-Kodierung erlauben“), sonst H.264. " +
@@ -156,6 +174,31 @@ fun DownloadSettingsContent(
                 Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.5.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp), maxLines = 4,
             )
         }
+    }
+}
+
+/** Server-Check (nur Admins): was das Umwandeln langsam macht, mit einem Knopf zum Beheben */
+@Composable
+private fun ServerCheckCard(hints: List<at.romeserver.nativ.data.ServerHint>, msg: String?, onFix: () -> Unit) {
+    val c = Rs.colors
+    val bad = hints.count { !it.ok }
+    Card(Modifier.padding(top = 14.dp).animateContentSize(tween(220))) {
+        RsText("Server-Check", Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
+        RsText(
+            if (bad == 0) "Alles bereit: Umwandeln läuft über die Grafikeinheit." else "$bad ${if (bad == 1) "Punkt macht" else "Punkte machen"} das Umwandeln langsamer oder lastet den Prozessor aus.",
+            Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 2,
+        )
+        hints.forEach { h ->
+            Row(Modifier.padding(top = 10.dp)) {
+                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(if (h.ok) Color(0xFF34C759) else Color(0xFFFF9F0A)))
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    RsText(h.title, Rs.type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium), c.text, maxLines = 1)
+                    if (!h.ok) RsText(h.text, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, maxLines = 3)
+                }
+            }
+        }
+        if (hints.any { !it.ok && it.fixable }) RsButton("Empfehlungen übernehmen", Modifier.padding(top = 14.dp).fillMaxWidth(), onClick = onFix)
+        msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
     }
 }
 
