@@ -249,31 +249,24 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     // beim Start (und bei jeder neuen Folge/jedem Film) ohne Steuerung – erst ein Tippen holt sie
     var controls by remember { mutableStateOf(false) }
     LaunchedEffect(ctl.currentId) { controls = false }
-    // Helligkeit wischen: das Bild wird heller, die Bedienung soll es nicht – sie wird im selben Maß gedämpft
-    // Start: der Regler steht in der Mitte (HDR ein paar Prozent darüber) – nicht bei der oft niedrigen Helligkeit des
-    // Handys. Die Bedienung wird an diesem Startwert gemessen (sie bleibt also ungedämpft, bis man heller wischt).
-    var baseLight by remember { mutableFloatStateOf(START_SDR * START_SDR) }
-    var uiDim by remember { mutableFloatStateOf(1f) }
-    // Stellung des Helligkeitsreglers (0…1, wie man ihn sieht) – danach richten sich HDR-Dämpfung und Untertitel
-    var light by remember { mutableFloatStateOf(START_SDR) }
+    // Helligkeit wie in der bisherigen App (Jellyfin-Player der Romeserver-App): Grundlage ist die Helligkeit des Handys.
+    //  - heller als sie → das Fenster wird heller, Bedienung und Untertitel im selben Maß gedämpft (nur das Bild wird heller),
+    //  - dunkler → das Fenster bleibt, nur das Bild wird über eine schwarze Fläche unter den Untertiteln abgedunkelt.
+    // Gewischt wird auf der Kurve des Android-Reglers (HLG), ans Fenster geht der lineare Wert.
+    val base = remember { systemLinear(ctx) }
+    var vid by remember { mutableFloatStateOf(base) }       // Helligkeit des Bildes, linear 0…1
     var swiped by remember { mutableStateOf(false) }
-    // Startwert setzen; kommt ein HDR-Titel (oder später der nächste ohne HDR), passt er sich an – solange nicht gewischt wurde
+    fun applyLight(v: Float) {
+        vid = v.coerceIn(0f, 1f)
+        (ctx as? Activity)?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = if (vid >= base) vid else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+    }
+    val videoDim = if (vid >= base) 0f else (1f - vid / base).coerceIn(0f, 0.97f)
+    val uiDim = if (vid <= base) 1f else Math.pow((base / vid).toDouble(), 0.8).toFloat().coerceIn(0.38f, 1f)
+    // Start: wie das Handy – nur wenn es sehr dunkel steht, etwas heller (SDR knapp unter der Mitte des Reglers, HDR ein paar
+    // Prozent darüber); solange nicht gewischt wurde, passt es sich beim nächsten Titel an
     LaunchedEffect(ctl.hdrInput, ctl.currentId) {
         if (swiped) return@LaunchedEffect
-        val v = if (ctl.hdrInput) START_HDR else START_SDR
-        (ctx as? Activity)?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = v * v } }
-        light = v; baseLight = v * v; uiDim = 1f
-    }
-    // Regler in den Schnelleinstellungen verstellt (solange im Player nicht selbst gewischt wurde): mitgehen
-    DisposableEffect(Unit) {
-        val act = ctx as? Activity
-        val obs = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                if ((act?.window?.attributes?.screenBrightness ?: -1f) < 0f) light = currentBrightness(act)
-            }
-        }
-        ctx.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.SCREEN_BRIGHTNESS), false, obs)
-        onDispose { ctx.contentResolver.unregisterContentObserver(obs) }
+        applyLight(maxOf(base, perceivedToLinear(if (ctl.hdrInput) START_HDR else START_SDR)))
     }
     var poke by remember { mutableIntStateOf(0) }           // jede Berührung verlängert die Anzeige
     var menu by remember { mutableStateOf<Menu?>(null) }
@@ -368,20 +361,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             },
             update = {
                 it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-                // „HDR hell darstellen“ (Android 15+): das System rechnet HDR für diese Fläche auf normalen Kontrast um – auch
-                // wenn der Decoder es nicht kann. Dann folgt das Bild dem Helligkeitsregler wie die Bedienung, statt fest zu bleiben.
-                // Dolby Vision läuft dagegen als echtes HDR (0 = keine Begrenzung)
-                if (android.os.Build.VERSION.SDK_INT >= 35) {
-                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(if (ctl.dolbyVision) 0f else 1f)
-                }
-                // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
-                // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
-                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) hdrDim(light) else sdrDim(light)
+                // dunkler gewischt: nur das Bild abdunkeln (im Bild-im-Bild nicht – dort steht es neben dem hellen Handy)
+                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else videoDim
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
-                // Untertitel nicht reinweiß (blenden neben dem gedämpften Bild) und beim Hellerwischen im selben Maß gedämpft
-                // …und je heller das Display steht, desto grauer (bei voller Helligkeit blendeten sie)
-                val g = (255 * minOf(0.9f * uiDim, subLevel(light))).roundToInt().coerceIn(0, 255)
+                // Untertitel nicht reinweiß und beim Hellerwischen im selben Maß gedämpft wie die Bedienung (bleiben gleich hell)
+                val g = (255 * 0.9f * uiDim).roundToInt().coerceIn(0, 255)
                 it.subtitleView?.setStyle(
                     CaptionStyleCompat(
                         android.graphics.Color.rgb(g, g, g), android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,
@@ -469,7 +454,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                                 off = (o.x > w * 0.34f && o.x < w * 0.66f) || o.y > h - 56.dp.toPx() || o.y < 36.dp.toPx()
                                 if (off) return@detectVerticalDragGestures
                                 left = o.x < w / 2
-                                start = if (left) currentBrightness(activity) else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                start = if (left) linearToPerceived(vid) else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 level = left to start
                             },
                             onDragEnd = { level = null },
@@ -480,11 +465,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             val v = ((level?.second ?: start) - dy / (h * 0.8f)).coerceIn(0f, 1f)
                             level = left to v
                             if (left) {
-                                // auf der Kurve des Auges wischen, ans Fenster linear (wie der Regler von Android)
-                                val lin = (v * v).coerceAtLeast(0.01f)
-                                activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = lin } }
-                                uiDim = kotlin.math.sqrt(baseLight / lin.coerceAtLeast(baseLight)).coerceIn(0.5f, 1f)
-                                light = v
+                                applyLight(perceivedToLinear(v))
                                 swiped = true
                             } else {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -671,13 +652,6 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
     }
-}
-
-private fun currentBrightness(a: Activity?): Float {
-    val b = a?.window?.attributes?.screenBrightness ?: -1f
-    if (b >= 0f) return kotlin.math.sqrt(b)
-    val sys = runCatching { android.provider.Settings.System.getInt(a?.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128)
-    return kotlin.math.sqrt(sys / 255f)
 }
 
 /** Was die Steuerung anzeigt – vom Player gelöst, damit sie sich auch ohne Wiedergabe fotografieren lässt */
@@ -1075,26 +1049,29 @@ private val QualityIcon: ImageVector by lazy {
     }.build()
 }
 
-/**
- * Wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR), je nach Regler:
- * dunkel wie bisher (0,24), in der Mitte gut 5 % heller (0,20), bis 80 % wie bisher; im letzten Fünftel läuft die
- * Dämpfung auf 0 aus – ganz oben ist dann wirklich die volle Helligkeit (ohne zusätzliches Aufhellen, nichts brennt aus).
- */
-private fun hdrDim(light: Float): Float = when {
-    light <= 0.3f -> 0.24f
-    light <= 0.5f -> 0.24f - (light - 0.3f) / 0.2f * 0.04f
-    light <= 0.8f -> 0.20f - (light - 0.5f) / 0.5f * 0.10f
-    else -> 0.14f * ((1f - light) / 0.2f).coerceAtLeast(0f)
-}
-
-/** SDR: leichte Dämpfung wie bisher, im letzten Fünftel auslaufend – ganz oben volle Helligkeit */
-private fun sdrDim(light: Float): Float = SDR_DIM * ((1f - light) / 0.2f).coerceIn(0f, 1f)
-
-/** Untertitel-Grau je nach Regler: bis zur Mitte 90 % Weiß, ganz oben 72 % */
-private fun subLevel(light: Float): Float = 0.9f - ((light - 0.4f) / 0.6f).coerceIn(0f, 1f) * 0.18f
-/** Startstellung des Helligkeitsreglers: SDR knapp unter der Mitte, HDR ein paar Prozent heller */
+/** Startstellung des Helligkeitsreglers (Kurve des Android-Reglers): SDR knapp unter der Mitte, HDR ein paar Prozent heller */
 private const val START_SDR = 0.45f
 private const val START_HDR = 0.51f
 
-/** normale (SDR-)Filme ebenfalls leicht gedämpft – ruhiger im Dunkeln, passt zu HDR */
-private const val SDR_DIM = 0.08f
+// Kurve des Android-Helligkeitsreglers (HLG, wie BrightnessUtils): Reglerstellung ↔ Lichtmenge
+private const val HLG_R = 0.5f
+private const val HLG_A = 0.17883277f
+private const val HLG_B = 0.28466892f
+private const val HLG_C = 0.55991073f
+private const val HLG_MAX = 12f
+
+internal fun perceivedToLinear(v: Float): Float {
+    val x = v.coerceIn(0f, 1f)
+    val r = if (x <= HLG_R) (x / HLG_R) * (x / HLG_R) else kotlin.math.exp((x - HLG_C) / HLG_A) + HLG_B
+    return (r / HLG_MAX).coerceIn(0f, 1f)
+}
+
+internal fun linearToPerceived(v: Float): Float {
+    val n = v.coerceIn(0f, 1f) * HLG_MAX
+    val r = if (n <= 1f) HLG_R * kotlin.math.sqrt(n) else HLG_A * kotlin.math.ln(n - HLG_B) + HLG_C
+    return r.coerceIn(0f, 1f)
+}
+
+/** Helligkeit des Handys (linear), wie in der bisherigen App; mindestens 5 % */
+private fun systemLinear(ctx: android.content.Context): Float =
+    runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(0.5f).coerceIn(0.05f, 1f)

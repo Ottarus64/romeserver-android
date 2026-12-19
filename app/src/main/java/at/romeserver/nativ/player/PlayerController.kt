@@ -178,8 +178,8 @@ class PlayerController(
      */
     // „HDR hell darstellen“ gilt ab der nächsten Einrichtung des Decoders (also ab dem nächsten Titel)
     /**
-     * HDR wird immer im Decoder auf SDR umgerechnet (folgt dem Helligkeitsregler, nicht zu dunkel). Läuft das gerade,
-     * dämpft der Player das Bild etwas ([hdrToSdr]) – in der Mitte zwischen dem dunklen HDR und der vollen Umrechnung.
+     * HDR bleibt HDR, wenn der Bildschirm es kann (wie bei Jellyfin, Plex, VLC). Nur auf Bildschirmen ohne HDR rechnet der
+     * Decoder auf SDR um – sonst wirkte das Bild dort blass. [hdrToSdr] = gerade wird umgerechnet.
      */
     var hdrToSdr by mutableStateOf(false)
         private set
@@ -213,7 +213,8 @@ class PlayerController(
         }
     }
 
-    private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff }) { v ->
+    private val hdrPanel = DolbyVision.displaySupportsHdr(context)
+    private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff && !hdrPanel }) { v ->
         mainHandler.post {
             if (v != hdrToSdr || hdrInput) Timber.i("HDR-Status: %s", runCatching { hdrToSdr = v; hdrLine() }.getOrNull())
             hdrToSdr = v
@@ -770,19 +771,15 @@ class PlayerController(
     val dolbyVision: Boolean get() = source?.selectedVideoStream?.videoRangeType?.serialName?.startsWith("DOVI") == true
 
     /**
-     * Was mit HDR gerade passiert – zum Prüfen in „Wiedergabe“ (ⓘ): im Decoder auf SDR umgerechnet (so gewollt: folgt dem
-     * Helligkeitsregler), vom Display als HDR gezeigt, oder gar nicht umgerechnet (dann wirkt das Bild blass).
+     * Was mit HDR gerade passiert – zum Prüfen in „Wiedergabe“ (ⓘ): als HDR ans Display (der Normalfall), auf einem
+     * Bildschirm ohne HDR im Decoder auf SDR umgerechnet, oder gar nicht umgerechnet (dann wirkt das Bild blass).
      */
     fun hdrLine(): String? {
         val t = source?.selectedVideoStream?.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" } ?: return "Nein (SDR-Video)"
         val name = t.replace("DOVI", "Dolby Vision").replace("WithHDR10", " + HDR10").replace("WithSDR", "").replace("WithHLG", " + HLG")
-        val panel = runCatching {
-            (if (android.os.Build.VERSION.SDK_INT >= 30) context.display else null)?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
-        }.getOrDefault(false)
         return when {
-            hdrToSdr -> "$name → im Decoder auf SDR umgerechnet ✓"
-            panel -> "$name → als HDR ans Display ✓"
-            dolbyVision || sdrOff -> "$name → als HDR (Display meldet kein HDR)"
+            hdrPanel -> "$name → als HDR ans Display ✓"
+            hdrToSdr -> "$name → Display ohne HDR: auf SDR umgerechnet ✓"
             else -> "$name → nicht umgerechnet (Farben evtl. blass)"
         }
     }

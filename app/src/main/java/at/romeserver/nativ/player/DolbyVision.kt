@@ -58,6 +58,18 @@ object DolbyVision {
         ok
     }
 
+    @Volatile private var hdrPanel: Boolean? = null
+
+    /** Kann der Bildschirm HDR (HDR10, HLG oder Dolby Vision)? Dann bleibt HDR HDR – wie bei Jellyfin, Plex, VLC & Co. */
+    @Suppress("DEPRECATION")
+    fun displaySupportsHdr(context: Context): Boolean = hdrPanel ?: run {
+        val ok = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && runCatching {
+            context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+        }.getOrDefault(false)
+        hdrPanel = ok
+        ok
+    }
+
     @Suppress("DEPRECATION")
     private fun displaySupportsDolbyVision(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
