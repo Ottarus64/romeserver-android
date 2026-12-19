@@ -162,6 +162,12 @@ data class Detail(
     val ep: EpisodeInfo? = null,
     /** Medieninfo (Filme, Folgen): auf einen Blick, ohne erst abzuspielen */
     val media: MediaInfo? = null,
+    /** Serie: gesehene und alle Folgen (ohne Specials) – Text unter der Leiste */
+    val seen: Int? = null,
+    val total: Int? = null,
+    /** Serie: womit es weitergeht („S27:E3“); Film/Folge/nächste Folge: restliche Minuten, wenn angefangen */
+    val nextLabel: String? = null,
+    val remainMin: Int? = null,
 )
 
 /**

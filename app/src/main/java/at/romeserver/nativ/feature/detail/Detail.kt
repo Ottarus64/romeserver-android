@@ -782,11 +782,29 @@ private fun Actions(
             }
         }
     }
-    d.progress?.let { p ->
-        Box(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
+    // Leiste = wie viel von diesem Titel gesehen ist (wie auf den Postern): Film/Folge die Stelle, Serie die Folgen.
+    // Darunter steht, was sie misst – und bei Serien, womit es weitergeht.
+    val (left, right) = progressCaption(d)
+    if (d.progress != null || left != null) Column(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp).fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
+            val p = d.progress ?: if (series && d.total != null && d.seen != null) d.seen.toFloat() / d.total else 0f
+            if (p > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
+        }
+        if (left != null || right != null) Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText(left.orEmpty(), Rs.type.cardSub.copy(fontSize = 13.sp), Rs.colors.textDim, Modifier.weight(1f), maxLines = 1)
+            if (right != null) RsText(right, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), Rs.colors.text.copy(alpha = 0.85f), maxLines = 1)
         }
     }
+}
+
+/** Text unter der Leiste: links, was sie misst; rechts, womit es weitergeht (Serie) */
+private fun progressCaption(d: Detail): Pair<String?, String?> {
+    fun rest(m: Int) = if (m >= 60) "noch ${m / 60} Std. ${m % 60} Min." else "noch $m Min."
+    return if (d.kind == Kind.SERIES) {
+        val left = if (d.total != null && d.seen != null && d.seen > 0) "${d.seen} von ${d.total} Folgen gesehen" else null
+        val right = d.nextLabel?.takeIf { left != null || d.remainMin != null }?.let { n -> "Weiter mit $n" + (d.remainMin?.let { " · ${rest(it)}" } ?: "") }
+        left to right
+    } else (d.remainMin?.let { rest(it).replaceFirstChar(Char::uppercase) }) to null
 }
 
 @Composable

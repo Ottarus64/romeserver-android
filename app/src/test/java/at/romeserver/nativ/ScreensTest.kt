@@ -166,13 +166,13 @@ class ScreensTest {
         overview = "34 Tage vor ihrer Inhaftierung lädt die berüchtigte Theranos-Gründerin Elizabeth Holmes ein skeptisches Filmteam ein, " +
             "jeden ihrer Schritte zu begleiten. Was als Rechtfertigung gedacht ist, wird zu einem Porträt über Ehrgeiz, Täuschung und " +
             "die Frage, wie viel man sehen kann, wenn man nur hinschaut.",
-        genres = "Dokumentarfilm • Drama", progress = 0.42f, played = false, liked = true,
+        genres = "Dokumentarfilm • Drama", progress = 0.42f, played = false, liked = true, remainMin = 64,
         people = listOf(PersonCard("p1", "Elizabeth Holmes", "sie selbst", "img://21"), PersonCard("p2", "Erin Lee Carr", "Regie", null), PersonCard("p3", "Billy Evans", "er selbst", "img://22")),
     )
 
     private val series = movie.copy(
         id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2022 - heute"), Meta.Stars(8.7f)),
-        tagline = null, progress = null, liked = false,
+        tagline = null, progress = 0.6f, liked = false, seen = 12, total = 20, nextLabel = "S2:E3", remainMin = 14,
         seasons = listOf(
             SeasonRef("se1", "Staffel 1", "img://26", unplayed = 0, played = true, year = 2022, rating = 8.6f, count = 9),
             SeasonRef("se2", "Staffel 2", "img://27", unplayed = 7, year = 2025, rating = 8.7f, count = 10,

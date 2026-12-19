@@ -613,6 +613,18 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                     )
                 },
                 startSeason = start,
+                // Serie: Folgen zählen (ohne Specials); dazu womit es weitergeht und – wenn angefangen – wie viel noch fehlt
+                seen = ss.filter { (it.indexNumber ?: 1) > 0 }.let { l ->
+                    val all = l.sumOf { it.childCount ?: 0 }
+                    if (all > 0) all - l.sumOf { it.userData?.unplayedItemCount ?: (it.childCount ?: 0) } else null
+                }?.coerceAtLeast(0),
+                total = ss.filter { (it.indexNumber ?: 1) > 0 }.sumOf { it.childCount ?: 0 }.takeIf { it > 0 },
+                nextLabel = nx?.let { e -> val sn = e.parentIndexNumber; val en = e.indexNumber; if (sn != null && en != null) "S$sn:E$en" else e.name },
+                remainMin = (if (kind == Kind.SERIES) nx else i)?.let { x ->
+                    val pos = x.userData?.playbackPositionTicks ?: 0L
+                    val run = x.runTimeTicks ?: 0L
+                    if (pos > 0 && run > pos) ((run - pos) / 600_000_000L).toInt().coerceAtLeast(1) else null
+                },
                 seriesId = i.seriesId?.toString(),
                 episodeLabel = if (kind == Kind.EPISODE) {
                     val sn = i.parentIndexNumber; val en = i.indexNumber
