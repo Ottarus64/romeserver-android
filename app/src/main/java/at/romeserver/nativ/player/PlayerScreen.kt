@@ -143,9 +143,9 @@ private enum class Menu { AUDIO, SUBTITLES, SPEED, QUALITY, CHAPTERS }
 private enum class Panel { EPISODES, INFO }
 
 /** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an, Bild-in-Bild beim Verlassen. */
-/** ab wann der Überspringen-Knopf eines Abschnitts erscheint: Intro in den ersten 15 s → frühestens nach 8 s */
+/** ab wann der Überspringen-Knopf eines Abschnitts erscheint: Intro in den ersten 15 s → frühestens nach 4 s */
 private fun showFrom(sg: Segment): Long =
-    if (sg.type == MediaSegmentType.INTRO && sg.startMs < 15_000) maxOf(sg.startMs, 8_000L).coerceAtMost(sg.endMs - 4_000) else sg.startMs
+    if (sg.type == MediaSegmentType.INTRO && sg.startMs < 15_000) maxOf(sg.startMs, 4_000L).coerceAtMost(sg.endMs - 4_000) else sg.startMs
 
 @Composable
 fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, audio: Int? = null, sub: Int? = null, shuffle: Int = 0, back: () -> Unit) {
@@ -250,10 +250,20 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
     var controls by remember { mutableStateOf(false) }
     LaunchedEffect(ctl.currentId) { controls = false }
     // Helligkeit wischen: das Bild wird heller, die Bedienung soll es nicht – sie wird im selben Maß gedämpft
-    val baseLight = remember { currentBrightness(ctx as? Activity).let { it * it }.coerceAtLeast(0.02f) }
+    // Start: der Regler steht in der Mitte (HDR ein paar Prozent darüber) – nicht bei der oft niedrigen Helligkeit des
+    // Handys. Die Bedienung wird an diesem Startwert gemessen (sie bleibt also ungedämpft, bis man heller wischt).
+    var baseLight by remember { mutableFloatStateOf(START_SDR * START_SDR) }
     var uiDim by remember { mutableFloatStateOf(1f) }
     // Stellung des Helligkeitsreglers (0…1, wie man ihn sieht) – danach richten sich HDR-Dämpfung und Untertitel
-    var light by remember { mutableFloatStateOf(currentBrightness(ctx as? Activity)) }
+    var light by remember { mutableFloatStateOf(START_SDR) }
+    var swiped by remember { mutableStateOf(false) }
+    // Startwert setzen; kommt ein HDR-Titel (oder später der nächste ohne HDR), passt er sich an – solange nicht gewischt wurde
+    LaunchedEffect(ctl.hdrInput, ctl.currentId) {
+        if (swiped) return@LaunchedEffect
+        val v = if (ctl.hdrInput) START_HDR else START_SDR
+        (ctx as? Activity)?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = v * v } }
+        light = v; baseLight = v * v; uiDim = 1f
+    }
     // Regler in den Schnelleinstellungen verstellt (solange im Player nicht selbst gewischt wurde): mitgehen
     DisposableEffect(Unit) {
         val act = ctx as? Activity
@@ -365,7 +375,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 }
                 // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
                 // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
-                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) hdrDim(light) else SDR_DIM
+                it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else if (ctl.hdrToSdr) hdrDim(light) else sdrDim(light)
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
                 // Untertitel nicht reinweiß (blenden neben dem gedämpften Bild) und beim Hellerwischen im selben Maß gedämpft
@@ -450,8 +460,13 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                         if (locked || !pp.swipeLevels) return@pointerInput
                         var left = false
                         var start = 0f
+                        var off = false
                         detectVerticalDragGestures(
                             onDragStart = { o ->
+                                // nur die äußeren Drittel; Mitte und Ränder oben/unten bleiben frei – sonst verstellte das
+                                // Hochwischen in die Startseite (Bild-im-Bild) Helligkeit oder Lautstärke
+                                off = (o.x > w * 0.34f && o.x < w * 0.66f) || o.y > h - 56.dp.toPx() || o.y < 36.dp.toPx()
+                                if (off) return@detectVerticalDragGestures
                                 left = o.x < w / 2
                                 start = if (left) currentBrightness(activity) else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 level = left to start
@@ -459,6 +474,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                             onDragEnd = { level = null },
                             onDragCancel = { level = null },
                         ) { ch, dy ->
+                            if (off) return@detectVerticalDragGestures
                             ch.consume()
                             val v = ((level?.second ?: start) - dy / (h * 0.8f)).coerceIn(0f, 1f)
                             level = left to v
@@ -468,6 +484,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                                 activity?.window?.let { win -> win.attributes = win.attributes.apply { screenBrightness = lin } }
                                 uiDim = kotlin.math.sqrt(baseLight / lin.coerceAtLeast(baseLight)).coerceIn(0.5f, 1f)
                                 light = v
+                                swiped = true
                             } else {
                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (v * max).roundToInt(), 0)
@@ -1059,15 +1076,24 @@ private val QualityIcon: ImageVector by lazy {
 
 /**
  * Wie stark auf SDR umgerechnetes HDR gedämpft wird (0 = volle Umrechnung, ~0.35 ≈ so dunkel wie HDR), je nach Regler:
- * dunkel wie bisher (0,24), in der Mitte gut 5 % heller (0,20), ganz oben deutlich heller (0,10).
+ * dunkel wie bisher (0,24), in der Mitte gut 5 % heller (0,20), bis 80 % wie bisher; im letzten Fünftel läuft die
+ * Dämpfung auf 0 aus – ganz oben ist dann wirklich die volle Helligkeit (ohne zusätzliches Aufhellen, nichts brennt aus).
  */
 private fun hdrDim(light: Float): Float = when {
     light <= 0.3f -> 0.24f
     light <= 0.5f -> 0.24f - (light - 0.3f) / 0.2f * 0.04f
-    else -> 0.20f - (light - 0.5f).coerceAtMost(0.5f) / 0.5f * 0.10f
+    light <= 0.8f -> 0.20f - (light - 0.5f) / 0.5f * 0.10f
+    else -> 0.14f * ((1f - light) / 0.2f).coerceAtLeast(0f)
 }
+
+/** SDR: leichte Dämpfung wie bisher, im letzten Fünftel auslaufend – ganz oben volle Helligkeit */
+private fun sdrDim(light: Float): Float = SDR_DIM * ((1f - light) / 0.2f).coerceIn(0f, 1f)
 
 /** Untertitel-Grau je nach Regler: bis zur Mitte 90 % Weiß, ganz oben 72 % */
 private fun subLevel(light: Float): Float = 0.9f - ((light - 0.4f) / 0.6f).coerceIn(0f, 1f) * 0.18f
+/** Startstellung des Helligkeitsreglers: SDR in der Mitte, HDR ein paar Prozent heller */
+private const val START_SDR = 0.5f
+private const val START_HDR = 0.56f
+
 /** normale (SDR-)Filme ebenfalls leicht gedämpft – ruhiger im Dunkeln, passt zu HDR */
 private const val SDR_DIM = 0.08f

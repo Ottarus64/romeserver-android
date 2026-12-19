@@ -191,7 +191,12 @@ class PlayerController(
      */
     @Volatile private var sdrOff = graph.prefs.getBoolean(NO_SDR, false)
     private var triedNoSdr = false
-    private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff }) { v -> mainHandler.post { hdrToSdr = v } }
+    private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff }) { v ->
+        mainHandler.post {
+            if (v != hdrToSdr || hdrInput) Timber.i("HDR-Status: %s", runCatching { hdrToSdr = v; hdrLine() }.getOrNull())
+            hdrToSdr = v
+        }
+    }
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
@@ -735,6 +740,26 @@ class PlayerController(
     }
 
     /** Angaben zur laufenden Wiedergabe (Infofenster); Dateiname zuletzt */
+    /** Video ist HDR (HDR10, HDR10+, HLG, Dolby Vision) – laut Server, unabhängig davon, was der Decoder daraus macht */
+    val hdrInput: Boolean get() = source?.selectedVideoStream?.videoRangeType?.serialName?.let { it != "SDR" && it != "Unknown" } == true
+
+    /**
+     * Was mit HDR gerade passiert – zum Prüfen in „Wiedergabe“ (ⓘ): im Decoder auf SDR umgerechnet (so gewollt: folgt dem
+     * Helligkeitsregler), vom Display als HDR gezeigt, oder gar nicht umgerechnet (dann wirkt das Bild blass).
+     */
+    fun hdrLine(): String? {
+        val t = source?.selectedVideoStream?.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" } ?: return "Nein (SDR-Video)"
+        val name = t.replace("DOVI", "Dolby Vision").replace("WithHDR10", " + HDR10").replace("WithSDR", "").replace("WithHLG", " + HLG")
+        val panel = runCatching {
+            (if (android.os.Build.VERSION.SDK_INT >= 30) context.display else null)?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+        }.getOrDefault(false)
+        return when {
+            hdrToSdr -> "$name → im Decoder auf SDR umgerechnet ✓"
+            panel -> "$name → als HDR ans Display"
+            else -> "$name → nicht umgerechnet (Farben evtl. blass)"
+        }
+    }
+
     fun info(): List<Pair<String, String>> {
         val src = source ?: return emptyList()
         val v = src.selectedVideoStream
@@ -757,6 +782,7 @@ class PlayerController(
             // Jellyfins Anzeigename enthält Sprache, Format und Kanäle schon („Deutsch - Dolby Digital+ - 5.1“)
             a?.let { s -> add("Ton" to (s.displayTitle?.replace(" - ", " · ") ?: listOfNotNull(s.language, s.codec?.uppercase(), s.channelLayout).joinToString(" · "))) }
             add("Untertitel" to (src.selectedSubtitleStream?.displayTitle ?: "Aus"))
+            hdrLine()?.let { add("HDR" to it) }
             src.sourceInfo.bitrate?.let { add("Datenrate" to "%.1f Mbit/s".format(it / 1_000_000f)) }
             graph.bandwidth.measured()?.let { add("Leitung (Tailscale)" to "${it / 1_000_000} Mbit/s gemessen") }
             maxBitrate?.let { add("Begrenzt auf" to "${it / 1_000_000} Mbit/s" + if (quality == 0) " (automatisch)" else "") }
