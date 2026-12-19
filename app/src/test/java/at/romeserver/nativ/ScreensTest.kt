@@ -491,7 +491,21 @@ class ScreensTest {
         ),
         top = seerrRow.reversed(),
         pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
-        pickWhy = "Weil du „Severance“ geschaut hast",
+        pickWhy = "Gerade angesagt – und passt zu „Severance“",
+        name = "Romeo Beispiel",
+        dl = listOf(at.romeserver.nativ.data.DlEntry(id = "d1", titel = "Sinners", tmdb = 1, zustand = "laedt", prozent = 63.0, eta = 720)),
+        arrived = listOf(reqs[3]),
+        gaps = at.romeserver.nativ.feature.requests.LibraryGaps.Result(
+            seasons = listOf(
+                at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(401, "The Bear", "serie"), 4, 4),
+                at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(402, "Slow Horses", "serie"), 5, 5),
+                at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(403, "Reacher", "serie"), 3, 3),
+            ),
+            films = listOf(
+                at.romeserver.nativ.feature.requests.LibraryGaps.Missing(si(501, "Dune: Part Three"), "Dune"),
+                at.romeserver.nativ.feature.requests.LibraryGaps.Missing(si(502, "John Wick 4"), "John Wick"),
+            ),
+        ),
     )
 
     @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
@@ -505,6 +519,21 @@ class ScreensTest {
 
     @Test fun requestsBelow() = shot("57-anfragen-unten", act = {
         rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 200f), 500) }
+    }) {
+        requestsPage(reqState)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
+    }
+
+    @Test fun requestsMiddle() = shot("81-anfragen-mitte", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 300f), 500) }
+    }) {
+        requestsPage(reqState)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
+    }
+
+    @Test fun requestsDeep() = shot("82-anfragen-tief", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 300) }
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 300) }
     }) {
         requestsPage(reqState)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }

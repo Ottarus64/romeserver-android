@@ -713,6 +713,29 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
      * Ausgangstitel für „Für dich“ (Anfragen): zuletzt geschaute Filme, Serien mit zuletzt gesehenen Folgen und die
      * Merkliste – jeweils mit TMDB-Nummer und Gewicht (kürzlich Gesehenes zählt mehr).
      */
+    /** Serien, die man gerade schaut (mind. zwei gesehene Folgen, zuletzt geschaute zuerst): TMDB-Nummer und Name */
+    suspend fun watchedShows(s: Session, max: Int = 24): List<Pair<Int, String>> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        val eps = api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.EPISODE), filters = listOf(ItemFilter.IS_PLAYED),
+            sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 400, enableImages = false)).content.items.orEmpty()
+        val sids = eps.groupingBy { it.seriesId }.eachCount().filter { it.key != null && it.value >= 2 }.keys.filterNotNull()
+        val order = eps.mapNotNull { it.seriesId }.distinct().filter { it in sids }.take(max)
+        if (order.isEmpty()) return@withContext emptyList()
+        api.itemsApi.getItems(GetItemsRequest(userId = uid, ids = order, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
+            .sortedBy { order.indexOf(it.id) }
+            .mapNotNull { i -> i.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()?.let { it to i.name.orEmpty() } }
+    }
+
+    /** Filmreihen in der Bibliothek (TMDB-Sammlung → wie viele Teile man hat), die größten zuerst */
+    suspend fun movieCollections(s: Session): List<Pair<Int, Int>> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.itemsApi.getItems(GetItemsRequest(userId = UUID.fromString(s.userId), recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE), fields = listOf(ItemFields.PROVIDER_IDS),
+            enableImages = false, enableUserData = false)).content.items.orEmpty()
+            .mapNotNull { i -> i.providerIds?.entries?.firstOrNull { it.key.equals("TmdbCollection", true) }?.value?.toIntOrNull() }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
+    }
+
     suspend fun forYouSeeds(s: Session): List<Seed> = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)

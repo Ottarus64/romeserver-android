@@ -241,7 +241,7 @@ class RsApi(private val graph: AppGraph) {
     // ---- Zwischenspeicher: zuletzt Gesehenes sofort zeigen (auch nach dem Neustart), still erneuern ----
     private val mem = HashMap<String, Pair<Long, String>>()
     private val disk = graph.app.getSharedPreferences("rs-api-cache", android.content.Context.MODE_PRIVATE)
-    private val keep = Regex("^/(anfragen\\?filter=alle&seite=1|seerr/entdecken\\?liste=(trending|kino|tvbald)|seerr/genres|seerr/sender|downloads)$")
+    private val keep = Regex("^/(anfragen\\?filter=alle&seite=1|seerr/entdecken\\?liste=(trending|trending&seite=2|kino|tvbald|filme|serien|filme&sort=bewertung|serien&sort=bewertung)|seerr/genres|seerr/sender|downloads)$")
 
     fun remember(path: String, raw: String) {
         synchronized(mem) { mem[path] = System.currentTimeMillis() to raw }

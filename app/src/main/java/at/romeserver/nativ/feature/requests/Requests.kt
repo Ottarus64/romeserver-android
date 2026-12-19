@@ -1,6 +1,7 @@
 package at.romeserver.nativ.feature.requests
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,6 +127,16 @@ data class RequestsState(
     /** Empfehlung der Woche und warum */
     val pick: SeerrItem? = null,
     val pickWhy: String? = null,
+    /** neue Staffeln und Lücken in Filmreihen (aus der eigenen Bibliothek) */
+    val gaps: LibraryGaps.Result? = null,
+    /** laufende Downloads – für den Fortschritt auf den Anfragen */
+    val dl: List<at.romeserver.nativ.data.DlEntry> = emptyList(),
+    /** angekommen und noch nicht angesehen/weggetippt */
+    val arrived: List<RsRequest> = emptyList(),
+    /** Vorname für die Begrüßung */
+    val name: String = "",
+    /** zählt hoch, wenn etwas weggetippt wurde (damit neu abgeleitet wird) */
+    val tick: Int = 0,
 )
 
 /** zehn für die Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten */
@@ -147,6 +159,9 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             rankFilme = if (tr.isEmpty()) null else rankOf(tr, l("filme").orEmpty(), "film"),
             rankSerien = if (tr.isEmpty()) null else rankOf(tr, l("serien").orEmpty(), "serie"),
             soon = upcomingCache,
+            gaps = LibraryGaps.cached(graph),
+            dl = rs.peek<RsDownloads>("/downloads")?.first?.eintraege.orEmpty(),
+            name = graph.sessions.session.value?.userName.orEmpty(),
             top = l("filme&sort=bewertung")?.let { f -> interleave(f, l("serien&sort=bewertung").orEmpty()) },
             me = rs.me.value,
             req = rs.peek<RsRequests>(REQ)?.first,
@@ -190,13 +205,14 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
                     add(async { ForYou.compute(graph)?.let { r -> _state.value = _state.value.copy(fy = r) } })
+                    add(async { runCatching { LibraryGaps.compute(graph) }.getOrNull()?.let { r -> _state.value = _state.value.copy(gaps = r) } })
                 }
                 // Demnächst (auch ohne Seerr: neue Folgen aus der Bibliothek)
                 add(async { upcomingEntries(graph)?.let { l -> _state.value = _state.value.copy(soon = l) } })
                 if (m.rechte.downloads != "aus" && (m.dienste.sab || m.dienste.sonarr || m.dienste.radarr)) {
                     add(async {
                         runCatching { rs.get<RsDownloads>("/downloads") }.onSuccess { d ->
-                            _state.value = _state.value.copy(activeDownloads = d.eintraege.count { it.zustand == "laedt" || it.zustand == "wartet" })
+                            _state.value = _state.value.copy(dl = d.eintraege, activeDownloads = d.eintraege.count { it.zustand == "laedt" || it.zustand == "wartet" })
                         }
                     })
                 }
@@ -209,22 +225,67 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun rank(r: String) { _state.value = _state.value.copy(rank = r) }
 
+    /** Fortschritt der Downloads still nachladen, solange etwas angefragt lädt (alle 5 s, nur bei offener Seite) */
+    suspend fun pollDownloads() {
+        runCatching { graph.rs.get<RsDownloads>("/downloads") }.onSuccess { d ->
+            _state.value = _state.value.copy(dl = d.eintraege, activeDownloads = d.eintraege.count { it.zustand == "laedt" || it.zustand == "wartet" })
+        }
+    }
+
+    /** „Neu für dich da“ wegtippen oder angesehen */
+    fun ack(id: Int) {
+        val set = (graph.prefs.getStringSet("anf-da", emptySet()).orEmpty() + id.toString())
+        graph.prefs.edit().putStringSet("anf-da", set).apply()
+        _state.value = _state.value.copy(tick = _state.value.tick + 1)
+    }
+
     /**
-     * Empfehlung der Woche: der stärkste persönliche Vorschlag mit Bild, der noch nicht da oder angefragt ist – gemerkt
-     * für die laufende Kalenderwoche, damit er nicht bei jedem Öffnen wechselt. Ohne „Für dich“: das Angesagteste.
+     * Abgeleitetes: Empfehlung der Woche und „Neu für dich da“.
+     *
+     * Empfehlung der Woche – nicht nur aus dem, was man geschaut hat: persönlich (Platz in „Für dich“), gerade angesagt
+     * (Platz in der Rangliste) und gut bewertet zählen zusammen; wer in beidem vorkommt, bekommt einen Bonus. Dazu nur
+     * Titel mit Bild und Text, die noch nicht da oder angefragt sind. Gemerkt für die Kalenderwoche.
      */
-    fun withPick(st: RequestsState): RequestsState {
+    fun derive(st: RequestsState): RequestsState {
         val now = java.time.LocalDate.now()
         val week = now.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-        fun ok(x: SeerrItem) = x.hinter != null && x.status.isEmpty() && x.jf == null
-        val fy = st.fy?.items.orEmpty().filter(::ok).map { it to st.fy?.wegen?.get(it.art + it.tmdb)?.let { w -> "Weil du „$w“ geschaut hast" } }
-        val hot = (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter(::ok).sortedByDescending { it.beliebt }.map { it to "Diese Woche besonders gefragt" }
-        val cands = (fy.take(5) + hot.take(5))
-        if (cands.isEmpty()) return st
-        val saved = graph.prefs.getString("anf-woche", null)?.split('|')
-        val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> cands.firstOrNull { it.first.art == art && it.first.tmdb.toString() == id } }
-        val (x, why) = keep ?: cands.first().also { (x, _) -> graph.prefs.edit().putString("anf-woche", "$week|${x.art}|${x.tmdb}").apply() }
-        return st.copy(pick = x, pickWhy = why)
+        fun ok(x: SeerrItem) = x.hinter != null && x.poster != null && x.text.isNotBlank() && x.status.isEmpty() && x.jf == null
+        val personal = st.fy?.items.orEmpty().take(20).withIndex().associate { (i, x) -> x.art + x.tmdb to i }
+        val trend = (st.rankFilme.orEmpty().withIndex() + st.rankSerien.orEmpty().withIndex()).associate { (i, x) -> x.art + x.tmdb to i }
+        val pool = (st.fy?.items.orEmpty().take(20) + st.rankFilme.orEmpty() + st.rankSerien.orEmpty() + st.fy?.gen?.items.orEmpty().take(6)).filter(::ok).distinctBy { it.art + it.tmdb }
+        fun score(x: SeerrItem): Double {
+            val k = x.art + x.tmdb
+            val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
+            val t = trend[k]?.let { 1.0 - it / 10.0 } ?: 0.0
+            val q = if (x.stimmen >= 100) (((x.bewertung ?: 0.0) - 6.0) / 3.0).coerceIn(0.0, 1.0) else 0.0
+            return 0.45 * p + 0.35 * t + 0.2 * q + if (p > 0 && t > 0) 0.15 else 0.0
+        }
+        fun why(x: SeerrItem): String {
+            val k = x.art + x.tmdb
+            val w = st.fy?.wegen?.get(k)
+            return when {
+                k in personal && k in trend && w != null -> "Gerade angesagt – und passt zu „$w“"
+                k in personal && w != null -> "Weil du „$w“ geschaut hast"
+                k in trend -> "Diese Woche überall gefragt"
+                else -> "Hervorragend bewertet"
+            }
+        }
+        var out = st
+        if (pool.isNotEmpty()) {
+            val saved = graph.prefs.getString("anf-woche", null)?.split('|')
+            val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> pool.firstOrNull { it.art == art && it.tmdb.toString() == id } }
+            val x = keep ?: pool.maxBy(::score).also { graph.prefs.edit().putString("anf-woche", "$week|${it.art}|${it.tmdb}").apply() }
+            out = out.copy(pick = x, pickWhy = why(x))
+        }
+        // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
+        val rq = st.req
+        if (rq != null) {
+            val done = rq.eintraege.filter { it.eigen && (it.status == "verfuegbar" || it.status == "teilweise") }
+            if (!graph.prefs.contains("anf-da")) graph.prefs.edit().putStringSet("anf-da", done.map { it.id.toString() }.toSet()).apply()
+            val ack = graph.prefs.getStringSet("anf-da", emptySet()).orEmpty()
+            out = out.copy(arrived = done.filter { it.id.toString() !in ack }.take(2))
+        }
+        return out
     }
 
     companion object { const val REQ = "/anfragen?filter=alle&seite=1" }
@@ -235,7 +296,21 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
     val vm: RequestsViewModel = viewModel(factory = viewModelFactory { initializer { RequestsViewModel(graph) } })
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
-    val st = remember(raw) { vm.withPick(raw) }
+    val st = remember(raw) { vm.derive(raw) }
+    // lädt etwas Angefragtes: Fortschritt alle 5 s still nachladen (nur solange die Seite offen ist)
+    val loading = st.req?.eintraege?.any { it.status == "laedt" } == true
+    LaunchedEffect(loading) { while (loading) { kotlinx.coroutines.delay(5_000); vm.pollDownloads() } }
+    // die Seite nimmt die Stimmung der Empfehlung der Woche an – jede Woche ein anderes Gesicht
+    val look by graph.look.look.collectAsStateWithLifecycle()
+    val pk = st.pick
+    val moodKey = pk?.let { "sq:${it.art}:${it.tmdb}" }
+    var mood by androidx.compose.runtime.remember(moodKey) { androidx.compose.runtime.mutableStateOf(moodKey?.let { graph.look.cached(it) }) }
+    LaunchedEffect(moodKey, look.mood) {
+        if (moodKey == null || look.mood == at.romeserver.nativ.data.MoodMode.AUS) return@LaunchedEffect
+        graph.look.moodOf(moodKey, pk.hinter, pk.poster)?.let { mood = it }
+    }
+    val colors = at.romeserver.nativ.design.animated(if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
+    androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
     RequestsContent(
         st,
         onItem = { openSeerr(it.ref()) },
@@ -260,7 +335,11 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
             if (e.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
             else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
         },
+        onArrived = { r -> vm.ack(r.id); requestTap(r, open, openSeerr) },
+        onDismiss = { r -> vm.ack(r.id) },
+        onGap = { x -> openSeerr(x.ref().copy(request = true)) },
     )
+    }
 }
 
 /** Anfrage antippen: schon in der Bibliothek → Detailseite, sonst das Anfragen-Blatt */
@@ -287,6 +366,9 @@ fun RequestsContent(
     onRetry: () -> Unit,
     onRank: (String) -> Unit = {},
     onSoon: (at.romeserver.nativ.data.CalEntry) -> Unit = {},
+    onArrived: (RsRequest) -> Unit = onRequest,
+    onDismiss: (RsRequest) -> Unit = {},
+    onGap: (SeerrItem) -> Unit = onItem,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -329,36 +411,57 @@ fun RequestsContent(
                     RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
                 }
             }
-            // 2) kürzliche Anfragen – der Stand steht auf dem Bild
+            // angekommen: die Belohnung zuerst
+            items(st.arrived, key = { "da" + it.id }) { r ->
+                ArrivedCard(r, onPlay = { onArrived(r) }, onDismiss = { onDismiss(r) }, modifier = Modifier.padding(bottom = 14.dp).animateItem())
+            }
+            if (st.arrived.isNotEmpty()) item(key = "da-gap") { Spacer(Modifier.height(20.dp)) }
+            // 2) der Weg der eigenen Anfragen
             if (rq != null) {
                 if (rq.eintraege.isNotEmpty()) item(key = "req") {
-                    Shelf(
-                        if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
-                        caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet" else "$it warten" }, onAll = onAllRequests,
-                    ) { r -> RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) } }
+                    Chapter(
+                        "Auf dem Weg zu dir", if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
+                        caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet auf dich" else "$it warten auf dich" }, onAll = onAllRequests, gap = 12.dp,
+                    ) { r ->
+                        val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
+                        val pct = mine.takeIf { it.isNotEmpty() }?.map { it.prozent }?.average()
+                        val eta = mine.mapNotNull { it.eta }.maxOrNull()
+                        JourneyCard(r, 264.dp, showWho = rq.alle, pct = pct, eta = eta) { onRequest(r) }
+                    }
                 }
             } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
-            // 3) Persönliches
+            // 3) persönlich
             val fy = st.fy
             val heroKey = st.pick?.let { it.art + it.tmdb }
-            fy?.items?.filter { it.art + it.tmdb != heroKey }?.takeIf { it.isNotEmpty() }?.let { l ->
-                item(key = "fy") {
-                    Shelf("Für dich", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = fy.wegen[x.art + x.tmdb]?.let { "wie „$it“" }) { onItem(x) } }
-                }
-            } ?: run { if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() } }
+            val fyItems = fy?.items?.filter { it.art + it.tmdb != heroKey }.orEmpty()
+            if (fyItems.isNotEmpty()) item(key = "fy") {
+                Chapter("Persönlich", "Für dich", fyItems, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = fy?.wegen?.get(x.art + x.tmdb)?.let { "wie „$it“" }) { onItem(x) } }
+            } else if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() }
             fy?.weil?.forEachIndexed { i, w ->
                 item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", w.items, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
             }
-            fy?.gen?.let { g ->
-                item(key = "gen") { Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            // 4) was nur deine Bibliothek weiß
+            val gp = st.gaps
+            val ns = gp?.seasons.orEmpty()
+            val mf = gp?.films.orEmpty()
+            if (ns.isNotEmpty()) item(key = "staffeln") {
+                Chapter("Aus deiner Bibliothek", "Neue Staffeln deiner Serien", ns, key = { "ns" + it.item.tmdb }) { n ->
+                    SeerrCard(n.item, 142.dp, note = LibraryGaps.label(n) + " anfragen", badge = "Neu · S${n.from}") { onGap(n.item) }
+                }
             }
-            // 4) genau eine Reihe „Gerade angesagt“ – Rangliste mit großen Zahlen
+            if (mf.isNotEmpty()) item(key = "luecken") {
+                if (ns.isEmpty()) Chapter("Aus deiner Bibliothek", "Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
+                else Shelf("Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
+            }
+            fy?.gen?.let { g ->
+                item(key = "gen") { Chapter("Dein Lieblingsgenre", "Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            }
+            // 5) genau eine Reihe „Gerade angesagt“
             if (seerrOn) item(key = "rank") {
                 val l = if (st.rank == "serie") st.rankSerien else st.rankFilme
-                Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RsText("Gerade angesagt", Rs.type.sectionTitle, c.text, Modifier.weight(1f))
-                        at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), if (st.rank == "serie") "serie" else "film", onRank)
+                Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
+                    ChapterHeader("Trends", "Gerade angesagt") {
+                        Box(Modifier.padding(bottom = 2.dp)) { at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), if (st.rank == "serie") "serie" else "film", onRank) }
                     }
                     androidx.compose.animation.AnimatedContent(
                         l, contentKey = { st.rank + (it?.size ?: -1) },
@@ -373,14 +476,19 @@ fun RequestsContent(
                     }
                 }
             }
-            // 5) Demnächst – alles davon steht auch im Kalender
+            // 6) Demnächst – alles davon steht auch im Kalender
             st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
-                item(key = "soon") { Shelf("Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
+                item(key = "soon") { Chapter("Kalender", "Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
             }
-            // 6) Stöbern wie gehabt
+            // 7) Stöbern wie gehabt
             val g = st.genres
             val snd = st.sender
-            g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
+            g?.film?.takeIf { it.isNotEmpty() }?.let { l ->
+                item(key = "gf") {
+                    val cols = remember(l) { at.romeserver.nativ.data.genreColors(l.map { it.name }) }
+                    Chapter("Stöbern", "Film-Genres", l.withIndex().toList(), key = { it.value.id }, gap = 12.dp) { (i, x) -> GenreTile(x, 240.dp, cols[i]) { onList("gf-${x.id}", x.name) } }
+                }
+            }
             g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
             snd?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("st-${x.id}", x.name) } } } }
             snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
@@ -396,8 +504,17 @@ fun RequestsContent(
             }
             Spacer(Modifier.width(12.dp))
             // Titel nur, solange kein Bild dahinter liegt (wie die anderen Bereiche)
-            androidx.compose.animation.AnimatedVisibility(past || !seerrOn, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))) {
-                RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+            // über dem Bild eine Begrüßung, weggescrollt der Name der Seite
+            androidx.compose.animation.AnimatedContent(
+                past || !seerrOn,
+                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) },
+                label = "kopftitel",
+            ) { solid ->
+                if (solid) RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+                else Column {
+                    RsText(greeting(), Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f))
+                    if (st.name.isNotBlank()) RsText(st.name.substringBefore(' '), Rs.type.button.copy(fontSize = 18.sp, lineHeight = 22.sp), androidx.compose.ui.graphics.Color.White)
+                }
             }
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
@@ -430,6 +547,14 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
     genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
 )
 
+/** Gruß nach Tageszeit */
+fun greeting(h: Int = java.time.LocalTime.now().hour): String = when (h) {
+    in 5..10 -> "Guten Morgen"
+    in 11..17 -> "Hallo"
+    in 18..22 -> "Guten Abend"
+    else -> "Gute Nacht"
+}
+
 /**
  * „Empfehlung der Woche“ (eigene Gestalt, kein Karussell): ganzes Hintergrundbild, unten weich in die Seite verlaufend.
  * Darauf ein kleines Etikett, Poster neben Titel und Angaben, die Begründung in der Akzentfarbe, drei Zeilen Inhalt und
@@ -440,7 +565,14 @@ fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, on
     val c = Rs.colors
     val bg = c.bg
     Box(Modifier.fillMaxWidth().height(height).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen)) {
-        at.romeserver.nativ.design.RsImage(x.hinter?.replace("/w780/", "/w1280/"), Modifier.fillMaxSize())
+        // das Bild bewegt sich ganz langsam (Ken Burns): 26 s hin, 26 s zurück – lebendig, aber nie unruhig
+        val moving = at.romeserver.nativ.design.LocalAutoPlay.current
+        val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+        val z by drift.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26_000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "z")
+        at.romeserver.nativ.design.RsImage(
+            x.hinter?.replace("/w780/", "/w1280/"),
+            Modifier.fillMaxSize().graphicsLayer { val zz = if (moving) z else 0.5f; val sc = 1.04f + 0.08f * zz; scaleX = sc; scaleY = sc; translationX = (zz - 0.5f) * 24.dp.toPx() },
+        )
         // oben dunkler für die Knöpfe, unten weich in die Seite
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), 0.2f to androidx.compose.ui.graphics.Color.Transparent)))
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.25f to androidx.compose.ui.graphics.Color.Transparent, 0.62f to bg.copy(alpha = 0.82f), 0.8f to bg.copy(alpha = 0.97f), 1f to bg)))
