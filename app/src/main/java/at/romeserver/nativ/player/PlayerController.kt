@@ -3,6 +3,7 @@ package at.romeserver.nativ.player
 import android.content.Context
 import android.util.LruCache
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -143,6 +144,8 @@ class PlayerController(
     /** auf der Folgenseite gewählte Spuren (Index im Medium; Untertitel -1 = aus) */
     startAudio: Int? = null,
     startSub: Int? = null,
+    /** Zufallsmodus (über den Zufallsknopf gestartet): 0 aus, 1 alle Folgen, 2 nur ungesehene – dann ist auch „Nächste Folge“ zufällig */
+    val shuffle: Int = 0,
 ) : TrackHost, Player.Listener {
     private val api: ApiClient = graph.repo.client(session)
     private val userId = UUID.fromString(session.userId)
@@ -286,8 +289,23 @@ class PlayerController(
     }
 
     val currentIndex: Int get() = episodes.indexOfFirst { it.id == currentId }
-    val next: EpisodeEntry? get() = currentIndex.takeIf { it >= 0 }?.let { episodes.getOrNull(it + 1) }
-    val previous: EpisodeEntry? get() = currentIndex.takeIf { it > 0 }?.let { episodes.getOrNull(it - 1) }
+    val next: EpisodeEntry? get() = if (shuffle > 0) shuffleNext() else currentIndex.takeIf { it >= 0 }?.let { episodes.getOrNull(it + 1) }
+    val previous: EpisodeEntry? get() =
+        if (shuffle > 0) shuffleBack.lastOrNull()?.let { id -> episodes.firstOrNull { it.id == id } }
+        else currentIndex.takeIf { it > 0 }?.let { episodes.getOrNull(it - 1) }
+
+    // Zufall: die nächste Folge wird je Folge einmal gezogen (die Vorschau „Nächste Folge“ und der Knopf zeigen dieselbe);
+    // schon in dieser Runde Gesehenes kommt nicht noch einmal, Specials bleiben draußen
+    private val shuffleBack = mutableStateListOf<String>()
+    private var shuffleMemo: Pair<String, EpisodeEntry?>? = null
+    private fun shuffleNext(): EpisodeEntry? {
+        if (episodes.isEmpty()) return null
+        shuffleMemo?.let { (k, v) -> if (k == currentId) return v }
+        val base = episodes.filter { it.id != currentId && it.number != "Special" && (shuffle == 1 || !it.played) }
+        val pick = base.filter { it.id !in shuffleBack }.ifEmpty { base }.randomOrNull()
+        shuffleMemo = currentId to pick
+        return pick
+    }
 
     private var currentItem: BaseItemDto? = null
     /** Länge laut Server – für die Zeitleiste, solange der Player sie noch nicht kennt (sonst stünde sie erst bei 0) */
@@ -613,8 +631,16 @@ class PlayerController(
         }
     }
 
-    fun playNext() { next?.let { playEpisode(it.id, resume = false) } }
-    fun playPrevious() { previous?.let { playEpisode(it.id, resume = false) } }
+    fun playNext() {
+        val n = next ?: return
+        if (shuffle > 0) shuffleBack += currentId
+        playEpisode(n.id, resume = false)
+    }
+    fun playPrevious() {
+        val p = previous ?: return
+        if (shuffle > 0) { shuffleBack.removeAt(shuffleBack.lastIndex); shuffleMemo = p.id to episodes.firstOrNull { it.id == currentId } }
+        playEpisode(p.id, resume = false)
+    }
 
     // ---- Abschnitte, Vorschaubilder ----
 

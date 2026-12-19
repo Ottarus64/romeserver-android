@@ -73,6 +73,7 @@ import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.rounded.Check
 
 data class HomeState(
     val spotlight: List<SpotItem> = emptyList(),
@@ -254,7 +255,15 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         }
     }
     val session = graph.sessions.session.value
-    val avatar by produceState<String?>(null) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
+    // erneut versuchen, sobald die Verbindung wieder da ist (netEpoch) – nicht nur einmal beim Öffnen
+    val epoch by graph.netEpoch.collectAsStateWithLifecycle()
+    val avatar by produceState<String?>(null, session, epoch, back) {
+        val s0 = session ?: return@produceState
+        repeat(4) { i ->
+            runCatching { graph.repo.userImage(s0) }.onSuccess { value = it; return@produceState }
+            kotlinx.coroutines.delay(1_500L * (i + 1))
+        }
+    }
     // „Bald da“: was man angefragt hat und noch nicht in der Bibliothek ist (aus dem Vermittler, höchstens einmal pro Minute)
     var soon by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(soonOf(graph.rs.peek<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.first)) }
     LaunchedEffect(Unit) {
@@ -287,6 +296,18 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
                 // „Von vorne“ steht hier statt hinter ⋮ auf der Seite (dort war der Knopf „Fortsetzen“ sonst abgeschnitten)
                 if (card.progress != null) add(at.romeserver.nativ.design.MenuAction("Von vorne abspielen", Icons.Rounded.Replay) { open(Route.Player(card.id, fromStart = true)) })
                 card.seriesId?.let { sid -> add(at.romeserver.nativ.design.MenuAction("Zur Serie", Icons.Rounded.Tv) { open(Route.Detail(sid, card.title, null, null)) }) }
+                // Gesehen nur für Folgen und Filme – eine ganze Serie markiert man bewusst auf ihrer Seite
+                if (card.kind == at.romeserver.nativ.data.Kind.EPISODE || card.kind == at.romeserver.nativ.data.Kind.MOVIE) {
+                    add(at.romeserver.nativ.design.MenuAction(if (card.played) "Als ungesehen markieren" else "Als gesehen markieren", Icons.Rounded.Check) {
+                        val s = graph.sessions.session.value ?: return@MenuAction
+                        scope.launch {
+                            val ok = runCatching { graph.repo.setPlayed(s, card.id, !card.played) }.isSuccess
+                            graph.preload.forget(card.id)
+                            if (ok) vm.load()
+                            toast(at.romeserver.nativ.design.Toast(if (!ok) "Konnte nicht gespeichert werden" else if (card.played) "Als ungesehen markiert" else "Als gesehen markiert"))
+                        }
+                    })
+                }
                 if (key == "resume" || key == "nextup") add(at.romeserver.nativ.design.MenuAction("Aus „$name“ entfernen", Icons.Rounded.RemoveCircleOutline, danger = true) {
                     graph.hide.hide(key, card)
                     toast(at.romeserver.nativ.design.Toast("Aus „$name“ entfernt", "Rückgängig") { graph.hide.unhide(key, card.id) })

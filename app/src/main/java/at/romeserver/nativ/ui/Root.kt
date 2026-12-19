@@ -335,7 +335,7 @@ fun MainScaffold(graph: AppGraph) {
                 val open: (Route) -> Unit = openPrepared
                 when (val r = sc.route) {
                     is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() }, home = { nav.home() })
-                    is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, back = { nav.back() })
+                    is Route.Player -> PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, r.shuffle, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) })

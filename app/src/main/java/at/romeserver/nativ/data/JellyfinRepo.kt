@@ -1070,7 +1070,9 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
     suspend fun userImage(s: Session): String? = withContext(Dispatchers.IO) {
         userImg?.let { (uid, url) -> if (uid == s.userId) return@withContext url }
         val api = api(s)
-        val tag = runCatching { api.userApi.getCurrentUser().content.primaryImageTag }.getOrNull()
+        // nur merken, wenn der Server geantwortet hat – sonst blieb nach einem Start ohne Verbindung (oder mitten im
+        // Wechsel Heimnetz/Tailscale) das Profilbild für immer leer
+        val tag = api.userApi.getCurrentUser().content.primaryImageTag
         val url = tag?.let { api.imageApi.getUserImageUrl(userId = UUID.fromString(s.userId), tag = it) }
         userImg = s.userId to url
         url

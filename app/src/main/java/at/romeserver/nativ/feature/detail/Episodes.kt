@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -276,6 +278,9 @@ fun SeasonHead(
     onLink: (String) -> Unit,
     /** Staffel als gesehen/ungesehen markieren; null = kein Knopf */
     onPlayed: (() -> Unit)? = null,
+    /** Zufall nur aus ungesehenen (Punkt am Zeichen); gedrückt halten wechselt den Modus */
+    shuffleUnseen: Boolean = false,
+    onShuffleMode: ((Boolean) -> Unit)? = null,
 ) {
     val c = Rs.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
@@ -314,7 +319,12 @@ fun SeasonHead(
                 Spacer(Modifier.width(8.dp))
                 SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
                 Spacer(Modifier.width(8.dp))
-                SmallRound(Icons.Rounded.Shuffle, "Zufällige Folge der Staffel", onShuffle)
+                Box {
+                    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    SmallRound(Icons.Rounded.Shuffle, if (shuffleUnseen) "Zufällige ungesehene Folge der Staffel" else "Zufällige Folge der Staffel", onShuffle, dot = shuffleUnseen,
+                        onLong = onShuffleMode?.let { { menu = true } })
+                    if (onShuffleMode != null) ShuffleMenu(menu, shuffleUnseen, { menu = false; onShuffleMode(it) }) { menu = false }
+                }
                 if (onPlayed != null) {
                     Spacer(Modifier.width(8.dp))
                     // Staffel gesehen: grüner Haken auf grüner Fläche; sonst wie die anderen Knöpfe
@@ -355,10 +365,11 @@ fun SeasonHead(
 }
 
 @Composable
-private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit, dot: Boolean = false, onLong: (() -> Unit)? = null) {
     val c = Rs.colors
-    Box(Modifier.size(34.dp).clip(CircleShape).background(c.button).rsPressable(onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(34.dp).clip(CircleShape).background(c.button).rsPressable(null, onLong, onClick), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = c.accentText, modifier = Modifier.size(18.dp))
+        at.romeserver.nativ.design.ShuffleDot(dot, Modifier.offset(x = 7.dp, y = (-7).dp), 8.dp)
     }
 }
 

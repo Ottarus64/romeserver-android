@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -85,7 +87,13 @@ fun MetaRow(meta: List<Meta>, modifier: Modifier = Modifier, color: Color = Rs.c
 
 /** Runder Knopf (Gesehen, Merkliste …) – dunkle, leicht durchscheinende Fläche */
 @Composable
-fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 46.dp, active: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
+fun CircleButton(
+    icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 46.dp, active: Boolean = false, tint: Color? = null,
+    /** kleiner Punkt in der Akzentfarbe oben rechts am Zeichen (z. B. Zufall nur aus Ungesehenem – wie der Ungesehen-Punkt) */
+    dot: Boolean = false,
+    onLong: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val c = Rs.colors
     // mit eigener Farbe (Gesehen grün, Merkliste gold): das Zeichen trägt sie immer, an = zarte Fläche in derselben Farbe
     val bg by androidx.compose.animation.animateColorAsState(
@@ -96,10 +104,11 @@ fun CircleButton(icon: ImageVector, label: String, modifier: Modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .background(bg)
-            .rsPressable(onClick),
+            .rsPressable(null, onLong, onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = label, tint = tint ?: if (active) c.accentText else c.text, modifier = Modifier.size(size * 0.48f))
+        ShuffleDot(dot, Modifier.align(Alignment.Center).offset(x = size * 0.2f, y = -size * 0.2f), size * 0.2f)
     }
 }
 
@@ -253,4 +262,15 @@ fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boole
             }
         }
     }
+}
+
+/** Punkt am Zufallszeichen: taucht weich auf und verschwindet weich (kein Springen beim Umschalten) */
+@Composable
+fun ShuffleDot(on: Boolean, modifier: Modifier, size: Dp) {
+    val c = Rs.colors
+    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.spring(0.6f, 500f), label = "punkt")
+    if (k > 0.01f) Box(
+        modifier.size(size).graphicsLayer { scaleX = k; scaleY = k; alpha = k.coerceAtMost(1f) }
+            .clip(CircleShape).background(c.button).padding(size * 0.18f).clip(CircleShape).background(c.accentFill),
+    )
 }

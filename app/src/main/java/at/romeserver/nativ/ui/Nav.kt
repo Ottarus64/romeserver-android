@@ -19,7 +19,8 @@ sealed interface Route {
         override val key = "d:$id"
     }
 
-    data class Player(val id: String, val fromStart: Boolean = false, val audio: Int? = null, val sub: Int? = null) : Route {
+    /** shuffle: 0 aus, 1 Zufall aus allen Folgen, 2 nur aus ungesehenen (dann ist auch „Nächste Folge“ zufällig) */
+    data class Player(val id: String, val fromStart: Boolean = false, val audio: Int? = null, val sub: Int? = null, val shuffle: Int = 0) : Route {
         override val key = "p:$id"
     }
 

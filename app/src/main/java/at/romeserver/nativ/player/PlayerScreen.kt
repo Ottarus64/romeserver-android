@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
@@ -142,12 +143,16 @@ private enum class Menu { AUDIO, SUBTITLES, SPEED, QUALITY, CHAPTERS }
 private enum class Panel { EPISODES, INFO }
 
 /** Player-Seite: Vollbild im Querformat, Systemleisten weg, Bildschirm bleibt an, Bild-in-Bild beim Verlassen. */
+/** ab wann der Überspringen-Knopf eines Abschnitts erscheint: Intro in den ersten 15 s → frühestens nach 8 s */
+private fun showFrom(sg: Segment): Long =
+    if (sg.type == MediaSegmentType.INTRO && sg.startMs < 15_000) maxOf(sg.startMs, 8_000L).coerceAtMost(sg.endMs - 4_000) else sg.startMs
+
 @Composable
-fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, audio: Int? = null, sub: Int? = null, back: () -> Unit) {
+fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, audio: Int? = null, sub: Int? = null, shuffle: Int = 0, back: () -> Unit) {
     val ctx = LocalContext.current
     val session = graph.sessions.session.value ?: return
     val scope = rememberCoroutineScope()
-    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope, fromStart, audio, sub) }
+    val ctl = remember(itemId) { PlayerController(ctx, graph, session, itemId, scope, fromStart, audio, sub, shuffle) }
     val view = LocalView.current
     val activity = ctx as? ComponentActivity
     var pip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
@@ -318,7 +323,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
 
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val activity = ctx as? Activity
-    val segment = ctl.segments.firstOrNull { pos >= it.startMs && pos < it.endMs - 1_000 }?.takeIf { !ctl.intro }
+    // Intro ganz am Anfang (z. B. HBO-Logo davor bei Sopranos, GoT): Knopf erst nach ein paar Sekunden, nicht schon beim Start
+    val segment = ctl.segments.firstOrNull { pos >= showFrom(it) && pos < it.endMs - 1_000 }?.takeIf { !ctl.intro }
     val mode = when (segment?.type) {
         MediaSegmentType.INTRO -> pp.skipIntro
         MediaSegmentType.OUTRO -> pp.skipOutro
@@ -532,7 +538,7 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             Controls(
                 ControlsUi(
                     ctl.title, ctl.subtitle, ctl.isPlaying, ctl.buffering, src?.audioStreams?.size ?: 0, src?.subtitleStreams?.size ?: 0,
-                    hasNext = ctl.next != null, hasPrevious = ctl.previous != null, hasEpisodes = ctl.episodes.size > 1, hasChapters = ctl.chapters.size > 1,
+                    hasNext = ctl.next != null, shuffle = ctl.shuffle > 0, hasPrevious = ctl.previous != null, hasEpisodes = ctl.episodes.size > 1, hasChapters = ctl.chapters.size > 1,
                     chapterMarks = if (dur > 0) ctl.chapters.map { it.startMs.toFloat() / dur }.filter { it > 0.005f && it < 0.995f } else emptyList(),
                     intro = ctl.intro,
                 ),
@@ -665,6 +671,8 @@ data class ControlsUi(
     val audioCount: Int,
     val subtitleCount: Int,
     val hasNext: Boolean,
+    /** Zufallsmodus: Knopf „Nächste Folge“ zeigt das Zufallszeichen */
+    val shuffle: Boolean = false,
     val hasPrevious: Boolean = false,
     val hasEpisodes: Boolean = false,
     val hasChapters: Boolean = false,
@@ -705,19 +713,17 @@ fun Controls(
             }
 
         }
-        // Mitte: vorherige Folge, 10 s zurück, Abspielen/Pause, 10 s vor, nächste Folge
+        // Mitte: vorherige Folge, Abspielen/Pause, nächste Folge (10 s vor/zurück per Doppeltipp, ohne eigene Knöpfe)
         if (ui.intro) {
             Box(Modifier.align(Alignment.Center)) {
                 if (!ui.buffering) Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
             }
-        } else Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(36.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 48, bg = false, onClick = onPrevious) }
-            Round(Icons.Rounded.Replay10, "10 Sekunden zurück", 56, bg = false, onClick = onBack10)
+        } else Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(52.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 52, bg = false, onClick = onPrevious) }
             if (!ui.buffering) {
                 Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
             } else Spacer(Modifier.size(76.dp))
-            Round(Icons.Rounded.Forward10, "10 Sekunden vor", 56, bg = false, onClick = onFwd10)
-            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(48.dp)) { if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 48, bg = false, onClick = onNext) }
+            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(52.dp)) { if (ui.hasNext) Round(if (ui.shuffle) Icons.Rounded.Shuffle else Icons.Rounded.SkipNext, if (ui.shuffle) "Zufällige nächste Folge" else "Nächste Folge", 52, bg = false, onClick = onNext) }
         }
         // unten: Zeitleiste, Knöpfe
         if (ui.intro) {

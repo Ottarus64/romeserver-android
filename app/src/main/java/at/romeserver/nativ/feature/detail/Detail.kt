@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -117,12 +118,8 @@ data class DetailState(
     val view: EpView = EpView.REIHE,
     /** Zufall dieser Serie nur aus ungesehenen Folgen (je Serie gemerkt, sonst die allgemeine Einstellung) */
     val shuffleUnseen: Boolean = false,
-    /** Rückfrage „Gesehen-Verlauf reparieren“ */
-    val ask: SeenAsk? = null,
 )
 
-/** Rückfrage vor dem Reparieren; confirm = null → nur ein Hinweis (nichts zu tun) */
-data class SeenAsk(val title: String, val text: String, val confirm: String?, val eps: List<at.romeserver.nativ.data.SeenSnap> = emptyList())
 
 class DetailViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
     private val _state = MutableStateFlow(DetailState(view = if (graph.prefs.getString("rs-ep-view", "reihe") == "liste") EpView.LISTE else EpView.REIHE))
@@ -137,10 +134,18 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
     }
 
     /** Zufall dieser Serie: nur ungesehene oder alle Folgen (gilt nur für diese Serie) */
-    fun toggleShuffleMode() {
-        val v = !_state.value.shuffleUnseen
+    fun setShuffleMode(v: Boolean, toast: (at.romeserver.nativ.design.Toast) -> Unit) {
+        if (v == _state.value.shuffleUnseen) return
         _state.value = _state.value.copy(shuffleUnseen = v)
-        graph.prefs.edit().putString("zufall-$id", if (v) "neu" else "alle").apply()
+        graph.prefs.edit().putString("zufall-$id", if (v) "neu" else "alle").putBoolean("zufall-tipp", true).apply()
+        toast(at.romeserver.nativ.design.Toast(if (v) "Zufall nur aus ungesehenen Folgen" else "Zufall aus allen Folgen"))
+    }
+
+    /** einmaliger Tipp beim ersten Zufall: wie man den Modus wechselt (sonst findet das niemand) */
+    fun shuffleTip(toast: (at.romeserver.nativ.design.Toast) -> Unit) {
+        if (graph.prefs.getBoolean("zufall-tipp", false)) return
+        graph.prefs.edit().putBoolean("zufall-tipp", true).apply()
+        toast(at.romeserver.nativ.design.Toast("Tipp: Zufallsknopf gedrückt halten für „nur ungesehene Folgen“"))
     }
 
     fun toggleView() {
@@ -293,42 +298,6 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         _state.value.detail?.seasons?.getOrNull(_state.value.season)?.let { loadSeason(it.id) }
     }
 
-    /**
-     * „Gesehen-Verlauf reparieren“: gibt es eine Sicherung vom letzten Markieren, deren Stand anbieten; sonst nach Folgen
-     * suchen, die auf einmal (in derselben Minute) als gesehen markiert wurden, und diese wieder auf ungesehen setzen.
-     */
-    fun repair() {
-        val s = graph.sessions.session.value ?: return
-        viewModelScope.launch {
-            val now = runCatching { graph.repo.seenState(s, id) }.getOrNull()
-            if (now == null) { _state.value = _state.value.copy(ask = SeenAsk("Gesehen-Verlauf", "Der Server antwortet gerade nicht.", null)); return@launch }
-            val b = backup()
-            val back = b?.let { at.romeserver.nativ.data.SeenRepair.changed(it.eps, now) }.orEmpty()
-            val fmt = java.text.SimpleDateFormat("d. M. 'um' HH:mm", java.util.Locale.GERMAN)
-            _state.value = _state.value.copy(ask = when {
-                b != null && back.isNotEmpty() -> SeenAsk(
-                    "Stand wiederherstellen?",
-                    "${b.what.replaceFirstChar { it.uppercase() }} am ${fmt.format(java.util.Date(b.at))}. ${back.size} ${if (back.size == 1) "Folge bekommt" else "Folgen bekommen"} wieder genau den Stand von davor.",
-                    "Wiederherstellen", back,
-                )
-                else -> {
-                    val burst = at.romeserver.nativ.data.SeenRepair.burst(now)
-                    if (burst.isEmpty()) SeenAsk("Gesehen-Verlauf", "Nichts Auffälliges gefunden – keine Folgen, die auf einmal als gesehen markiert wurden.", null)
-                    else {
-                        val t = burst.mapNotNull { it.lastEpoch }.maxOrNull() ?: 0L
-                        SeenAsk(
-                            "Verlauf reparieren?",
-                            "${burst.size} Folgen wurden am ${fmt.format(java.util.Date(t))} auf einmal als gesehen markiert. Diese wieder auf ungesehen setzen? Alle anderen bleiben, wie sie sind.",
-                            "Auf ungesehen setzen", burst.map { at.romeserver.nativ.data.SeenSnap(it.id, false) },
-                        )
-                    }
-                }
-            })
-        }
-    }
-
-    fun dismissAsk() { _state.value = _state.value.copy(ask = null) }
-
     /** eine Folge gesehen/ungesehen (Menü beim langen Drücken) */
     fun toggleEpisode(e: EpisodeCard) {
         val s = graph.sessions.session.value ?: return
@@ -372,16 +341,6 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         _state.value = _state.value.copy(episodes = _state.value.episodes.mapValues { (_, eps) -> eps.map { if (which(it)) it.copy(played = v, progress = if (v) null else it.progress) else it } })
     }
 
-    fun confirmAsk(toast: (at.romeserver.nativ.design.Toast) -> Unit) {
-        val a = _state.value.ask ?: return
-        val s = graph.sessions.session.value ?: return
-        _state.value = _state.value.copy(ask = null)
-        viewModelScope.launch {
-            val n = runCatching { graph.repo.restoreSeen(s, a.eps) }.getOrNull()
-            reloadAll()
-            toast(at.romeserver.nativ.design.Toast(if (n == null) "Hat nicht geklappt" else "$n ${if (n == 1) "Folge" else "Folgen"} repariert"))
-        }
-    }
     fun toggleLiked() { graph.preload.forget(id); toggle({ it.liked }, { d, v -> d.copy(liked = v) }) { s, v -> graph.repo.setLiked(s, id, v) } }
 
     private fun toggle(get: (Detail) -> Boolean, set: (Detail, Boolean) -> Detail, save: suspend (at.romeserver.nativ.data.Session, Boolean) -> Unit) {
@@ -456,14 +415,14 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onFromStart = { open(Route.Player(route.id, fromStart = true)) },
         onShuffle = {
             val s = graph.sessions.session.value
-            if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id, raw.shuffleUnseen)?.let { open(Route.Player(it, fromStart = true)) } }
+            vm.shuffleTip(toast)
+            if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id, raw.shuffleUnseen)?.let { open(Route.Player(it, fromStart = true, shuffle = if (raw.shuffleUnseen) 2 else 1)) } }
         },
         onAvatar = { open(Route.Settings) },
         onPlayed = { vm.togglePlayed(toast) },
         onSeasonPlayed = { vm.toggleSeasonPlayed(toast) },
         shuffleUnseen = raw.shuffleUnseen,
-        onShuffleMode = vm::toggleShuffleMode,
-        onRepair = vm::repair,
+        onShuffleMode = { vm.setShuffleMode(it, toast) },
         onLiked = vm::toggleLiked,
         onSeason = vm::selectSeason,
         onEpisode = { open(Route.Episode(it.id, it.title, it.imageUrl, seriesHint = route.id)) },
@@ -478,7 +437,8 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         },
         onSeasonShuffle = { eps ->
             val pool = if (raw.shuffleUnseen) eps.filter { !it.played }.ifEmpty { eps } else eps
-            pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true)) }
+            vm.shuffleTip(toast)
+            pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true, shuffle = if (raw.shuffleUnseen) 2 else 1)) }
         },
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) },
         onHome = home,
@@ -489,39 +449,9 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         },
         onPerson = { p -> open(Route.Person(p.id, p.name, p.imageUrl)) },
     )
-    raw.ask?.let { a -> SeenAskDialog(a, onConfirm = { vm.confirmAsk(toast) }, onDismiss = vm::dismissAsk) }
     }
 }
 
-/** Rückfrage „Gesehen-Verlauf reparieren“ (zustandslos): Titel, Erklärung, Abbrechen und – wenn es etwas zu tun gibt – Bestätigen */
-@Composable
-fun SeenAskDialog(a: SeenAsk, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val c = Rs.colors
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) { SeenAskCard(a, onConfirm, onDismiss) }
-}
-
-@Composable
-fun SeenAskCard(a: SeenAsk, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    val c = Rs.colors
-    run {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.surface2).padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 16.dp)) {
-            RsText(a.title, Rs.type.cardTitle.copy(fontSize = 19.sp, fontWeight = FontWeight.Bold), c.text)
-            RsText(a.text, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 8)
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                at.romeserver.nativ.design.RsButton(if (a.confirm == null) "OK" else "Abbrechen", Modifier, primary = a.confirm == null, onClick = onDismiss)
-                a.confirm?.let { at.romeserver.nativ.design.RsButton(it, Modifier, onClick = onConfirm) }
-            }
-        }
-    }
-}
-
-/*
- * Aufbau wie die Detailseite der bisherigen App (Web-Theme, abgemessen am Pixel 9 Pro XL):
- * Bild randlos bis gut über die Hälfte, darauf links das Poster (134 × 201 dp, ab der Bildschirmmitte), rechts daneben das Logo
- * (mittig in der Höhe) und unten neben dem Poster die Infozeile (Jahr, Laufzeit, ★ 9.0, Tomate 100). Darunter die Knöpfe
- * links ausgerichtet, dann Leitsatz (kursiv) und Beschreibung in großer Schrift, „Mehr anzeigen“ in der Akzentfarbe.
- * Oben schweben Zurück, das Romeserver-Zeichen (zur Startseite) und rechts das Profilbild.
- */
 @Composable
 fun DetailContent(
     st: DetailState,
@@ -549,8 +479,7 @@ fun DetailContent(
     onSeasonPlayed: () -> Unit = {},
     /** Zufall dieser Serie nur aus ungesehenen Folgen; umschalten im ⋮-Menü */
     shuffleUnseen: Boolean = false,
-    onShuffleMode: () -> Unit = {},
-    onRepair: () -> Unit = {},
+    onShuffleMode: (Boolean) -> Unit = {},
     seasonSheet: Boolean = false,
     hintBackdrop: String? = null,
     onPerson: (at.romeserver.nativ.data.PersonCard) -> Unit = {},
@@ -577,7 +506,7 @@ fun DetailContent(
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, onRepair)
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode)
                     Column(Modifier.padding(horizontal = 22.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
@@ -610,6 +539,7 @@ fun DetailContent(
                             season, many = d.seasons.size > 1, episodes = eps?.size, view = st.view,
                             onPick = { sheet = true }, onView = onView, onShuffle = { eps?.let(onSeasonShuffle) }, onLink = onLink,
                             onPlayed = onSeasonPlayed,
+                            shuffleUnseen = shuffleUnseen, onShuffleMode = onShuffleMode,
                         )
                         Spacer(Modifier.height(18.dp))
                     }
@@ -791,19 +721,50 @@ private fun Tomato(fresh: Boolean, modifier: Modifier) {
 }
 
 /** Knöpfe wie bisher, links ausgerichtet: Abspielen, Trailer, Zufall (Serien), Gesehen, Merkliste, ⋮ – Flächen in der Stimmungsfarbe */
+/** Wahl des Zufallsmodus (langes Drücken auf den Zufallsknopf): die aktive Zeile mit Haken */
+@Composable
+fun ShuffleMenu(open: Boolean, unseen: Boolean, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.background(Rs.colors.surface2)) {
+        listOf(false to "Zufall aus allen Folgen", true to "Nur ungesehene Folgen").forEach { (v, label) ->
+            androidx.compose.material.DropdownMenuItem(onClick = { onPick(v) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Shuffle, null, tint = Rs.colors.textDim, modifier = Modifier.size(20.dp))
+                        at.romeserver.nativ.design.ShuffleDot(v, Modifier.offset(x = 6.dp, y = (-6).dp), 7.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    RsText(label, Rs.type.body, Rs.colors.text, Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(14.dp))
+                    Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                        if (unseen == v) Icon(Icons.Rounded.Check, "gewählt", tint = Rs.colors.accentText, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Actions(
     d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit,
     onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
-    shuffleUnseen: Boolean = false, onShuffleMode: () -> Unit = {}, onRepair: () -> Unit = {},
+    shuffleUnseen: Boolean = false, onShuffleMode: (Boolean) -> Unit = {},
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var shuffleMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val off = at.romeserver.nativ.feature.offline.LocalOffline.current
     val series = d.kind == Kind.SERIES
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
         d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
-        if (d.kind == Kind.SERIES) CircleButton(Icons.Rounded.Shuffle, "Zufällige Folge", size = 48.dp, onClick = onShuffle)
+        // Zufall: Tippen spielt, gedrückt halten wählt „alle“ oder „nur ungesehene“ (Punkt am Zeichen = nur ungesehene)
+        if (d.kind == Kind.SERIES) Box {
+            CircleButton(
+                Icons.Rounded.Shuffle, if (shuffleUnseen) "Zufällige ungesehene Folge" else "Zufällige Folge", size = 48.dp,
+                dot = shuffleUnseen, onLong = { shuffleMenu = true }, onClick = onShuffle,
+            )
+            ShuffleMenu(shuffleMenu, shuffleUnseen, { shuffleMenu = false; onShuffleMode(it) }) { shuffleMenu = false }
+        }
         // grün nur, wenn gesehen – sonst ein normaler Knopf (sonst sieht „ungesehen“ wie „gesehen“ aus)
         CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, tint = if (d.played) at.romeserver.nativ.design.WatchedTint else null, onClick = onPlayed)
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, tint = at.romeserver.nativ.design.WatchlistTint, onClick = onLiked)
@@ -818,17 +779,6 @@ private fun Actions(
                     more = false
                     off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))
                 }) { RsText("${season.name} herunterladen", Rs.type.body, Rs.colors.text) }
-                // Zufall je Serie: nur ungesehene oder alle Folgen (Haken = nur ungesehene)
-                androidx.compose.material.DropdownMenuItem(onClick = { more = false; onShuffleMode() }) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RsText("Zufall nur aus ungesehenen Folgen", Rs.type.body, Rs.colors.text, Modifier.weight(1f, fill = false))
-                        Spacer(Modifier.width(12.dp))
-                        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                            if (shuffleUnseen) Icon(Icons.Rounded.Check, "an", tint = Rs.colors.accentText, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-                androidx.compose.material.DropdownMenuItem(onClick = { more = false; onRepair() }) { RsText("Gesehen-Verlauf reparieren …", Rs.type.body, Rs.colors.text) }
             }
         }
     }

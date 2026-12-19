@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -304,6 +305,39 @@ fun EpisodeContent(
     // Wischen: seitlich folgt der Inhalt gedämpft (Nachbarfolge), nach unten das ganze Blatt (Schließen)
     val shift = remember { Animatable(0f) }
     val drop = remember { Animatable(0f) }
+    // Runterwischen auch mitten im Inhalt: steht der Inhalt ganz oben, gehört ein Zug nach unten dem Blatt (nicht dem
+    // Dehn-Effekt am Rand) – über die verschachtelte Scroll-Kette, damit Scrollen und Ziehen nahtlos ineinander gehen
+    val pullDown = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            var acc = 0f
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                // schon gezogen und jetzt wieder nach oben: erst das Blatt zurück, dann erst scrollen
+                if (acc > 0f && available.y < 0f) {
+                    val n = (acc + available.y).coerceAtLeast(0f)
+                    val used = n - acc
+                    acc = n
+                    scope.launch { drop.snapTo(acc) }
+                    return androidx.compose.ui.geometry.Offset(0f, used)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y > 0f && scroll.value == 0) {
+                    acc += available.y
+                    scope.launch { drop.snapTo(acc) }
+                    return androidx.compose.ui.geometry.Offset(0f, available.y)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (acc <= 0f) return androidx.compose.ui.unit.Velocity.Zero
+                val far = acc > with(density) { 110.dp.toPx() } || (acc > with(density) { 30.dp.toPx() } && available.y > 1200f)
+                acc = 0f
+                if (far) onBack() else drop.animateTo(0f, tween(240, easing = RsMotion.standard))
+                return available
+            }
+        }
+    }
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -318,6 +352,7 @@ fun EpisodeContent(
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)
                 .border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+                .nestedScroll(pullDown)
                 .pointerInput(hasPrev, hasNext) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -450,7 +485,7 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
     val resume = d.progress != null && !d.played
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.weight(1f, fill = false).height(54.dp), onClick = onPlay)
-        CircleButton(Icons.Rounded.Check, if (d.played) "Gesehen" else "Als gesehen markieren", size = 48.dp, active = d.played, tint = if (d.played) at.romeserver.nativ.design.WatchedTint else null, onClick = onPlayed)
+        // Gesehen gibt es hier nicht mehr als Knopf – nur noch beim langen Drücken auf eine Folge (Serie, Startseite)
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, tint = at.romeserver.nativ.design.WatchlistTint, onClick = onLiked)
         // zur Serie – nur wenn darunter nicht schon die Serie liegt
         onSeries?.let { CircleButton(Icons.Rounded.Tv, "Zur Serie", size = 48.dp, onClick = it) }
