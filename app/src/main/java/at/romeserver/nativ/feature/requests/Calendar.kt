@@ -105,8 +105,28 @@ suspend fun upcomingEntries(graph: AppGraph): List<CalEntry>? = kotlinx.coroutin
             )
         }
     }
+    // Neuerscheinungen der nächsten Monate (Kinostarts, neue Serien) – lassen sich gleich vormerken
+    val rel = async {
+        if (graph.rs.me.value?.dienste?.seerr == false) emptyList()
+        else listOf("kino", "kino&seite=2", "tvbald", "tvbald&seite=2").map { k ->
+            async { runCatching { graph.rs.get<at.romeserver.nativ.data.SeerrList>("/seerr/entdecken?liste=$k") }.getOrNull()?.ergebnisse.orEmpty() }
+        }.flatMap { it.await() }
+    }
     val today = LocalDate.now()
-    (eps.await() + req.await()).filter { !it.date.isBefore(today) }.sortedWith(compareBy({ it.date }, { it.title })).also { upcomingCache = it }
+    val requested = req.await()
+    val have = requested.mapNotNull { it.tmdb?.let { t -> it.art + t } }.toSet()
+    val releases = rel.await().distinctBy { it.art + it.tmdb }.mapNotNull { x -> releaseEntry(x, today, have) }
+    (eps.await() + requested + releases).filter { !it.date.isBefore(today) }.sortedWith(compareBy({ it.date }, { it.title })).also { upcomingCache = it }
+}
+
+/** Neuerscheinung als Kalendereintrag: nur mit Termin in den nächsten vier Monaten, nicht schon da oder angefragt */
+fun releaseEntry(x: at.romeserver.nativ.data.SeerrItem, today: LocalDate, have: Set<String>): CalEntry? {
+    val d = x.datum?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
+    if (d.isBefore(today) || d.isAfter(today.plusMonths(4)) || x.jf != null || (x.art + x.tmdb) in have || x.poster == null) return null
+    return CalEntry(
+        id = "nr${x.art}${x.tmdb}", kind = Kind.OTHER, title = x.titel, sub = if (x.art == "serie") "Serienstart" else "Kinostart",
+        imageUrl = x.hinter ?: x.poster, date = d, tmdb = x.tmdb, art = x.art, poster = x.poster, status = x.status,
+    )
 }
 
 @Composable
@@ -199,7 +219,7 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead("Kalender", "Neue Folgen und Angefragtes", back)
+                PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back)
                 Row(Modifier.padding(top = 16.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("" to "Alles", "serie" to "Serien", "film" to "Filme").forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
                 }

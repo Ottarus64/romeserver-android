@@ -490,6 +490,8 @@ class ScreensTest {
             at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
         ),
         top = seerrRow.reversed(),
+        pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
+        pickWhy = "Weil du „Severance“ geschaut hast",
     )
 
     @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
@@ -662,6 +664,7 @@ class ScreensTest {
                 at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", t.plusDays(1)),
                 at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", t.plusDays(4), tmdb = 9, art = "film", status = "demnaechst"),
                 at.romeserver.nativ.data.CalEntry("e3", Kind.EPISODE, "Andor", "S2:E9 · Welcome to the Rebellion", "img://22", t.plusDays(4)),
+                at.romeserver.nativ.data.CalEntry("nr1", Kind.OTHER, "Avatar: Fire and Ash", "Kinostart", "img://21", t.plusDays(5), tmdb = 11, art = "film"),
             ), loading = false),
             {}, {}, {}, today = t,
         )

@@ -36,6 +36,10 @@ import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Inbox
@@ -83,10 +87,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /*
- * Anfragen (nach Neptune): oben die Rangliste „Gerade angesagt“ mit großen Zahlen (Filme/Serien), dann „Für dich“ mit
- * Begründung je Karte, „Demnächst“ (neue Folgen und Angefragtes, ein Tipp öffnet den Kalender), die eigenen Anfragen,
- * „Am besten bewertet“ und das Lieblingsgenre – und zum Schluss ruhig „Stöbern“. Nicht mehr; was schon da oder angefragt
- * ist, trägt ein Zeichen am Poster. Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
+ * Anfragen – vom Wichtigsten nach unten:
+ *  1. „Empfehlung der Woche“: ein einzelner Titel, groß und ruhig (kein Karussell), persönlich ausgewählt und eine ganze
+ *     Woche lang derselbe – mit Begründung und „Anfragen“ direkt dort.
+ *  2. Die eigenen (Admins: die letzten) Anfragen – was man angefragt hat, will man als Nächstes wiederfinden.
+ *  3. Persönliches: „Für dich“ (je Karte „wie …“), „Weil du … gesehen hast“, das Lieblingsgenre.
+ *  4. Genau eine Reihe „Gerade angesagt“ als Rangliste mit großen Zahlen (Filme/Serien).
+ *  5. „Demnächst“: neue Folgen, Angefragtes und Neuerscheinungen – alles davon auch im Kalender.
+ *  6. Stöbern wie gehabt: Film- und Serien-Genres, Studios, Sender.
+ * Was schon da oder angefragt ist, trägt ein Zeichen am Poster. Alles erscheint sofort aus dem Zwischenspeicher.
  */
 
 @Immutable
@@ -113,6 +122,9 @@ data class RequestsState(
     val soon: List<at.romeserver.nativ.data.CalEntry>? = null,
     /** Am besten bewertet (Filme und Serien abwechselnd) */
     val top: List<SeerrItem>? = null,
+    /** Empfehlung der Woche und warum */
+    val pick: SeerrItem? = null,
+    val pickWhy: String? = null,
 )
 
 /** zehn für die Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten */
@@ -197,14 +209,33 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     fun rank(r: String) { _state.value = _state.value.copy(rank = r) }
 
+    /**
+     * Empfehlung der Woche: der stärkste persönliche Vorschlag mit Bild, der noch nicht da oder angefragt ist – gemerkt
+     * für die laufende Kalenderwoche, damit er nicht bei jedem Öffnen wechselt. Ohne „Für dich“: das Angesagteste.
+     */
+    fun withPick(st: RequestsState): RequestsState {
+        val now = java.time.LocalDate.now()
+        val week = now.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+        fun ok(x: SeerrItem) = x.hinter != null && x.status.isEmpty() && x.jf == null
+        val fy = st.fy?.items.orEmpty().filter(::ok).map { it to st.fy?.wegen?.get(it.art + it.tmdb)?.let { w -> "Weil du „$w“ geschaut hast" } }
+        val hot = (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter(::ok).sortedByDescending { it.beliebt }.map { it to "Diese Woche besonders gefragt" }
+        val cands = (fy.take(5) + hot.take(5))
+        if (cands.isEmpty()) return st
+        val saved = graph.prefs.getString("anf-woche", null)?.split('|')
+        val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> cands.firstOrNull { it.first.art == art && it.first.tmdb.toString() == id } }
+        val (x, why) = keep ?: cands.first().also { (x, _) -> graph.prefs.edit().putString("anf-woche", "$week|${x.art}|${x.tmdb}").apply() }
+        return st.copy(pick = x, pickWhy = why)
+    }
+
     companion object { const val REQ = "/anfragen?filter=alle&seite=1" }
 }
 
 @Composable
 fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, onSearch: () -> Unit) {
     val vm: RequestsViewModel = viewModel(factory = viewModelFactory { initializer { RequestsViewModel(graph) } })
-    val st by vm.state.collectAsStateWithLifecycle()
+    val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
+    val st = remember(raw) { vm.withPick(raw) }
     RequestsContent(
         st,
         onItem = { openSeerr(it.ref()) },
@@ -260,12 +291,25 @@ fun RequestsContent(
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+    val heroH = (screenH * 0.64f).coerceIn(500.dp, 680.dp)
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
     val list = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 74.dp, bottom = bottom + BarSpace + 16.dp)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
+            // 1) Empfehlung der Woche – fester Platz, auch solange sie noch lädt (nichts springt)
+            if (seerrOn) item(key = "hero") {
+                androidx.compose.animation.AnimatedContent(
+                    st.pick, contentKey = { it?.let { x -> x.art + x.tmdb } },
+                    transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) },
+                    label = "woche",
+                ) { x ->
+                    if (x != null) WeekHero(x, st.pickWhy, heroH, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
+                    else Box(Modifier.fillMaxWidth().height(heroH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
+                }
+            } else item(key = "top") { Spacer(Modifier.height(top + 74.dp)) }
             // Hinweise statt Inhalt
             when {
                 st.down -> item(key = "down") {
@@ -285,17 +329,37 @@ fun RequestsContent(
                     RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
                 }
             }
-            // 1) Rangliste „Gerade angesagt“ mit großen Zahlen – Filme oder Serien
+            // 2) kürzliche Anfragen – der Stand steht auf dem Bild
+            if (rq != null) {
+                if (rq.eintraege.isNotEmpty()) item(key = "req") {
+                    Shelf(
+                        if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
+                        caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet" else "$it warten" }, onAll = onAllRequests,
+                    ) { r -> RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) } }
+                }
+            } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
+            // 3) Persönliches
+            val fy = st.fy
+            val heroKey = st.pick?.let { it.art + it.tmdb }
+            fy?.items?.filter { it.art + it.tmdb != heroKey }?.takeIf { it.isNotEmpty() }?.let { l ->
+                item(key = "fy") {
+                    Shelf("Für dich", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = fy.wegen[x.art + x.tmdb]?.let { "wie „$it“" }) { onItem(x) } }
+                }
+            } ?: run { if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() } }
+            fy?.weil?.forEachIndexed { i, w ->
+                item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", w.items, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
+            }
+            fy?.gen?.let { g ->
+                item(key = "gen") { Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            }
+            // 4) genau eine Reihe „Gerade angesagt“ – Rangliste mit großen Zahlen
             if (seerrOn) item(key = "rank") {
                 val l = if (st.rank == "serie") st.rankSerien else st.rankFilme
                 Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         RsText("Gerade angesagt", Rs.type.sectionTitle, c.text, Modifier.weight(1f))
-                        Chip("Filme", st.rank != "serie") { onRank("film") }
-                        Spacer(Modifier.width(8.dp))
-                        Chip("Serien", st.rank == "serie") { onRank("serie") }
+                        at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), if (st.rank == "serie") "serie" else "film", onRank)
                     }
-                    // fester Platz: kommt die Liste oder wird umgeschaltet, springt nichts
                     androidx.compose.animation.AnimatedContent(
                         l, contentKey = { st.rank + (it?.size ?: -1) },
                         transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 60)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) },
@@ -309,51 +373,21 @@ fun RequestsContent(
                     }
                 }
             }
-            // 2) Für dich – mit Begründung je Karte
-            st.fy?.items?.takeIf { it.isNotEmpty() }?.let { l ->
-                item(key = "fy") {
-                    Shelf("Für dich", l, key = { it.art + it.tmdb }, caption = st.fy.why) { x ->
-                        SeerrCard(x, 142.dp, note = st.fy.wegen[x.art + x.tmdb]?.let { "wie „$it“" }) { onItem(x) }
-                    }
-                }
-            }
-            // 3) Demnächst – neue Folgen und Angefragtes; „Alle“ öffnet den Kalender
+            // 5) Demnächst – alles davon steht auch im Kalender
             st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
                 item(key = "soon") { Shelf("Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
             }
-            // 4) eigene Anfragen (Admins: die letzten) – der Stand steht auf dem Bild
-            if (rq != null) item(key = "req") {
-                Shelf(
-                    if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
-                    caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet" else "$it warten" }, onAll = onAllRequests,
-                ) { r -> RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) } }
-            } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
-            // 5) Am besten bewertet und das Lieblingsgenre – mehr nicht
-            st.top?.takeIf { it.isNotEmpty() }?.let { l ->
-                item(key = "top") { Shelf("Am besten bewertet", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
-            }
-            st.fy?.gen?.let { g ->
-                item(key = "gen") { Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
-            }
-            // 6) Stöbern: Genres und Sender in einer ruhigen Reihe
+            // 6) Stöbern wie gehabt
             val g = st.genres
             val snd = st.sender
-            val genres = g?.film.orEmpty()
-            val logos = snd?.sender.orEmpty().take(12)
-            if (genres.isNotEmpty() || logos.isNotEmpty()) item(key = "browse") {
-                val cols = remember(genres) { at.romeserver.nativ.data.genreColors(genres.map { it.name }) }
-                Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
-                    at.romeserver.nativ.design.SectionHeader("Stöbern")
-                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        itemsIndexed(genres, key = { _, x -> "g" + x.id }) { i, x -> GenreTile(x, 200.dp, cols[i]) { onList("gf-${x.id}", x.name) } }
-                        items(logos, key = { "n" + it.id }) { x -> LogoTile(x, 200.dp) { onList("nw-${x.id}", x.name) } }
-                    }
-                }
-            }
+            g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
+            g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
+            snd?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("st-${x.id}", x.name) } } } }
+            snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
         val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-        val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
+        val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
         Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.92f), bg.copy(alpha = 0f)))))
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -362,7 +396,9 @@ fun RequestsContent(
             }
             Spacer(Modifier.width(12.dp))
             // Titel nur, solange kein Bild dahinter liegt (wie die anderen Bereiche)
-            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 22.sp), c.text)
+            androidx.compose.animation.AnimatedVisibility(past || !seerrOn, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))) {
+                RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+            }
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
@@ -393,6 +429,55 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
     ),
     genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
 )
+
+/**
+ * „Empfehlung der Woche“ (eigene Gestalt, kein Karussell): ganzes Hintergrundbild, unten weich in die Seite verlaufend.
+ * Darauf ein kleines Etikett, Poster neben Titel und Angaben, die Begründung in der Akzentfarbe, drei Zeilen Inhalt und
+ * „Anfragen“ gleich dort – Details per Tipp aufs Bild oder den Info-Knopf.
+ */
+@Composable
+fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, onOpen: () -> Unit, onRequest: () -> Unit) {
+    val c = Rs.colors
+    val bg = c.bg
+    Box(Modifier.fillMaxWidth().height(height).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen)) {
+        at.romeserver.nativ.design.RsImage(x.hinter?.replace("/w780/", "/w1280/"), Modifier.fillMaxSize())
+        // oben dunkler für die Knöpfe, unten weich in die Seite
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), 0.2f to androidx.compose.ui.graphics.Color.Transparent)))
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.25f to androidx.compose.ui.graphics.Color.Transparent, 0.62f to bg.copy(alpha = 0.82f), 0.8f to bg.copy(alpha = 0.97f), 1f to bg)))
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 26.dp)) {
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)).padding(start = 9.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = androidx.compose.ui.graphics.Color(0xFFFFD84D), modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                RsText("EMPFEHLUNG DER WOCHE", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
+            }
+            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
+                Box(
+                    Modifier.width(92.dp).aspectRatio(2f / 3f).shadow(14.dp, RoundedCornerShape(10.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
+                        .clip(RoundedCornerShape(10.dp)).background(c.surface),
+                ) { at.romeserver.nativ.design.RsImage(x.poster, Modifier.fillMaxSize()) }
+                Spacer(Modifier.width(15.dp))
+                Column(Modifier.weight(1f).padding(bottom = 2.dp)) {
+                    RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 3)
+                    val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars()).joinToString("  ·  ")
+                    RsText(meta, Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 19.sp), c.text.copy(alpha = 0.82f), Modifier.padding(top = 6.dp), maxLines = 1)
+                    x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).takeIf { it.isNotEmpty() }?.let {
+                        RsText(it.joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
+                    }
+                }
+            }
+            why?.let { RsText(it, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.accentText, Modifier.padding(top = 16.dp), maxLines = 1) }
+            if (x.text.isNotBlank()) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 16.dp), maxLines = 3)
+            Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(52.dp), onClick = onRequest)
+                Spacer(Modifier.width(12.dp))
+                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 52.dp, onClick = onOpen)
+            }
+        }
+    }
+}
 
 /** Genres: große Farbkacheln nur mit dem Namen (wie Stöbern in der Suche), seitlich scrollbar */
 @Composable

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
@@ -285,4 +286,25 @@ fun ShuffleDot(on: Boolean, modifier: Modifier, size: Dp) {
             .clip(CircleShape).background(c.bg).padding(size * 0.1f).clip(CircleShape).background(ShuffleUnseenTint),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.VisibilityOff, null, tint = Color(0xFF2A2300), modifier = Modifier.size(size * 0.6f)) }
+}
+
+/**
+ * Umschalter mit zwei, drei Teilen (wie bei iOS): ein heller Schieber gleitet unter die Wahl – ruhiger als zwei Chips
+ * nebeneinander und klar „entweder – oder“.
+ */
+@Composable
+fun Segmented(options: List<Pair<String, String>>, selected: String, onPick: (String) -> Unit, segment: Dp = 72.dp) {
+    val c = Rs.colors
+    val i = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    val x by androidx.compose.animation.core.animateDpAsState(segment * i, androidx.compose.animation.core.spring(0.85f, 600f), label = "schieber")
+    Box(Modifier.height(34.dp).width(segment * options.size + 6.dp).clip(RoundedCornerShape(17.dp)).background(c.surface).padding(3.dp)) {
+        Box(Modifier.offset(x = x).width(segment).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(c.accent.copy(alpha = 0.28f)))
+        Row(Modifier.fillMaxSize()) {
+            options.forEach { (k, label) ->
+                Box(Modifier.width(segment).fillMaxHeight().clip(RoundedCornerShape(14.dp)).clickable { onPick(k) }, contentAlignment = Alignment.Center) {
+                    RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (k == selected) c.accentText else c.textDim)
+                }
+            }
+        }
+    }
 }
