@@ -28,24 +28,24 @@ object ServerCheck {
         )
         if (hw == "none" || hw.isEmpty()) return out
         out += ServerHint("enc", o.optBoolean("EnableHardwareEncoding", false), "Hardware-Kodierung",
-            "Das Kodieren ist der teuerste Teil – ohne diesen Haken macht es der Prozessor.")
+            "Ohne den Haken kodiert der Prozessor.")
         out += ServerHint("dec", "h264" in dec && "hevc" in dec, "Hardware-Entschlüsselung H.264 und HEVC",
             "Sonst entpackt der Prozessor die Quelle, bevor die Grafikeinheit kodiert.")
         out += ServerHint("dec10", o.optBoolean("EnableDecodingColorDepth10Hevc", false), "HEVC 10 Bit in Hardware",
-            "Fast alle 4K- und HDR-Filme sind 10-Bit-HEVC – ohne den Haken landet genau das beim Prozessor.")
+            "4K- und HDR-Filme sind meist 10-Bit-HEVC, ohne den Haken rechnet der Prozessor.")
         if (o.optBoolean("EnableTonemapping", false) || o.optBoolean("EnableVppTonemapping", false)) {
             if (intel) out += ServerHint("vpp", o.optBoolean("EnableVppTonemapping", false), "Tone-Mapping über Intel VPP",
-                "HDR → SDR in der Grafikeinheit statt über OpenCL/Prozessor – deutlich schneller.")
+                "HDR → SDR in der Grafikeinheit, deutlich schneller.")
         } else {
             out += ServerHint("tone", false, "Tone-Mapping aus",
                 "HDR-Filme werden beim Umwandeln dann blass. Mit dem Haken (bei Intel über VPP) bleiben die Farben richtig.")
         }
         out += ServerHint("hevc", o.optBoolean("AllowHevcEncoding", false), "HEVC-Kodierung erlaubt",
-            "HEVC braucht für dasselbe Bild etwa ein Drittel weniger Platz als H.264 – Downloads werden kleiner.")
+            "HEVC braucht etwa ein Drittel weniger Platz als H.264.")
         val preset = o.optString("EncoderPreset", "").lowercase()
         out += ServerHint("preset", preset.isEmpty() || preset == "auto" || preset in setOf("veryfast", "faster", "fast", "superfast", "ultrafast"),
             "Kodier-Voreinstellung${if (preset.isNotEmpty()) ": $preset" else ""}",
-            "„medium“ oder langsamer kostet viel Zeit für kaum besseres Bild. „veryfast“ ist für Downloads ideal.")
+            "„veryfast“ reicht für Downloads, langsamere Stufen bringen kaum mehr.")
         return out
     }
 

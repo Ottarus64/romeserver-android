@@ -287,7 +287,7 @@ fun DownloadsContent(
                 }
                 RsText("Noch nichts heruntergeladen", Rs.type.button.copy(fontSize = 18.sp), c.text, Modifier.padding(top = 16.dp))
                 RsText(
-                    "Auf der Seite eines Films oder einer Folge auf den Pfeil tippen – in kleinerer Qualität spart es viel Platz.",
+                    "Auf der Seite eines Films oder einer Folge auf den Pfeil tippen.",
                     Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 3, align = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
@@ -413,7 +413,7 @@ private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: 
             val head = if (e.kind == "folge" && e.season != null && e.episode != null) "${e.series.orEmpty()} · S${e.season}:E${e.episode}" else null
             head?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, maxLines = 1) }
             RsText(e.title, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
-            if (failed) RsText(e.note ?: "Fehlgeschlagen – antippen für neuen Versuch", Rs.type.cardSub.copy(fontSize = 13.sp), c.danger, maxLines = 1)
+            if (failed) RsText(e.note ?: "Fehlgeschlagen · Tippen zum Wiederholen", Rs.type.cardSub.copy(fontSize = 13.sp), c.danger, maxLines = 1)
             else {
                 val amount = when {
                     e.total > 0 -> "${(e.progress * 100).toInt()} % · ${bytesDe(e.bytes)} von ${bytesDe(e.total)}"

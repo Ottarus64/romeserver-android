@@ -421,8 +421,8 @@ fun journeyStage(status: String): Int = when (status) {
 /** was gerade passiert, in einem Satz */
 fun journeyText(r: RsRequest, pct: Double?, eta: Long?): String = when (r.status) {
     "wartet" -> "Wartet auf Genehmigung"
-    "genehmigt" -> "Genehmigt – wird gesucht"
-    "demnaechst" -> r.erscheint?.let { "Erscheint am " + dateDe(it) } ?: "Genehmigt – erscheint bald"
+    "genehmigt" -> "Genehmigt, wird gesucht"
+    "demnaechst" -> r.erscheint?.let { "Erscheint am " + dateDe(it) } ?: "Genehmigt, erscheint bald"
     "laedt" -> listOfNotNull("Wird geladen", pct?.let { "${it.toInt()} %" }, eta?.takeIf { it > 0 }?.let { if (it < 3600) "noch ${(it / 60).coerceAtLeast(1)} Min." else "noch ${it / 3600} Std." }).joinToString(" · ")
     "teilweise" -> "Teilweise da"
     "verfuegbar" -> "In deiner Bibliothek"
@@ -484,10 +484,10 @@ fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifie
             Row(Modifier.clip(RoundedCornerShape(50)).background(green.copy(alpha = 0.22f)).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(green))
                 Spacer(Modifier.width(6.dp))
-                RsText("NEU FÜR DICH DA", Rs.type.cardSub.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), green)
+                RsText("NEU DA", Rs.type.cardSub.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), green)
             }
             RsText(r.titel, Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), Color.White, Modifier.padding(top = 8.dp), maxLines = 2)
-            RsText(if (r.status == "teilweise") "Teilweise da – du hast es angefragt" else "Du hast es angefragt – jetzt ist es da", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f), maxLines = 1)
+            RsText(if (r.status == "teilweise") "Teilweise da" else "Deine Anfrage ist da", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f), maxLines = 1)
         }
         Box(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(56.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.PlayArrow, "Jetzt ansehen", tint = Color.White, modifier = Modifier.size(34.dp))
@@ -564,7 +564,7 @@ fun TastePrompt(posters: List<String>, onPick: () -> Unit, modifier: Modifier = 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             RsText("Was gefällt dir?", Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), c.text)
-            RsText("Wähle ein paar Titel aus deiner Bibliothek – dann passen die Empfehlungen zu dir.", Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 3)
+            RsText("Wähle ein paar Titel aus deiner Bibliothek, die dir gefallen.", Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 3)
             RsText("Auswählen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 8.dp))
         }
     }

@@ -438,7 +438,7 @@ fun RequestsContent(
             val rq = st.req
             if (rq != null && !rq.verknuepft) item(key = "note") {
                 Box(Modifier.padding(horizontal = 15.dp).padding(bottom = 22.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
-                    RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
+                    RsText("Dein Konto ist noch nicht mit Seerr verbunden. Melde dich einmal bei Seerr mit deinem Jellyfin-Konto an.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
                 }
             }
             // angekommen: die Belohnung zuerst
@@ -450,7 +450,7 @@ fun RequestsContent(
             if (rq != null) {
                 if (rq.eintraege.isNotEmpty()) item(key = "req") {
                     Chapter(
-                        "Auf dem Weg zu dir", if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
+                        "Stand", if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
                         caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet auf dich" else "$it warten auf dich" }, onAll = onAllRequests, gap = 12.dp,
                     ) { r ->
                         val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
@@ -826,7 +826,7 @@ fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: (
             Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(96.dp).clip(RsShapes.card).background(c.surface))
         }
         if (!st.loading && st.items.isEmpty()) item(key = "empty") {
-            EmptyNote(icon = Icons.Rounded.Inbox, title = if (st.err != null) "Konnte nicht geladen werden" else "Keine Anfragen", text = st.err ?: "Was du anfragst, erscheint hier mit seinem Stand.")
+            EmptyNote(icon = Icons.Rounded.Inbox, title = if (st.err != null) "Konnte nicht geladen werden" else "Keine Anfragen", text = st.err ?: "Noch nichts angefragt.")
         }
     }
 }

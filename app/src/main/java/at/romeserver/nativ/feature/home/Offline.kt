@@ -87,9 +87,9 @@ fun OfflineContent(
             RsText("Du bist offline", TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp), c.text, align = TextAlign.Center)
             RsText(
                 when {
-                    noNet -> "Dein Gerät hat gerade kein Netz. Sobald WLAN oder mobile Daten wieder da sind, geht es hier von selbst weiter."
-                    twoWays -> "Der Server antwortet gerade nicht – weder im Heimnetz noch über Tailscale. Sobald er wieder da ist, geht es hier von selbst weiter."
-                    else -> "Der Server antwortet gerade nicht. Sobald er wieder da ist, geht es hier von selbst weiter."
+                    noNet -> "Kein WLAN und keine mobilen Daten."
+                    twoWays -> "Der Server antwortet weder im Heimnetz noch über Tailscale."
+                    else -> "Der Server antwortet nicht."
                 },
                 TextStyle(fontSize = 16.sp, lineHeight = 23.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 4, align = TextAlign.Center,
             )

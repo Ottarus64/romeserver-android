@@ -315,7 +315,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
             Spacer(Modifier.width(14.dp))
             Column {
                 RsText("Zufall", Rs.type.sectionTitle.copy(fontSize = 21.sp), c.text)
-                RsText("Grenz ein, was in Frage kommt – den Rest entscheidet der Würfel.", Rs.type.body.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
+                RsText("Filter wählen, dann würfeln.", Rs.type.body.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
             }
         }
         Group("Aus") {
@@ -569,7 +569,7 @@ private fun NonePage(onBack: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(Icons.Rounded.SearchOff, null, tint = c.textDim, modifier = Modifier.size(40.dp))
         RsText("Nichts gefunden", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text, Modifier.padding(top = 12.dp))
-        RsText("Mit dieser Auswahl bleibt kein Titel übrig – lockere sie ein wenig.", Rs.type.body, c.textDim, Modifier.padding(top = 6.dp), maxLines = 3, align = TextAlign.Center)
+        RsText("Mit dieser Auswahl passt kein Titel.", Rs.type.body, c.textDim, Modifier.padding(top = 6.dp), maxLines = 3, align = TextAlign.Center)
         SecondButton(Icons.Rounded.Tune, "Auswahl ändern", Modifier.padding(top = 20.dp), onClick = onBack)
     }
 }

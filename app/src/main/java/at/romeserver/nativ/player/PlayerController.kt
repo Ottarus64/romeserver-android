@@ -337,6 +337,24 @@ class PlayerController(
     }
 
     private var currentItem: BaseItemDto? = null
+
+    /**
+     * Für die Farbe des Players: Schlüssel wie auf der Detailseite (bei Folgen die Serie) und deren Bilder – so passt die
+     * Farbe auch, wenn man direkt von der Startseite in eine Folge springt, und bleibt bei der nächsten Folge dieselbe.
+     */
+    data class MoodArt(val key: String, val backdrop: String?, val poster: String?)
+    var moodArt by mutableStateOf<MoodArt?>(null)
+        private set
+
+    private fun artOf(i: BaseItemDto): MoodArt {
+        val ep = i.type == BaseItemKind.EPISODE
+        val key = (if (ep) i.seriesId else null) ?: i.id
+        val bdId = if (ep) i.parentBackdropItemId ?: i.seriesId else i.id
+        val bdTag = if (ep) i.parentBackdropImageTags?.firstOrNull() else i.backdropImageTags?.firstOrNull()
+        val poTag = if (ep) i.seriesPrimaryImageTag else i.imageTags?.get(ImageType.PRIMARY)
+        fun url(id: UUID?, t: ImageType, tag: String?) = if (id != null && tag != null) runCatching { api.imageApi.getItemImageUrl(itemId = id, imageType = t, tag = tag, maxWidth = 300) }.getOrNull() else null
+        return MoodArt(key.toString(), url(bdId, ImageType.BACKDROP, bdTag), url(if (ep) i.seriesId else i.id, ImageType.PRIMARY, poTag))
+    }
     /** Länge laut Server – für die Zeitleiste, solange der Player sie noch nicht kennt (sonst stünde sie erst bei 0) */
     var knownDurationMs by mutableStateOf(0L)
         private set
@@ -478,6 +496,7 @@ class PlayerController(
         }
         currentItem = item
         currentId = id.toString()
+        item?.let { moodArt = artOf(it) }
         if (item != null) {
             title = (if (item.type == BaseItemKind.EPISODE) item.seriesName else item.name).orEmpty()
             subtitle = if (item.type == BaseItemKind.EPISODE) {
@@ -542,6 +561,7 @@ class PlayerController(
         maxBitrate = null
         currentItem = item
         currentId = item.id.toString()
+        moodArt = artOf(item)
         title = (if (item.type == BaseItemKind.EPISODE) item.seriesName else item.name).orEmpty()
         subtitle = if (item.type == BaseItemKind.EPISODE) {
             val sn = item.parentIndexNumber; val en = item.indexNumber

@@ -328,9 +328,18 @@ fun MediaRow(
     /** langes Drücken auf eine Querkarte (Menü) */
     onLong: ((MediaCard) -> Unit)? = null,
 ) {
+    // steht vorn eine neue Karte (z. B. die nächste Folge unter „Als Nächstes“), an den Anfang springen – sonst hielt die
+    // Reihe die alte erste Karte im Blick und die neue lag links außerhalb. Sonst bleibt die Stelle (auch nach Zurück).
+    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val first = cards.firstOrNull()?.id
+    var seenFirst by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(first) }
+    androidx.compose.runtime.LaunchedEffect(first) {
+        if (first != seenFirst) { seenFirst = first; rowState.scrollToItem(0) }
+    }
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = 15.dp),
             horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.RANK) 6.dp else 19.dp),
         ) {

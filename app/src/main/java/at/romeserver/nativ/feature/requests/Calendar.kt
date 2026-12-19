@@ -233,7 +233,7 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
         }
         if (st.loading) items(5, key = { "sk$it" }) { Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(76.dp).clip(RsShapes.card).background(c.surface)) }
         else if (shown.isEmpty()) item(key = "empty") {
-            EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Neue Folgen deiner Serien und angefragte Titel mit Termin erscheinen hier.")
+            EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.")
         }
         days.forEach { (d, list) ->
             item(key = "d$d") {

@@ -272,6 +272,8 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         onForget = graph.lang::forget,
         update = update,
         onUpdateCheck = { graph.updater.check(force = true) },
+        updateNotify = graph.updater.notify.collectAsStateWithLifecycle().value,
+        onUpdateNotify = graph.updater::setNotify,
         onUpdateStart = graph.updater::start,
         onUpdateCancel = graph.updater::cancel,
     )
@@ -308,6 +310,8 @@ fun SettingsContent(
     onForget: () -> Unit = {},
     update: UpdateState = UpdateState.Idle,
     onUpdateCheck: () -> Unit = {},
+    updateNotify: Boolean = true,
+    onUpdateNotify: (Boolean) -> Unit = {},
     onUpdateStart: () -> Unit = {},
     onUpdateCancel: () -> Unit = {},
     /** Quick Connect: Code eines anderen Geräts bestätigen; Ergebnis (geklappt?, Text) */
@@ -355,11 +359,13 @@ fun SettingsContent(
                 else -> {
                     Spacer(Modifier.height(22.dp))
                     UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
+                    Spacer(Modifier.height(12.dp))
+                    Card(pad = 16.dp) { ToggleRow("Hinweis bei neuer Version", "Beim Öffnen der App melden", updateNotify) { onUpdateNotify(!updateNotify) } }
                     Section("Hilfe")
                     Card {
                         RsText("Fehlerbericht senden", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
                         RsText(
-                            "Läuft etwas nicht (Film startet nicht, Verbindung bricht ab)? Der Bericht enthält, was die App zuletzt getan hat – ohne Passwörter und Anmeldedaten. Einfach per Mail oder Messenger schicken.",
+                            "Enthält die letzten Schritte der App, ohne Passwörter und Anmeldedaten.",
                             Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 4,
                         )
                         RsButton("Bericht teilen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onReport)
@@ -451,7 +457,7 @@ private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         RsText(u.name, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
-                        RsText(if (u.known) "Schon gemerkt – wechseln" else "Ohne Passwort anmelden", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                        RsText(if (u.known) "Gespeichert · wechseln" else "Ohne Passwort anmelden", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                     }
                     if (busy == u.id) androidx.compose.material.CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
                     else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
@@ -501,7 +507,7 @@ private fun UsersPage(
         }
     }
     RsText(
-        "Weitere Profile bleiben angemeldet – wechseln geht ohne Passwort. Jedes Profil hat seine eigene Merkliste, Weiter ansehen und Anfragen.",
+        "Profile bleiben angemeldet, wechseln geht ohne Passwort.",
         Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
     )
     Spacer(Modifier.height(22.dp))
@@ -554,7 +560,7 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
     Card {
         ToggleRow("Romeserver-Intro", "Vor Filmen laufen die Intros (Plugin „Local Intros“)", play.intro) { onPlay(play.copy(intro = !play.intro)) }
         Divider()
-        ToggleRow("Nächste Folge automatisch", "Nach dem Abspann geht es nach 8 Sekunden weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
+        ToggleRow("Nächste Folge automatisch", "Beim Abspann bleiben 30 Sekunden, dann geht es weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
         Divider()
         ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
     }
@@ -574,12 +580,12 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
         Pick("Zu Hause", "Höchste Datenrate im Heimnetz (Mbit/s)", listOf(-1 to "Original", 40_000_000 to "40", 20_000_000 to "20", 10_000_000 to "10"), if (play.qHome == 0) -1 else play.qHome) { onPlay(play.copy(qHome = it)) }
         Divider()
         Pick(
-            "Unterwegs", "Über Tailscale (Mbit/s) – „Auto“ misst die Leitung und passt sich an",
+            "Unterwegs", "Über Tailscale (Mbit/s), „Auto“ misst die Leitung",
             listOf(0 to "Auto", -1 to "Original", 15_000_000 to "15", 8_000_000 to "8", 4_000_000 to "4"), play.qAway,
         ) { onPlay(play.copy(qAway = it)) }
     }
     RsText(
-        "„Original“ spielt die Datei, wie sie ist. Darunter wandelt der Server Filme mit höherer Datenrate um. Gilt für dieses Gerät.",
+        "„Original“ spielt die Datei unverändert, darunter wandelt der Server um. Gilt für dieses Gerät.",
         Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
     )
     Section("Im Player")
@@ -612,7 +618,7 @@ private fun LangPage(
     Section("Ton und Untertitel wählen")
     Card {
         RsText(
-            "Beim Start wählt die App selbst: die erste Regel, deren Sprache der Titel hat, gewinnt. Passt keine, gilt die Vorgabe des Servers.",
+            "Es gilt die erste Regel, deren Sprache der Titel hat, sonst die Vorgabe des Servers.",
             Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, maxLines = 4,
         )
         lang.rules.forEachIndexed { i, r ->
@@ -734,7 +740,7 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     Section("Startseite")
     Card(pad = 6.dp) {
         Box(Modifier.padding(horizontal = 10.dp)) {
-            ToggleRow("Spotlight wechselt von selbst", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
+            ToggleRow("Spotlight wechselt automatisch", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
         }
     }
     Section("Reihen auf der Startseite")
@@ -851,7 +857,7 @@ private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (Stri
             RsText(conn.status, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
         }
         RsText(
-            "Zu Hause nimmt die App die Heimnetz-Adresse, unterwegs Tailscale. Gewechselt wird von selbst – Reihen und Wiedergaben laufen weiter.",
+            "Zu Hause über das Heimnetz, unterwegs über Tailscale. Der Wechsel passiert automatisch.",
             Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 4,
         )
         ConnField("Heimnetz", conn.local, "z. B. 192.168.68.50:8096", conn.testLocal, onLocal)
@@ -949,7 +955,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
             Column(Modifier.weight(1f)) {
                 RsText("Romeserver Nativ ${BuildConfig.VERSION_NAME}", Rs.type.button.copy(fontSize = 16.sp), c.text)
                 val (line, col) = when (u) {
-                    UpdateState.Idle -> "Updates kommen direkt aus der App" to c.textDim
+                    UpdateState.Idle -> "Updates kommen von GitHub" to c.textDim
                     UpdateState.Checking -> "Wird gesucht …" to c.textDim
                     UpdateState.UpToDate -> "Du hast die neueste Version" to Color(0xFF2FBF71)
                     is UpdateState.Available -> "Version ${u.rel.version} ist da · ${u.rel.size / 1_048_576} MB" to c.accentText

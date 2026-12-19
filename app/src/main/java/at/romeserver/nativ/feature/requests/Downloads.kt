@@ -488,7 +488,7 @@ private fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit,
     val c = Rs.colors
     Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
         RsText("NZB hinzufügen", Rs.type.button.copy(fontSize = 16.sp), c.text)
-        RsText("Jede gewählte Datei geht sofort zu SABnzbd. Links vom Indexer lassen sich zeilenweise einfügen.", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3)
+        RsText("Gewählte Dateien gehen direkt an SABnzbd. Links zeilenweise einfügen.", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3)
         if (kats.isNotEmpty()) {
             Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MiniChip("Automatisch", st.kat.isEmpty()) { onKat(st.kat) }
@@ -624,7 +624,7 @@ fun RightsContent(
                 }
                 if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
                     SectionLabel("DOWNLOADS")
-                    if (p.admin) RsText("Admin – darf bei Downloads alles", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                    if (p.admin) RsText("Admin: alle Rechte bei Downloads", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
                     else {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MiniChip("Wie Standard", !p.eigen) { if (p.eigen) onPerson(p, null) }
@@ -635,9 +635,9 @@ fun RightsContent(
                     val a = p.anfragen
                     if (a != null) {
                         SectionLabel("ANFRAGEN", Modifier.padding(top = 18.dp))
-                        if (a.seerrAdmin) RsText("In Seerr Admin – darf alles anfragen und verwalten", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                        if (a.seerrAdmin) RsText("Seerr-Admin: alle Rechte", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
                         else {
-                            if (!a.da) RsText("Noch kein Seerr-Konto – es wird angelegt, sobald du ein Recht einschaltest", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                            if (!a.da) RsText("Noch kein Seerr-Konto, wird beim ersten Recht angelegt", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
                             ToggleLine("Anfragen", "Filme und Serien wünschen", a.anfragen) { onAnfragen(p, a.copy(anfragen = !a.anfragen, auto = a.auto && !a.anfragen)) }
                             ToggleLine("Automatisch genehmigt", "Ohne Freigabe sofort laden", a.auto) { onAnfragen(p, a.copy(auto = !a.auto, anfragen = a.anfragen || !a.auto)) }
                             ToggleLine("In 4K anfragen", "Wenn ein 4K-Server eingerichtet ist", a.vierk) { onAnfragen(p, a.copy(vierk = !a.vierk)) }

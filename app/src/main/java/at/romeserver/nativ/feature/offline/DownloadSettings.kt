@@ -84,7 +84,7 @@ fun DownloadSettingsRoute(graph: AppGraph, back: () -> Unit) {
         onChange = { graph.offline.setMine(it); msg = null },
         onReset = { graph.offline.setMine(null); msg = null },
         onWifi = { wifi = !wifi; graph.offline.wifiOnly = wifi },
-        onPublish = { l -> scope.launch { msg = if (graph.offline.pushServer(l)) "Gilt jetzt für alle" else "Hat nicht geklappt – Vermittler aktuell?" } },
+        onPublish = { l -> scope.launch { msg = if (graph.offline.pushServer(l)) "Gilt jetzt für alle" else "Fehlgeschlagen. Ist der Vermittler aktuell?" } },
         onUnpublish = { scope.launch { msg = if (graph.offline.pushServer(null)) "Vorgabe für alle entfernt" else "Hat nicht geklappt" } },
         back = back,
         hints = enc?.let { at.romeserver.nativ.data.ServerCheck.hints(it) },
@@ -94,7 +94,7 @@ fun DownloadSettingsRoute(graph: AppGraph, back: () -> Unit) {
             val o = enc
             if (s != null && o != null) scope.launch {
                 val n = at.romeserver.nativ.data.ServerCheck.fix(o)
-                encMsg = if (graph.repo.saveEncodingConfig(s, n)) { enc = graph.repo.encodingConfig(s) ?: n; "Übernommen – gilt ab der nächsten Umwandlung" } else "Hat nicht geklappt"
+                encMsg = if (graph.repo.saveEncodingConfig(s, n)) { enc = graph.repo.encodingConfig(s) ?: n; "Gespeichert, gilt ab der nächsten Umwandlung" } else "Hat nicht geklappt"
             }
         },
     )
@@ -130,7 +130,7 @@ fun DownloadSettingsContent(
                 RsText(
                     when (from) {
                         LadderFrom.EIGEN -> "Sie gelten nur für dich auf diesem Gerät."
-                        LadderFrom.ADMIN -> "Ändern legt eigene Stufen für dich an – die Vorgabe bleibt für alle anderen."
+                        LadderFrom.ADMIN -> "Ändern legt eigene Stufen für dich an."
                         LadderFrom.STANDARD -> "Hoch und Mittel in 1080p, Sparsam in 720p. Ändern legt eigene Stufen an."
                     },
                     Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3,
@@ -170,7 +170,7 @@ fun DownloadSettingsContent(
         item(key = "hinweis") {
             RsText(
                 "„Automatisch“ nimmt HEVC, wenn der Server es kodieren darf (Dashboard → Wiedergabe → „HEVC-Kodierung erlauben“), sonst H.264. " +
-                    "Datenraten sind Obergrenzen – nie mehr als das Original.",
+                    "Datenraten sind Obergrenzen, nie mehr als das Original.",
                 Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.5.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp), maxLines = 4,
             )
         }

@@ -91,7 +91,7 @@ class LoginViewModel(private val graph: AppGraph) : ViewModel() {
                 _state.value = _state.value.copy(busy = false, quickCode = code)
                 val end = System.currentTimeMillis() + 10 * 60_000   // Codes gelten am Server nur ein paar Minuten
                 while (!graph.repo.quickDone(url, secret)) {
-                    if (System.currentTimeMillis() > end) throw LoginException("Der Code ist abgelaufen – bitte neu anfordern.")
+                    if (System.currentTimeMillis() > end) throw LoginException("Code abgelaufen, bitte neu anfordern.")
                     kotlinx.coroutines.delay(2_000)
                 }
                 graph.repo.quickLogin(url, secret)
@@ -166,7 +166,7 @@ fun LoginContent(
             Spacer(Modifier.height(6.dp))
             RsText(if (onCancel != null) "Benutzer hinzufügen" else "Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
             RsText(
-                if (onCancel != null) "Auch auf einem anderen Server – einfach dessen Adresse eintragen" else "Adresse deines Jellyfin-Servers und deine Anmeldung",
+                if (onCancel != null) "Für einen anderen Server dessen Adresse eintragen" else "Adresse deines Jellyfin-Servers und deine Anmeldung",
                 Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2,
             )
             Spacer(Modifier.height(10.dp))

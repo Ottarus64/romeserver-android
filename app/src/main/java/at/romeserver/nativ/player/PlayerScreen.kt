@@ -210,7 +210,16 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
     val mood by graph.look.global.collectAsState()
     val base = at.romeserver.nativ.design.Rs.colors
     val pmood by graph.play.state.collectAsState()
-    val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS || !pmood.playerMood) base else base.withMood(graph.look.cached(itemId) ?: mood)
+    // Farbe des Titels (bei Folgen: der Serie) – schon gemerkt oder hier aus den Bildern bestimmt; vorher galt nur die Nummer
+    // der Folge, die nie eine eigene Farbe hat, und der Player blieb in der Grundfarbe
+    val art = ctl.moodArt
+    var titleMood by remember { mutableStateOf(graph.look.cached(itemId)) }
+    LaunchedEffect(art?.key, look.mood) {
+        val a = art ?: return@LaunchedEffect
+        if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) return@LaunchedEffect
+        titleMood = graph.look.cached(a.key) ?: runCatching { graph.look.moodOf(a.key, a.backdrop, a.poster) }.getOrNull() ?: titleMood
+    }
+    val colors = if (look.mood == at.romeserver.nativ.data.MoodMode.AUS || !pmood.playerMood) base else base.withMood(titleMood ?: mood)
     // Zurück in die App: erst ins Hochformat drehen (schwarz), dann die Seite zeigen – sonst stand die Detailseite kurz quer
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     val portraitUi = remember { activity?.resources?.getInteger(R.integer.rs_ui_orientation) == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
@@ -555,12 +564,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             )
         }
 
-        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 8 s von links nach
+        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 12 s von links nach
         // rechts mit der Akzentfarbe füllt – ist es voll, geht der Knopf. Mit der Steuerung (Tippen) ist er wieder da, dann voll.
         val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
         val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(0f) }
         LaunchedEffect(skip?.startMs) {
-            if (skip != null) drain.animateTo(1f, tween(8_000, easing = androidx.compose.animation.core.LinearEasing))
+            if (skip != null) drain.animateTo(1f, tween(12_000, easing = androidx.compose.animation.core.LinearEasing))
         }
         val skipShown = skip != null && (drain.value < 1f || controls)
         AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = uiDim }, enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
@@ -628,12 +637,16 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         // Info: die Bedienelemente gehen weg, damit nichts durch die Karte scheint und sie die volle Höhe hat
         AnimatedVisibility(panel == Panel.INFO, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) { InfoCard(ctl) { panel = null } }
 
-        // nächste Folge: beim Abspann (wenn bekannt) oder am Ende – mit Countdown
+        // nächste Folge: sie ersetzt beim Abspann den Knopf „Abspann überspringen“ („Jetzt abspielen“ überspringt ihn) und
+        // bleibt dann stehen, bis man sich entschieden hat – auch wenn der Abspann vorher endet. Ohne Abspann-Abschnitt
+        // kommt sie am Ende der Folge.
         val nx = ctl.next
-        if (nx != null && (outroNext || ctl.ended)) {
+        var nextFor by remember(ctl.currentId) { mutableStateOf<String?>(null) }
+        LaunchedEffect(outroNext, nx?.id) { if (nx != null && outroNext) nextFor = nx.id }
+        if (nx != null && ((nextFor == nx.id && !outroDismissed) || ctl.ended)) {
             // wie die Bedienung: beim Hellerwischen nicht mit heller werden
             Box(Modifier.matchParentSize().graphicsLayer { alpha = uiDim }) {
-                NextCard(nx, auto = pp.autoNext, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+                NextCard(nx, auto = pp.autoNext, running = ctl.isPlaying || ctl.ended, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
             }
         }
 
@@ -758,7 +771,7 @@ private fun Round(icon: ImageVector, label: String, size: Int, bg: Boolean = tru
 }
 
 /**
- * Zeitleiste: gepuffert hell, gesehen in der Akzentfarbe, Kapitel als kleine Lücken. Ziehen oder tippen spult; beim Ziehen wird
+ * Zeitleiste: gepuffert hell, gesehen in der Akzentfarbe, durchgehend (Kapitel stehen im Menü und im Vorschaubild). Ziehen oder tippen spult; beim Ziehen wird
  * der Knopf größer und darüber steht das Vorschaubild der Stelle.
  */
 @Composable
@@ -794,8 +807,6 @@ private fun SeekBar(
             drawRoundRect(Color.White.copy(alpha = 0.22f), cornerRadius = r)
             drawRoundRect(Color.White.copy(alpha = 0.35f), size = Size(size.width * fb, size.height), cornerRadius = r)
             drawRoundRect(acc, size = Size(size.width * f, size.height), cornerRadius = r)
-            // Kapitel: kleine Lücken in der Leiste
-            marks.forEach { m -> drawRect(Color.Black.copy(alpha = 0.7f), topLeft = Offset(size.width * m - 1.5f, 0f), size = Size(3f, size.height)) }
         }
         val knob = if (dragging) 18.dp else 13.dp
         val x = with(density) { (wPx * f).toDp() - knob / 2 }
@@ -995,11 +1006,18 @@ private fun InfoCard(ctl: PlayerController, close: () -> Unit) {
     }
 }
 
-/** nächste Folge: kommt nach 8 s von selbst (beim Abspann oder am Ende); Schließen = weiterschauen bzw. zurück */
+/**
+ * nächste Folge: 30 s Zeit zum Entscheiden, dann kommt sie von selbst; angehalten zählt es nicht weiter.
+ * Schließen = weiterschauen bzw. zurück.
+ */
 @Composable
-private fun NextCard(n: EpisodeEntry, auto: Boolean = true, onPlay: () -> Unit, onCancel: () -> Unit) {
-    var left by remember(n.id) { mutableIntStateOf(8) }
-    LaunchedEffect(n.id, auto) { if (!auto) return@LaunchedEffect; while (left > 0) { delay(1_000); left-- }; onPlay() }
+private fun NextCard(n: EpisodeEntry, auto: Boolean = true, running: Boolean = true, onPlay: () -> Unit, onCancel: () -> Unit) {
+    var left by remember(n.id) { mutableIntStateOf(NEXT_SECONDS) }
+    LaunchedEffect(n.id, auto, running) {
+        if (!auto || !running) return@LaunchedEffect
+        while (left > 0) { delay(1_000); left-- }
+        onPlay()
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
         Row(
             Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).padding(14.dp),
@@ -1023,6 +1041,9 @@ private fun NextCard(n: EpisodeEntry, auto: Boolean = true, onPlay: () -> Unit, 
         }
     }
 }
+
+/** so lange bleibt Zeit, bevor die nächste Folge von selbst beginnt */
+private const val NEXT_SECONDS = 30
 
 private fun time(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)

@@ -542,6 +542,14 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
     }
 
+    // Hinweis beim Öffnen: neue Version
+    @Test fun updatePrompt() = shot("86-update-hinweis") {
+        at.romeserver.nativ.update.UpdatePromptContent(
+            at.romeserver.nativ.update.UpdateState.Available(at.romeserver.nativ.update.Release("n-2.0.73", "", 31_000_000, "", listOf("Player: Zeitleiste ohne Lücken", "Nächste Folge: 30 Sekunden Zeit", "Hinweis bei neuen Versionen"))),
+            {}, {}, {},
+        )
+    }
+
     // „Was gefällt dir?“ – drei gewählt
     @Test fun taste() = shot("84-was-gefaellt-dir") {
         at.romeserver.nativ.feature.requests.TasteContent(

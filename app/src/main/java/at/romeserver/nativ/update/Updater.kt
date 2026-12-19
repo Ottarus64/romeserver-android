@@ -71,6 +71,11 @@ class Updater(context: Context) {
 
     val current: String get() = BuildConfig.VERSION_NAME
 
+    /** beim Öffnen der App melden, wenn es eine neue Version gibt (Einstellungen → App & Updates; Standard: an) */
+    private val _notify = MutableStateFlow(prefs.getBoolean("hinweis", true))
+    val notify: StateFlow<Boolean> = _notify
+    fun setNotify(on: Boolean) { _notify.value = on; prefs.edit { putBoolean("hinweis", on) } }
+
     init {
         instance = this
         // gerade aktualisiert? (Version, die installiert werden sollte, läuft jetzt)
@@ -229,7 +234,7 @@ class Updater(context: Context) {
         val mine = pm.getPackageInfo(app.packageName, flags)
         if (apk.longVersionCode <= mine.longVersionCode) return "Diese Version ist schon installiert"
         val a = sigs(apk); val m = sigs(mine)
-        if (a.isNotEmpty() && m.isNotEmpty() && a.intersect(m).isEmpty()) return "Signatur passt nicht – Update verworfen"
+        if (a.isNotEmpty() && m.isNotEmpty() && a.intersect(m).isEmpty()) return "Signatur passt nicht, Update verworfen"
         return null
     }
 

@@ -541,6 +541,23 @@ fun MainScaffold(graph: AppGraph) {
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
         androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }
         if (nav.top !is Route.Player) ConnectionPill(done?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
+        // neue Version: einmal je Start und Version gleich beim Öffnen melden (abschaltbar unter App & Updates)
+        val notifyOn by graph.updater.notify.collectAsStateWithLifecycle()
+        var promptFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+        var promptClosed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        val avail = upd as? at.romeserver.nativ.update.UpdateState.Available
+        androidx.compose.runtime.LaunchedEffect(avail?.rel?.version, notifyOn) {
+            if (avail != null && notifyOn && promptFor != avail.rel.version) { promptFor = avail.rel.version; promptClosed = false }
+        }
+        BackHandler(enabled = promptFor != null && !promptClosed && avail != null) { promptClosed = true }
+        val busy = upd is at.romeserver.nativ.update.UpdateState.Available || upd is at.romeserver.nativ.update.UpdateState.Downloading ||
+            upd is at.romeserver.nativ.update.UpdateState.Ready || upd is at.romeserver.nativ.update.UpdateState.Installing || upd is at.romeserver.nativ.update.UpdateState.Failed
+        androidx.compose.animation.AnimatedVisibility(
+            promptFor != null && !promptClosed && busy && nav.top !is Route.Player,
+            enter = androidx.compose.animation.fadeIn(tween(220)), exit = androidx.compose.animation.fadeOut(tween(180)),
+        ) {
+            at.romeserver.nativ.update.UpdatePromptContent(upd, onStart = graph.updater::start, onCancel = graph.updater::cancel, onClose = { promptClosed = true })
+        }
     }
     }
 }
@@ -661,6 +678,6 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.tr
 private fun ComingSoon(t: Tab) {
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 12.dp)) {
         RsText(t.label, Rs.type.pageTitle, Rs.colors.text)
-        RsText("Kommt in einem der nächsten Schritte.", Rs.type.body, Rs.colors.textDim, Modifier.padding(top = 8.dp))
+        RsText("Noch nicht verfügbar.", Rs.type.body, Rs.colors.textDim, Modifier.padding(top = 8.dp))
     }
 }

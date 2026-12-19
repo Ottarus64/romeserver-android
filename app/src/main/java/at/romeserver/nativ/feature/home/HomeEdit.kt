@@ -54,7 +54,7 @@ fun HomeEditSheet(rows: List<String>, onRows: (List<String>) -> Unit, onDone: ()
             }
             RsText("Startseite anpassen", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 27.sp), c.text, Modifier.padding(horizontal = 22.dp))
             RsText(
-                "Am Griff ziehen ändert die Reihenfolge, antippen blendet eine Reihe ein oder aus.",
+                "Ziehen ändert die Reihenfolge, Tippen blendet ein oder aus.",
                 Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 12.dp), maxLines = 2,
             )
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
