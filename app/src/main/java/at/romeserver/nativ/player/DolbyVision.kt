@@ -67,12 +67,12 @@ object DolbyVision {
 
     /**
      * Profil 7 ohne echten DV-Weg → dasselbe Video als HEVC (Basisschicht, HDR10-Farbinfos bleiben erhalten).
-     * Soll das Bild hell (SDR) erscheinen, auch Profil 8 (DV mit HDR10-/HLG-Rückfall): der normale HEVC-Decoder kann es
-     * zuverlässig auf SDR umrechnen, ein Dolby-Vision-Decoder meist nicht.
+     * Profil 8 (DV mit HDR10-/HLG-Rückfall) bleibt Dolby Vision: hat das Gerät keinen DV-Decoder, nimmt Media3 von selbst
+     * HEVC – als HDR, ohne Umrechnung (die kostete auf schwächeren Handys wie dem Galaxy A36 so viel, dass es ruckelte).
      */
-    fun adapt(context: Context, format: Format, toSdr: Boolean = false): Format {
+    fun adapt(context: Context, format: Format): Format {
         val p = profileOf(format)
-        if (!(p == 7 && !nativeProfile7(context)) && !(p == 8 && toSdr)) return format
+        if (!(p == 7 && !nativeProfile7(context))) return format
         return format.buildUpon()
             .setSampleMimeType(MimeTypes.VIDEO_H265)
             .setCodecs(null) // (Profil/Stufe nicht aus dem DV-Kennzeichen ableiten – die Basisschicht ist HEVC Main10)
@@ -80,6 +80,8 @@ object DolbyVision {
     }
 
     /** HDR-Bild? (PQ/HLG laut Farbangaben, oder Dolby Vision) */
+    private fun isDv(f: Format) = f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION || f.codecs.orEmpty().startsWith("dvh") || f.codecs.orEmpty().startsWith("dva")
+
     private fun isHdr(f: Format) = ColorInfo.isTransferHdr(f.colorInfo) || f.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION ||
         f.codecs.orEmpty().startsWith("dvh") || f.codecs.orEmpty().startsWith("dva")
 
@@ -94,19 +96,21 @@ object DolbyVision {
         private val onSdr: (Boolean) -> Unit = {},
     ) : MediaCodecVideoRenderer(builder) {
         override fun supportsFormat(mediaCodecSelector: MediaCodecSelector, format: Format): Int =
-            super.supportsFormat(mediaCodecSelector, adapt(ctx, format, toSdr()))
+            super.supportsFormat(mediaCodecSelector, adapt(ctx, format))
 
         override fun getDecoderInfos(
             mediaCodecSelector: MediaCodecSelector,
             format: Format,
             requiresSecureDecoder: Boolean,
-        ): List<MediaCodecInfo> = super.getDecoderInfos(mediaCodecSelector, adapt(ctx, format, toSdr()), requiresSecureDecoder)
+        ): List<MediaCodecInfo> = super.getDecoderInfos(mediaCodecSelector, adapt(ctx, format), requiresSecureDecoder)
 
         // HDR-Kennzeichen der Originalspur (nach dem Umschreiben auf HEVC fehlt bei manchen Dateien sonst der Hinweis)
         private var hdrInput = false
+        // Dolby Vision (auch mit HDR10-Rückfall) wird nie auf SDR umgerechnet – es läuft als HDR
+        private var dvInput = false
 
         override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
-            formatHolder.format?.let { f -> hdrInput = isHdr(f); formatHolder.format = adapt(ctx, f, toSdr()) }
+            formatHolder.format?.let { f -> hdrInput = isHdr(f); dvInput = isDv(f); formatHolder.format = adapt(ctx, f) }
             return super.onInputFormatChanged(formatHolder)
         }
 
@@ -119,7 +123,7 @@ object DolbyVision {
             tunnelingAudioSessionId: Int,
         ): MediaFormat {
             val mf = super.getMediaFormat(format, codecMimeType, codecMaxValues, codecOperatingRate, deviceNeedsNoPostProcessWorkaround, tunnelingAudioSessionId)
-            sdrAsked = Build.VERSION.SDK_INT >= 31 && toSdr() && (hdrInput || isHdr(format))
+            sdrAsked = Build.VERSION.SDK_INT >= 31 && toSdr() && (hdrInput || isHdr(format)) && !dvInput && !isDv(format)
             if (sdrAsked) {
                 mf.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 Timber.i("HDR → SDR im Decoder angefordert (%s)", codecMimeType)

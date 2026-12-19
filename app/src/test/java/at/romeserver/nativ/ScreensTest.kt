@@ -468,6 +468,11 @@ class ScreensTest {
     private val rsMe = at.romeserver.nativ.data.RsMe(id = "u", name = "Romeo", admin = true, rechte = at.romeserver.nativ.data.RsRechte("alle", true, true, true, true), v = 7,
         dienste = at.romeserver.nativ.data.RsDienste(true, true, true, true), kategorien = listOf("filme", "serien"))
 
+    private val reihen = listOf(
+        at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(10, "Dune", "img://4", "img://20", listOf(si(511, "Dune").copy(jf = "a"), si(512, "Dune: Part Two").copy(jf = "b"), si(513, "Dune: Part Three"))),
+        at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(11, "John Wick", "img://6", "img://21", listOf(si(521, "John Wick").copy(jf = "a"), si(522, "Kapitel 2").copy(jf = "b"), si(523, "Kapitel 3"), si(524, "Kapitel 4", st = "angefragt"), si(525, "Ballerina"), si(526, "Kapitel 5"), si(527, "Kapitel 6"))),
+    )
+    private val tasteItems = (0 until 15).map { at.romeserver.nativ.data.TasteItem(if (it % 3 == 2) "serie" else "film", 700 + it, listOf("Dune", "Arrival", "Severance", "Heat", "Alien", "Andor", "Sicario", "Prisoners", "The Bear", "Drive", "Her", "Dark", "Blade Runner", "Zodiac", "Fargo")[it], 2015, "img://${it % 14 + 3}") }
     private val reqState = at.romeserver.nativ.feature.requests.RequestsState(
         me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
         trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) }, kino = seerrRow.reversed(), tvbald = seerrRow,
@@ -489,7 +494,7 @@ class ScreensTest {
             at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", java.time.LocalDate.now().plusDays(1)),
             at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
         ),
-        top = seerrRow.reversed(),
+        top = seerrRow.map { it.copy(status = "", stimmen = 4000) }.reversed(),
         pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
         pickWhy = "Gerade angesagt – und passt zu „Severance“",
         name = "Romeo Beispiel",
@@ -501,12 +506,10 @@ class ScreensTest {
                 at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(402, "Slow Horses", "serie"), 5, 5),
                 at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(403, "Reacher", "serie"), 3, 3),
             ),
-            films = listOf(
-                at.romeserver.nativ.feature.requests.LibraryGaps.Missing(si(501, "Dune: Part Three"), "Dune"),
-                at.romeserver.nativ.feature.requests.LibraryGaps.Missing(si(502, "John Wick 4"), "John Wick"),
-            ),
+            reihen = reihen,
         ),
     )
+
 
     @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
         st, onItem = {}, onRequest = {}, onList = { _, _ -> }, onAllRequests = {}, onDownloads = {}, onCalendar = {}, onRetry = {},
@@ -537,6 +540,21 @@ class ScreensTest {
     }) {
         requestsPage(reqState)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
+    }
+
+    // „Was gefällt dir?“ – drei gewählt
+    @Test fun taste() = shot("84-was-gefaellt-dir") {
+        at.romeserver.nativ.feature.requests.TasteContent(
+            at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, picked = listOf(tasteItems[1], tasteItems[4], tasteItems[8])), {}, {}, {},
+        )
+    }
+
+    // Filmreihen mit Lücken und die Bitte um Lieblingstitel
+    @Test fun seriesGaps() = shot("85-filmreihen-luecken") {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(vertical = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
+            at.romeserver.nativ.feature.requests.TastePrompt(listOf("img://3", "img://5", "img://7"), {})
+            reihen.forEach { r -> androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 15.dp)) { at.romeserver.nativ.feature.requests.SeriesGapCard(r, 300.dp) {} } }
+        }
     }
 
     // der Weg einer Anfrage in allen Stationen

@@ -45,6 +45,8 @@ sealed interface Route {
 
     /** alle Anfragen (mit Filter, Verwalten) */
     data object MyRequests : Route { override val key = "requests" }
+    /** „Was gefällt dir?“ – Lieblingstitel aus der Bibliothek für die Empfehlungen */
+    data object Taste : Route { override val key = "taste" }
 
     /** Downloads (SABnzbd, Sonarr, Radarr) */
     data object Downloads : Route { override val key = "downloads" }

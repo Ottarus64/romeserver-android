@@ -1,0 +1,166 @@
+package at.romeserver.nativ.feature.requests
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import at.romeserver.nativ.AppGraph
+import at.romeserver.nativ.data.TasteItem
+import at.romeserver.nativ.design.PlayButton
+import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.RsImage
+import at.romeserver.nativ.design.RsShapes
+import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.design.rsPressable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * „Was gefällt dir?“: Titel aus der eigenen Bibliothek antippen, die einem gefallen. Die History zeigt nicht immer, was
+ * man selbst mag (gemeinsames Konto, nebenbei Gelaufenes) – die Auswahl wird zum stärksten Ausgangspunkt für „Für dich“.
+ */
+@Immutable
+data class TasteState(val items: List<TasteItem>? = null, val picked: List<TasteItem> = emptyList(), val err: String? = null)
+
+class TasteViewModel(private val graph: AppGraph) : ViewModel() {
+    private val _state = MutableStateFlow(TasteState(picked = ForYou.picks(graph)))
+    val state: StateFlow<TasteState> = _state
+
+    init {
+        viewModelScope.launch {
+            val s = graph.sessions.session.value ?: return@launch
+            runCatching { graph.repo.tasteCandidates(s) }
+                .onSuccess { _state.value = _state.value.copy(items = it) }
+                .onFailure { e -> _state.value = _state.value.copy(items = emptyList(), err = e.message) }
+        }
+    }
+
+    fun toggle(t: TasteItem) {
+        val p = _state.value.picked
+        _state.value = _state.value.copy(picked = if (p.any { it.art == t.art && it.tmdb == t.tmdb }) p.filterNot { it.art == t.art && it.tmdb == t.tmdb } else p + t)
+    }
+
+    /** merken und „Für dich“ im Hintergrund neu rechnen; die Empfehlung der Woche darf sich danach neu entscheiden */
+    fun save() {
+        ForYou.savePicks(graph, _state.value.picked)
+        graph.prefs.edit().remove("anf-woche2").apply()
+        graph.scope.launch {
+            runCatching { ForYou.compute(graph, force = true) }
+            graph.tasteChanged.value = System.currentTimeMillis()
+        }
+    }
+}
+
+@Composable
+fun TasteRoute(graph: AppGraph, back: () -> Unit) {
+    val vm: TasteViewModel = viewModel(factory = viewModelFactory { initializer { TasteViewModel(graph) } })
+    val st by vm.state.collectAsStateWithLifecycle()
+    TasteContent(st, onToggle = vm::toggle, onDone = { vm.save(); back() }, back = back)
+}
+
+@Composable
+fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Unit, back: () -> Unit) {
+    val c = Rs.colors
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val keys = st.picked.map { it.art + it.tmdb }.toHashSet()
+    // schon Gewähltes steht vorn (auch wenn es nicht mehr unter den Vorschlägen ist)
+    val list = st.items?.let { l -> st.picked + l.filter { it.art + it.tmdb !in keys } }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(104.dp), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = top + 16.dp, bottom = bottom + 110.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+                Column(Modifier.padding(bottom = 4.dp)) {
+                    PageHead("Was gefällt dir?", null, back)
+                    RsText(
+                        "Tippe an, was dir gefallen hat – drei oder mehr. Danach richten sich „Für dich“ und die Empfehlung der Woche.",
+                        Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 14.dp),
+                    )
+                }
+            }
+            if (list == null) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
+            else items(list, key = { it.art + it.tmdb }) { t ->
+                BoxWithConstraints(Modifier.fillMaxWidth()) { TasteCard(t, t.art + t.tmdb in keys) { onToggle(t) } }
+            }
+            if (list != null && list.isEmpty()) item(key = "leer", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyNote(title = "Keine Titel gefunden", text = st.err ?: "In der Bibliothek gibt es nichts mit TMDB-Angaben.")
+            }
+        }
+        // unten: Fertig mit Anzahl, auf einem Verlauf (die Poster laufen darunter weich aus)
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(0f to c.bg.copy(alpha = 0f), 0.35f to c.bg.copy(alpha = 0.92f), 1f to c.bg))
+                .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = bottom + 18.dp),
+        ) {
+            val n = st.picked.size
+            PlayButton(
+                if (n == 0) "Fertig" else if (n == 1) "Fertig · 1 ausgewählt" else "Fertig · $n ausgewählt", Icons.Rounded.Check,
+                Modifier.fillMaxWidth().height(52.dp).graphicsLayer { alpha = if (n == 0) 0.6f else 1f }, onClick = onDone,
+            )
+        }
+    }
+}
+
+/** Poster zum Antippen: gewählt = Akzentrahmen und Haken, der Rest bleibt ruhig */
+@Composable
+private fun TasteCard(t: TasteItem, on: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)
+                .then(if (on) Modifier.border(3.dp, c.accentFill, RsShapes.card) else Modifier),
+        ) {
+            RsImage(t.poster, Modifier.fillMaxSize().graphicsLayer { alpha = if (on) 1f else 0.92f })
+            if (on) Box(
+                Modifier.align(Alignment.TopEnd).padding(7.dp).size(26.dp).clip(CircleShape).background(c.accentFill),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Check, "Gewählt", tint = Color.White, modifier = Modifier.size(18.dp)) }
+        }
+        Spacer(Modifier.height(7.dp))
+        RsText(t.title, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 17.sp), if (on) c.text else c.textDim, maxLines = 1, align = TextAlign.Center)
+    }
+}

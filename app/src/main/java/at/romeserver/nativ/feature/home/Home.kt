@@ -102,7 +102,12 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     private var loadedAt = 0L
     private var liveAt = 0L
 
-    init { load() }
+    init {
+        load()
+        // während der Player läuft, die Reihen schon im Hintergrund umstellen – beim Zurückkommen steht alles an seinem
+        // Platz (sonst wanderte die Folge erst dann sichtbar von „Als Nächstes“ nach „Weiter ansehen“)
+        viewModelScope.launch { graph.playChanged.collect { t -> if (t > 0) { liveAt = 0; refresh() } } }
+    }
 
     private fun rows(): List<String> = graph.homeRows.value
 

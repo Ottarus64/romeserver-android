@@ -191,6 +191,28 @@ class PlayerController(
      */
     @Volatile private var sdrOff = graph.prefs.getBoolean(NO_SDR, false)
     private var triedNoSdr = false
+    /**
+     * Ruckelt es, während der Decoder HDR auf SDR umrechnet (schwächere Handys schaffen das bei 4K nicht flüssig), wird die
+     * Umrechnung fürs Gerät abgeschaltet und an derselben Stelle neu gestartet – das Bild bleibt dann HDR, läuft aber flüssig.
+     * Maß: mehr als 45 verworfene Bilder innerhalb von 15 s (ein kurzer Hänger beim Spulen zählt so nicht).
+     */
+    private var dropWindow = 0L
+    private var dropCount = 0
+    private val lagWatch = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+        override fun onDroppedVideoFrames(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+            if (!hdrToSdr || sdrOff || !player.isPlaying) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - dropWindow > 15_000) { dropWindow = now; dropCount = 0 }
+            dropCount += droppedFrames
+            if (dropCount < 45) return
+            Timber.w("HDR→SDR ruckelt (%d Bilder verworfen) – Umrechnung für dieses Gerät aus", dropCount)
+            sdrOff = true
+            graph.prefs.edit().putBoolean(NO_SDR, true).apply()
+            val src = source ?: return
+            scope.launch { restart(src.selectedAudioStreamIndex, src.selectedSubtitleStreamIndex) }
+        }
+    }
+
     private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff }) { v ->
         mainHandler.post {
             if (v != hdrToSdr || hdrInput) Timber.i("HDR-Status: %s", runCatching { hdrToSdr = v; hdrLine() }.getOrNull())
@@ -213,7 +235,8 @@ class PlayerController(
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         .build()
         // EventLogger: Decoder, Formate, Fehler ins Protokoll (Fehlerbericht)
-        .also { it.addListener(this); it.addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger()) }
+        .also { it.addListener(this); it.addAnalyticsListener(androidx.media3.exoplayer.util.EventLogger()); it.addAnalyticsListener(lagWatch) }
+
 
     // Kopfhörer-/Bluetooth-Tasten und System-Medienbedienung
     private val mediaSession = MediaSession.Builder(context, player).setId("rs-${UUID.randomUUID()}").build()
@@ -743,6 +766,9 @@ class PlayerController(
     /** Video ist HDR (HDR10, HDR10+, HLG, Dolby Vision) – laut Server, unabhängig davon, was der Decoder daraus macht */
     val hdrInput: Boolean get() = source?.selectedVideoStream?.videoRangeType?.serialName?.let { it != "SDR" && it != "Unknown" } == true
 
+    /** Dolby Vision (auch mit HDR10-Rückfall): läuft immer als HDR, nie umgerechnet */
+    val dolbyVision: Boolean get() = source?.selectedVideoStream?.videoRangeType?.serialName?.startsWith("DOVI") == true
+
     /**
      * Was mit HDR gerade passiert – zum Prüfen in „Wiedergabe“ (ⓘ): im Decoder auf SDR umgerechnet (so gewollt: folgt dem
      * Helligkeitsregler), vom Display als HDR gezeigt, oder gar nicht umgerechnet (dann wirkt das Bild blass).
@@ -755,7 +781,8 @@ class PlayerController(
         }.getOrDefault(false)
         return when {
             hdrToSdr -> "$name → im Decoder auf SDR umgerechnet ✓"
-            panel -> "$name → als HDR ans Display"
+            panel -> "$name → als HDR ans Display ✓"
+            dolbyVision || sdrOff -> "$name → als HDR (Display meldet kein HDR)"
             else -> "$name → nicht umgerechnet (Farben evtl. blass)"
         }
     }
@@ -832,7 +859,13 @@ class PlayerController(
                 startReported = true
                 if (!initialTracksDone) { initialTracksDone = true; tracks.selectInitialTracks() }
                 tracksVersion++
-                scope.launch { reportStart() }
+                scope.launch {
+                    reportStart()
+                    // erst mit einer gemeldeten Stelle steht die Folge bei Jellyfin unter „Weiter ansehen“
+                    delay(4_000)
+                    reportProgress()
+                    graph.playChanged.value = System.currentTimeMillis()
+                }
                 startProgressLoop()
             }
             Player.STATE_ENDED -> if (intro) {
@@ -970,6 +1003,8 @@ class PlayerController(
                 if (seen) api.playStateApi.markPlayedItem(itemId = id, userId = userId)
             }.isSuccess
             if (fromDevice) graph.offline.position(id.toString(), pos, seen, sent)
+            // gesehen → „Als Nächstes“ rückt weiter; die Startseite holt es gleich (läuft oft noch die nächste Folge)
+            if (seen && sent) graph.playChanged.value = System.currentTimeMillis()
         }
     }
 

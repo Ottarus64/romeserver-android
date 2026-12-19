@@ -342,6 +342,7 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
+                    Route.Taste -> at.romeserver.nativ.feature.requests.TasteRoute(graph, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })
                     Route.OnDevice -> at.romeserver.nativ.feature.offline.DownloadsRoute(graph, open, back = { nav.back() })

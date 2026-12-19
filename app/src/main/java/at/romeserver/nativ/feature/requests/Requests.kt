@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -139,6 +138,8 @@ data class RequestsState(
     val name: String = "",
     /** zählt hoch, wenn etwas weggetippt wurde (damit neu abgeleitet wird) */
     val tick: Int = 0,
+    /** wie viele Lieblingstitel unter „Was gefällt dir?“ gewählt sind */
+    val picked: Int = 0,
 )
 
 /** zehn für die Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten */
@@ -173,11 +174,21 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             genres = rs.peek<SeerrGenres>("/seerr/genres")?.first,
             sender = rs.peek<SeerrSender>("/seerr/sender")?.first,
             fy = ForYou.cached(graph),
+            picked = ForYou.picks(graph).size,
             activeDownloads = rs.peek<RsDownloads>("/downloads")?.first?.eintraege?.count { it.zustand == "laedt" || it.zustand == "wartet" } ?: 0,
         )
     }
 
     private var last = 0L
+
+    init {
+        // „Was gefällt dir?“ gespeichert: neue Empfehlungen übernehmen (gerechnet wird dort im Hintergrund)
+        viewModelScope.launch {
+            graph.tasteChanged.collect { t ->
+                if (t > 0) _state.value = _state.value.copy(fy = ForYou.cached(graph) ?: _state.value.fy, picked = ForYou.picks(graph).size, tick = _state.value.tick + 1)
+            }
+        }
+    }
 
     /** beim Öffnen des Bereichs: still erneuern (höchstens alle 20 s) */
     fun refresh(force: Boolean = false) {
@@ -350,6 +361,8 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onArrived = { r -> vm.ack(r.id); r.jfId?.let { open(Route.Detail(dashed(it), r.titel, r.poster, null)) } ?: requestTap(r, open, openSeerr) },
         onDismiss = { r -> vm.ack(r.id) },
         onGap = { x -> openSeerr(x.ref()) },
+        onReihe = { r -> open(Route.SeerrCollection(r.id, r.name, r.poster, r.hinter)) },
+        onTaste = { open(Route.Taste) },
     )
     }
 }
@@ -384,6 +397,8 @@ fun RequestsContent(
     onArrived: (RsRequest) -> Unit = onRequest,
     onDismiss: (RsRequest) -> Unit = {},
     onGap: (SeerrItem) -> Unit = onItem,
+    onReihe: (LibraryGaps.Reihe) -> Unit = {},
+    onTaste: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -403,7 +418,7 @@ fun RequestsContent(
                     transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) },
                     label = "woche",
                 ) { x ->
-                    if (x != null) WeekHero(x, st.pickWhy, heroH, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
+                    if (x != null) WeekHero(x, null, heroH, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
                     else Box(Modifier.fillMaxWidth().height(heroH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
                 }
             } else item(key = "top") { Spacer(Modifier.height(top + 74.dp)) }
@@ -449,8 +464,12 @@ fun RequestsContent(
             val fy = st.fy
             val heroKey = st.pick?.let { it.art + it.tmdb }
             val fyItems = fy?.items?.filter { it.art + it.tmdb != heroKey }.orEmpty()
+            // noch nichts unter „Was gefällt dir?“ gewählt: freundlich darum bitten (die History ist nicht immer die eigene)
+            if (seerrOn && st.picked == 0 && rq?.verknuepft != false) item(key = "taste") {
+                TastePrompt(fyItems.mapNotNull { it.poster }.take(3), onTaste, Modifier.padding(bottom = 30.dp))
+            }
             if (fyItems.isNotEmpty()) item(key = "fy") {
-                Chapter("Persönlich", "Für dich", fyItems, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = fy?.wegen?.get(x.art + x.tmdb)?.let { "wie „$it“" }) { onItem(x) } }
+                Chapter("Persönlich", "Für dich", fyItems, key = { it.art + it.tmdb }, onAll = if (st.picked > 0) onTaste else null, allLabel = "Anpassen") { x -> SeerrCard(x, 142.dp) { onItem(x) } }
             } else if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() }
             // „Weil du …“: was oben schon steht (Empfehlung, die ersten von „Für dich“, die Reihe davor), nicht noch einmal
             val seen = HashSet<String>().apply { heroKey?.let(::add); fyItems.take(10).forEach { add(it.art + it.tmdb) } }
@@ -461,15 +480,18 @@ fun RequestsContent(
             // 4) was nur deine Bibliothek weiß
             val gp = st.gaps
             val ns = gp?.seasons.orEmpty()
-            val mf = gp?.films.orEmpty()
+            val rh = gp?.reihen.orEmpty()
+            // neue Staffeln: unter der Karte, bis wohin man sie hat – die Marke oben sagt, was neu ist
+            val seasonNote: (LibraryGaps.NewSeason) -> String = { n -> if (n.from <= 2) "Du hast Staffel 1" else "Du hast bis Staffel ${n.from - 1}" }
             if (ns.isNotEmpty()) item(key = "staffeln") {
                 Chapter("Aus deiner Bibliothek", "Neue Staffeln deiner Serien", ns, key = { "ns" + it.item.tmdb }) { n ->
-                    SeerrCard(n.item, 142.dp, note = LibraryGaps.label(n) + " anfragen", badge = "Neu · S${n.from}") { onGap(n.item) }
+                    SeerrCard(n.item, 142.dp, note = seasonNote(n), badge = if (n.from == n.to) "Neu · S${n.from}" else "Neu · S${n.from}–${n.to}") { onGap(n.item) }
                 }
             }
-            if (mf.isNotEmpty()) item(key = "luecken") {
-                if (ns.isEmpty()) Chapter("Aus deiner Bibliothek", "Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
-                else Shelf("Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
+            // Filmreihen: je Reihe eine Karte mit allen Teilen (was da ist, was fehlt) statt loser Poster
+            if (rh.isNotEmpty()) item(key = "reihen") {
+                if (ns.isEmpty()) Chapter("Aus deiner Bibliothek", "Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp) { onReihe(r) } }
+                else Shelf("Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp) { onReihe(r) } }
             }
             // Lieblingsgenre: nur, was viele bewertet haben (sonst stehen kaum bekannte Titel mit 9,0 vorne)
             fy?.gen?.let { g0 -> g0.copy(items = g0.items.filter { it.stimmen >= 500 }) }?.takeIf { it.items.size >= 4 }?.let { g ->
@@ -495,6 +517,10 @@ fun RequestsContent(
                     }
                 }
             }
+            // Top bewertet: nur, was viele bewertet haben und noch nicht da oder angefragt ist
+            st.top?.filter { it.status.isEmpty() && it.jf == null && it.poster != null && it.stimmen >= 1000 }?.takeIf { it.size >= 4 }?.let { l ->
+                item(key = "best") { Shelf("Top bewertet", l.take(20), key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            }
             // 6) Demnächst – alles davon steht auch im Kalender
             st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
                 item(key = "soon") { Chapter("Kalender", "Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
@@ -519,18 +545,19 @@ fun RequestsContent(
         val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
-        // deckend bis unter die Knöpfe, erst darunter ein kurzer Verlauf – nichts scheint durch die Statusleiste
-        Box(Modifier.fillMaxWidth().height(top + 94.dp).graphicsLayer { alpha = a }.drawBehind {
-            val solid = (top + 74.dp).toPx()
-            drawRect(bg, size = androidx.compose.ui.geometry.Size(size.width, solid))
-            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)), startY = solid, endY = size.height), topLeft = androidx.compose.ui.geometry.Offset(0f, solid), size = androidx.compose.ui.geometry.Size(size.width, size.height - solid))
-        })
+        // wie auf der Startseite: hinter der Statusleiste deckend, hinter den Kreisen halb, dann weich aus (deckend war zu schwer)
+        val k = androidx.compose.ui.graphics.lerp(bg, androidx.compose.ui.graphics.Color.Black, 0.35f)
+        Box(
+            Modifier.fillMaxWidth().height(top + 80.dp).graphicsLayer { alpha = a }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.4f to k.copy(alpha = 0.9f), 0.75f to k.copy(alpha = 0.45f), 1f to k.copy(alpha = 0f))),
+        )
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             at.romeserver.nativ.design.HeaderCircle(onClick = {}) {
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), androidx.compose.ui.graphics.Color.White)
+            // leichter Schatten: bleibt auf dem halb durchsichtigen Kopf und über dem Bild lesbar
+            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp, shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), blurRadius = 10f)), androidx.compose.ui.graphics.Color.White)
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))

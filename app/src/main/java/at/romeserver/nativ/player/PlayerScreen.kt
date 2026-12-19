@@ -370,8 +370,9 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 it.resizeMode = if (zoom && !pip) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 // „HDR hell darstellen“ (Android 15+): das System rechnet HDR für diese Fläche auf normalen Kontrast um – auch
                 // wenn der Decoder es nicht kann. Dann folgt das Bild dem Helligkeitsregler wie die Bedienung, statt fest zu bleiben.
+                // Dolby Vision läuft dagegen als echtes HDR (0 = keine Begrenzung)
                 if (android.os.Build.VERSION.SDK_INT >= 35) {
-                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(1f)
+                    (it.videoSurfaceView as? android.view.SurfaceView)?.setDesiredHdrHeadroom(if (ctl.dolbyVision) 0f else 1f)
                 }
                 // HDR-Umrechnung etwas abschwächen (Mitte zwischen „HDR dunkel“ und „voll umgerechnet“); im Bild-im-Bild nicht –
                 // dort steht das Video neben dem hellen Handy und soll nicht dunkler wirken
@@ -1091,9 +1092,9 @@ private fun sdrDim(light: Float): Float = SDR_DIM * ((1f - light) / 0.2f).coerce
 
 /** Untertitel-Grau je nach Regler: bis zur Mitte 90 % Weiß, ganz oben 72 % */
 private fun subLevel(light: Float): Float = 0.9f - ((light - 0.4f) / 0.6f).coerceIn(0f, 1f) * 0.18f
-/** Startstellung des Helligkeitsreglers: SDR in der Mitte, HDR ein paar Prozent heller */
-private const val START_SDR = 0.5f
-private const val START_HDR = 0.56f
+/** Startstellung des Helligkeitsreglers: SDR knapp unter der Mitte, HDR ein paar Prozent heller */
+private const val START_SDR = 0.45f
+private const val START_HDR = 0.51f
 
 /** normale (SDR-)Filme ebenfalls leicht gedämpft – ruhiger im Dunkeln, passt zu HDR */
 private const val SDR_DIM = 0.08f

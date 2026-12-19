@@ -23,6 +23,10 @@ class AppGraph(val app: Application) {
     val homeReady = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** der Server hat zuletzt nicht geantwortet (Startseite) – für den Hinweis „Du bist offline“ */
     val serverDown = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Wiedergabe hat begonnen/geendet (Zeitpunkt): die Startseite holt „Weiter ansehen“/„Als Nächstes“ schon im Hintergrund */
+    val playChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** „Was gefällt dir?“ gespeichert und „Für dich“ neu gerechnet (Zeitpunkt) */
+    val tasteChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
     /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */
     val bandwidth by lazy { at.romeserver.nativ.player.Bandwidth(this) }
     val prefs: android.content.SharedPreferences = app.getSharedPreferences("rs-app", android.content.Context.MODE_PRIVATE)

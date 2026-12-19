@@ -20,10 +20,15 @@ import kotlinx.serialization.Serializable
 object LibraryGaps {
     @Serializable data class NewSeason(val item: SeerrItem, val from: Int, val to: Int)
     @Serializable data class Missing(val item: SeerrItem, val reihe: String)
-    @Serializable data class Result(val seasons: List<NewSeason> = emptyList(), val films: List<Missing> = emptyList())
+    /** eine Filmreihe, von der man Teile hat: alle erschienenen Teile in Reihenfolge (jf/status sagen, was da ist) */
+    @Serializable data class Reihe(val id: Int, val name: String, val poster: String? = null, val hinter: String? = null, val teile: List<SeerrItem> = emptyList()) {
+        val have get() = teile.count { it.jf != null || it.status == "verfuegbar" }
+        val missing get() = teile.filter { it.jf == null && it.status.isEmpty() }
+    }
+    @Serializable data class Result(val seasons: List<NewSeason> = emptyList(), val films: List<Missing> = emptyList(), val reihen: List<Reihe> = emptyList())
     @Serializable private data class Stored(val user: String, val t: Long, val r: Result)
 
-    private const val KEY = "rs-luecken"
+    private const val KEY = "rs-luecken2"
     private const val TTL = 12 * 3600_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
@@ -65,19 +70,22 @@ object LibraryGaps {
                     }
                 }.awaitAll().filterNotNull()
             }
-            val films = async {
+            // Filmreihen: je Reihe alle erschienenen Teile (in Reihenfolge); nur Reihen, denen etwas fehlt
+            val reihen = async {
                 val cols = runCatching { graph.repo.movieCollections(s) }.getOrDefault(emptyList()).take(20)
                 cols.map { (id, _) ->
                     async {
                         gate.withPermit {
-                            val c = runCatching { graph.rs.get<SeerrCollection>("/seerr/sammlung/$id") }.getOrNull() ?: return@withPermit emptyList()
-                            c.teile.filter { it.jf == null && it.status.isEmpty() && it.poster != null && (it.jahr?.toIntOrNull() ?: 9999) <= year }
-                                .map { Missing(it, shortName(c.name)) }
+                            val c = runCatching { graph.rs.get<SeerrCollection>("/seerr/sammlung/$id") }.getOrNull() ?: return@withPermit null
+                            val parts = c.teile.filter { (it.jahr?.take(4)?.toIntOrNull() ?: 9999) <= year }.sortedBy { it.jahr ?: "9999" }
+                            Reihe(c.id.takeIf { it > 0 } ?: id, shortName(c.name), c.poster, c.hinter, parts).takeIf { r -> r.missing.isNotEmpty() && r.have > 0 }
                         }
                     }
-                }.awaitAll().flatten().distinctBy { it.item.tmdb }.sortedByDescending { it.item.beliebt }.take(20)
+                }.awaitAll().filterNotNull()
+                    // fast vollständige zuerst (da fehlt nur noch wenig), dann die bekannteren
+                    .sortedWith(compareBy<Reihe> { it.missing.size }.thenByDescending { r -> r.teile.sumOf { it.beliebt } })
             }
-            Result(seasons.await(), films.await())
+            Result(seasons.await(), emptyList(), reihen.await())
         }
         runCatching { graph.prefs.edit().putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), r))).apply() }
         return r

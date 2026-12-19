@@ -736,6 +736,31 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
             .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key to it.value }
     }
 
+    /**
+     * Auswahl für „Was gefällt dir?“: die bestbewerteten Filme und Serien der Bibliothek (nur mit TMDB-Nummer und Poster),
+     * zwei Filme auf eine Serie gemischt – Bekanntes zuerst, damit man schnell ein paar findet.
+     */
+    suspend fun tasteCandidates(s: Session): List<TasteItem> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        suspend fun get(kind: BaseItemKind, n: Int) = runCatching {
+            api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(kind), sortBy = listOf(ItemSortBy.COMMUNITY_RATING, ItemSortBy.SORT_NAME),
+                sortOrder = listOf(SortOrder.DESCENDING), limit = n, fields = listOf(ItemFields.PROVIDER_IDS), enableUserData = false)).content.items.orEmpty()
+        }.getOrDefault(emptyList()).mapNotNull { i ->
+            val t = i.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull() ?: return@mapNotNull null
+            val p = i.imageTags?.get(ImageType.PRIMARY)?.let { img(api, i.id, ImageType.PRIMARY, it, 300) } ?: return@mapNotNull null
+            TasteItem(if (kind == BaseItemKind.SERIES) "serie" else "film", t, i.name.orEmpty(), i.productionYear, p)
+        }
+        val (m, sr) = coroutineScope { val a = async { get(BaseItemKind.MOVIE, 140) }; val b = async { get(BaseItemKind.SERIES, 70) }; a.await() to b.await() }
+        buildList {
+            var i = 0; var j = 0
+            while (i < m.size || j < sr.size) {
+                repeat(2) { if (i < m.size) add(m[i++]) }
+                if (j < sr.size) add(sr[j++])
+            }
+        }.distinctBy { it.art + it.tmdb }
+    }
+
     suspend fun forYouSeeds(s: Session): List<Seed> = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
