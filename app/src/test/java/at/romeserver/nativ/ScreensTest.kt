@@ -353,6 +353,7 @@ class ScreensTest {
             at.romeserver.nativ.feature.detail.SeasonHead(
                 at.romeserver.nativ.data.SeasonRef("s2", "Staffel 2", unplayed = 18, year = 1998, count = 18),
                 many = true, episodes = 18, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
+                shuffleUnseen = true, onShuffleMode = {},
             )
         }
     }
