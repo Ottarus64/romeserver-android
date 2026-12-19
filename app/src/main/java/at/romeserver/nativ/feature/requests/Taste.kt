@@ -118,7 +118,7 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
                     PageHead("Was gefällt dir?", null, back)
                     RsText(
                         "Tippe an, was dir gefallen hat – drei oder mehr. Danach richten sich „Für dich“ und die Empfehlung der Woche.",
-                        Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 14.dp),
+                        Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 14.dp), maxLines = 3,
                     )
                 }
             }

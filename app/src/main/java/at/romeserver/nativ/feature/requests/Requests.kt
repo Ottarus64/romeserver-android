@@ -556,8 +556,9 @@ fun RequestsContent(
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            // leichter Schatten: bleibt auf dem halb durchsichtigen Kopf und über dem Bild lesbar
-            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp, shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), blurRadius = 10f)), androidx.compose.ui.graphics.Color.White)
+            // der Name steht nur über dem Bild; weggescrollt bleiben – wie auf der Startseite – nur die Kreise
+            // (auf dem leichten Verlauf stieß die Schrift sonst mit den Karten darunter zusammen)
+            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp, shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), blurRadius = 10f)), androidx.compose.ui.graphics.Color.White, Modifier.graphicsLayer { alpha = 1f - a })
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
