@@ -82,7 +82,7 @@ object ForYou {
         val gen = gid?.let { id ->
             val tv = id in setOf(10759, 10762, 10763, 10764, 10765, 10766, 10767, 10768)
             val list = (if (tv) "gs-" else "gf-") + id
-            val l = runCatching { graph.rs.get<SeerrList>("/seerr/entdecken?liste=$list&sort=bewertung") }.getOrNull()?.ergebnisse.orEmpty().filter(::fine)
+            val l = runCatching { graph.rs.get<SeerrList>("/seerr/entdecken?liste=$list&sort=bewertung") }.getOrNull()?.ergebnisse.orEmpty().filter { fine(it) && it.stimmen >= 500 }
             val name = at.romeserver.nativ.data.TMDB_GENRES[id]
             if (l.size >= 4 && name != null) TopGenre(id, name, list, l.take(20)) else null
         }
@@ -93,3 +93,17 @@ object ForYou {
     }
 
 }
+
+/**
+ * Sieht ein Inhaltstext englisch aus? (TMDB fällt ohne deutsche Fassung aufs Englische zurück) – dann zeigt die
+ * Empfehlung der Woche lieber nur die Begründung statt eines englischen Absatzes.
+ */
+fun looksEnglish(t: String): Boolean {
+    val w = t.lowercase().split(Regex("[^a-zäöüß]+")).filter { it.isNotEmpty() }
+    if (w.size < 6) return false
+    val en = w.count { it in EN_WORDS }
+    val de = w.count { it in DE_WORDS }
+    return en >= 3 && en > de * 2
+}
+private val EN_WORDS = setOf("the", "and", "of", "to", "a", "is", "in", "his", "her", "their", "with", "who", "as", "from", "they", "on", "when", "an", "that")
+private val DE_WORDS = setOf("der", "die", "das", "und", "ist", "ein", "eine", "sich", "mit", "von", "den", "dem", "zu", "nicht", "auf", "als", "seine", "ihre")

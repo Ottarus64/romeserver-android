@@ -423,78 +423,50 @@ fun journeyText(r: RsRequest, pct: Double?, eta: Long?): String = when (r.status
     "genehmigt" -> "Genehmigt – wird gesucht"
     "demnaechst" -> r.erscheint?.let { "Erscheint am " + dateDe(it) } ?: "Genehmigt – erscheint bald"
     "laedt" -> listOfNotNull("Wird geladen", pct?.let { "${it.toInt()} %" }, eta?.takeIf { it > 0 }?.let { if (it < 3600) "noch ${(it / 60).coerceAtLeast(1)} Min." else "noch ${it / 3600} Std." }).joinToString(" · ")
-    "teilweise" -> "Teilweise da – ansehen"
-    "verfuegbar" -> "Bereit – jetzt ansehen"
+    "teilweise" -> "Teilweise da"
+    "verfuegbar" -> "In deiner Bibliothek"
     else -> r.statusText.ifEmpty { seerrStatusText(r.status) ?: "" }
 }
 
 /**
- * Der Weg einer Anfrage: Bild mit Titel, darunter vier Stationen (Angefragt · Genehmigt · Lädt · Da) mit Linie dazwischen.
- * Erledigtes leuchtet in der Akzentfarbe, die aktuelle Station pulsiert ruhig; beim Laden füllt sich die Linie mit dem
- * echten Fortschritt. Ist es da, wird die Station grün und ein Tipp spielt ab.
+ * Eine eigene Anfrage: Bild mit Titel, darunter in einer Zeile, wo sie steht (farbiger Punkt + Satz). Beim Laden läuft
+ * am unteren Bildrand eine dünne Leiste mit dem echten Fortschritt. Antippen öffnet die Seerr-Seite (Staffeln verwalten).
  */
 @Composable
 fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Long?, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
-    val stage = journeyStage(r.status)
     val green = Color(0xFF4CC38A)
+    val dot = when (r.status) {
+        "verfuegbar", "teilweise" -> green
+        "laedt", "genehmigt", "demnaechst" -> c.accentFill
+        "wartet" -> Color(0xFFE0B341)
+        else -> stateColor(r.status, c.accentText)
+    }
     Column(Modifier.width(width).clip(RsShapes.card).background(c.surface).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 8.2f).background(c.surface2)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 8.6f).background(c.surface2)) {
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 9.dp)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
+            Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
                 RsText(r.titel, Rs.type.button.copy(fontSize = 16.5.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
                 val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
                 if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
             }
-            if (stage == 3) Box(
-                Modifier.align(Alignment.TopEnd).padding(9.dp).size(34.dp).clip(CircleShape).background(green), contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.PlayArrow, "Ansehen", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            if (r.status == "laedt") {
+                val fill by androidx.compose.animation.core.animateFloatAsState(((pct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), androidx.compose.animation.core.tween(600), label = "fill")
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.18f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(c.accentFill))
+                }
+            }
         }
-        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            if (stage >= 0) JourneyLine(stage, if (stage == 2) ((pct ?: 0.0) / 100).toFloat() else null, done = if (stage == 3) green else c.accentFill)
-            RsText(
-                journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
-                when (stage) { 3 -> green; -1 -> stateColor(r.status, c.accentText); else -> c.text.copy(alpha = 0.85f) },
-                Modifier.padding(top = if (stage >= 0) 10.dp else 0.dp), maxLines = 1,
-            )
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(8.dp))
+            RsText(journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.88f), maxLines = 1)
         }
     }
 }
 
-/** Stationen als Punkte mit Linien; die aktuelle pulsiert, beim Laden füllt sich die Linie dahinter */
-@Composable
-private fun JourneyLine(stage: Int, progress: Float?, done: Color) {
-    val c = Rs.colors
-    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "puls")
-    val p by pulse.animateFloat(0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100), androidx.compose.animation.core.RepeatMode.Reverse), label = "p")
-    val fill by androidx.compose.animation.core.animateFloatAsState(progress ?: 0f, androidx.compose.animation.core.tween(600), label = "fill")
-    val off = c.text.copy(alpha = 0.14f)
-    Row(Modifier.fillMaxWidth().height(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        for (i in 0..3) {
-            val isDone = i < stage || stage == 3
-            val isNow = i == stage && stage < 3
-            Box(Modifier.size(if (isNow) 12.dp else 9.dp), contentAlignment = Alignment.Center) {
-                if (isNow) Box(Modifier.fillMaxSize().graphicsLayer { alpha = p }.clip(CircleShape).background(done.copy(alpha = 0.35f)))
-                Box(Modifier.size(if (isNow) 7.dp else 9.dp).clip(CircleShape).background(if (isDone || isNow) done else off))
-            }
-            if (i < 3) Box(Modifier.weight(1f).padding(horizontal = 3.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(off)) {
-                val f = when { i < stage || stage == 3 -> 1f; i == stage && progress != null -> fill; else -> 0f }
-                if (f > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(f).background(done))
-            }
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(top = 5.dp)) {
-        listOf("Angefragt", "Genehmigt", "Lädt", "Da").forEachIndexed { i, l ->
-            RsText(
-                l, Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = if (i == stage) FontWeight.Bold else FontWeight.Medium),
-                if (i <= stage) c.text.copy(alpha = 0.8f) else c.textDim.copy(alpha = 0.6f),
-                Modifier.weight(1f), align = when (i) { 0 -> TextAlign.Start; 3 -> TextAlign.End; else -> TextAlign.Center },
-            )
-        }
-    }
-}
 
 /**
  * „Neu für dich da“: eine angefragte Sache ist angekommen – breit, mit Bild, grünem Etikett und „Jetzt ansehen“.

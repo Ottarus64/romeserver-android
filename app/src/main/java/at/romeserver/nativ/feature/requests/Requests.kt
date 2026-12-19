@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
@@ -251,15 +252,23 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         val now = java.time.LocalDate.now()
         val week = now.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         fun ok(x: SeerrItem) = x.hinter != null && x.poster != null && x.text.isNotBlank() && x.status.isEmpty() && x.jf == null
+        val year = now.year
+        // wie frisch: dieses/letztes Jahr voll, bis 6 Jahre halb, älter nichts
+        fun fresh(x: SeerrItem) = x.jahr?.take(4)?.toIntOrNull()?.let { y -> when { y >= year - 2 -> 1.0; y >= year - 6 -> 0.5; else -> 0.0 } } ?: 0.0
         val personal = st.fy?.items.orEmpty().take(20).withIndex().associate { (i, x) -> x.art + x.tmdb to i }
         val trend = (st.rankFilme.orEmpty().withIndex() + st.rankSerien.orEmpty().withIndex()).associate { (i, x) -> x.art + x.tmdb to i }
-        val pool = (st.fy?.items.orEmpty().take(20) + st.rankFilme.orEmpty() + st.rankSerien.orEmpty() + st.fy?.gen?.items.orEmpty().take(6)).filter(::ok).distinctBy { it.art + it.tmdb }
+        // Kandidaten: angesagt, neu oder ein echter Klassiker (≥ 7,8 bei vielen Stimmen) – eine alte Sitcom, die nur zur
+        // Watch-History passt, ist keine „Empfehlung der Woche“ (dafür gibt es „Für dich“)
+        fun worthy(x: SeerrItem) = (x.art + x.tmdb) in trend || fresh(x) > 0 || ((x.bewertung ?: 0.0) >= 7.8 && x.stimmen >= 1000)
+        val pool = (st.fy?.items.orEmpty().take(20) + st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && worthy(it) }.distinctBy { it.art + it.tmdb }
         fun score(x: SeerrItem): Double {
             val k = x.art + x.tmdb
             val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
             val t = trend[k]?.let { 1.0 - it / 10.0 } ?: 0.0
             val q = if (x.stimmen >= 100) (((x.bewertung ?: 0.0) - 6.0) / 3.0).coerceIn(0.0, 1.0) else 0.0
-            return 0.45 * p + 0.35 * t + 0.2 * q + if (p > 0 && t > 0) 0.15 else 0.0
+            // englischer Inhaltstext = keine deutsche Fassung bei TMDB → eher nicht ganz oben zeigen
+            val de = if (looksEnglish(x.text)) -0.15 else 0.0
+            return 0.4 * p + 0.3 * t + 0.15 * q + 0.15 * fresh(x) + de + if (p > 0 && t > 0) 0.15 else 0.0
         }
         fun why(x: SeerrItem): String {
             val k = x.art + x.tmdb
@@ -272,10 +281,11 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             }
         }
         var out = st
-        if (pool.isNotEmpty()) {
-            val saved = graph.prefs.getString("anf-woche", null)?.split('|')
+        // gewählt wird erst, wenn die Trends da sind (sonst gewönne für die ganze Woche, was zufällig zuerst geladen war)
+        if (pool.isNotEmpty() && st.rankFilme != null) {
+            val saved = graph.prefs.getString("anf-woche2", null)?.split('|')
             val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> pool.firstOrNull { it.art == art && it.tmdb.toString() == id } }
-            val x = keep ?: pool.maxBy(::score).also { graph.prefs.edit().putString("anf-woche", "$week|${it.art}|${it.tmdb}").apply() }
+            val x = keep ?: pool.maxBy(::score).also { graph.prefs.edit().putString("anf-woche2", "$week|${it.art}|${it.tmdb}").apply() }
             out = out.copy(pick = x, pickWhy = why(x))
         }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
@@ -336,18 +346,22 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
             if (e.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
             else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
         },
-        onArrived = { r -> vm.ack(r.id); requestTap(r, open, openSeerr) },
+        // „Neu für dich da – ansehen“ führt direkt in die Bibliothek
+        onArrived = { r -> vm.ack(r.id); r.jfId?.let { open(Route.Detail(dashed(it), r.titel, r.poster, null)) } ?: requestTap(r, open, openSeerr) },
         onDismiss = { r -> vm.ack(r.id) },
-        onGap = { x -> openSeerr(x.ref().copy(request = true)) },
+        onGap = { x -> openSeerr(x.ref()) },
     )
     }
 }
 
-/** Anfrage antippen: schon in der Bibliothek → Detailseite, sonst das Anfragen-Blatt */
+/**
+ * Anfrage antippen: immer die Seerr-Seite – dort lässt sich weiter anfragen und verwalten (z. B. weitere Staffeln);
+ * „Ansehen“ führt von dort in die Bibliothek. Nur ohne TMDB-Nummer direkt zur Bibliothek.
+ */
 fun requestTap(r: RsRequest, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit) {
-    val jf = r.jfId
-    if (jf != null && (r.status == "verfuegbar" || r.status == "teilweise")) open(Route.Detail(jf.let(::dashed), r.titel, r.poster, null))
-    else r.tmdb?.let { openSeerr(SeerrRef(r.art, it, r.titel, r.poster, r.hinter, r.status)) }
+    val t = r.tmdb
+    if (t != null) openSeerr(SeerrRef(r.art, t, r.titel, r.poster, r.hinter, r.status))
+    else r.jfId?.let { open(Route.Detail(dashed(it), r.titel, r.poster, null)) }
 }
 
 /** Seerr liefert Jellyfin-Kennungen ohne Bindestriche */
@@ -438,8 +452,11 @@ fun RequestsContent(
             if (fyItems.isNotEmpty()) item(key = "fy") {
                 Chapter("Persönlich", "Für dich", fyItems, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = fy?.wegen?.get(x.art + x.tmdb)?.let { "wie „$it“" }) { onItem(x) } }
             } else if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() }
+            // „Weil du …“: was oben schon steht (Empfehlung, die ersten von „Für dich“, die Reihe davor), nicht noch einmal
+            val seen = HashSet<String>().apply { heroKey?.let(::add); fyItems.take(10).forEach { add(it.art + it.tmdb) } }
             fy?.weil?.forEachIndexed { i, w ->
-                item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", w.items, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
+                val l = w.items.filter { seen.add(it.art + it.tmdb) }.takeIf { it.size >= 4 } ?: return@forEachIndexed
+                item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
             }
             // 4) was nur deine Bibliothek weiß
             val gp = st.gaps
@@ -454,7 +471,8 @@ fun RequestsContent(
                 if (ns.isEmpty()) Chapter("Aus deiner Bibliothek", "Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
                 else Shelf("Lücken in deinen Filmreihen", mf, key = { "mf" + it.item.tmdb }) { m -> SeerrCard(m.item, 142.dp, note = "fehlt bei „${m.reihe}“") { onGap(m.item) } }
             }
-            fy?.gen?.let { g ->
+            // Lieblingsgenre: nur, was viele bewertet haben (sonst stehen kaum bekannte Titel mit 9,0 vorne)
+            fy?.gen?.let { g0 -> g0.copy(items = g0.items.filter { it.stimmen >= 500 }) }?.takeIf { it.items.size >= 4 }?.let { g ->
                 item(key = "gen") { Chapter("Dein Lieblingsgenre", "Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
             }
             // 5) genau eine Reihe „Gerade angesagt“
@@ -495,28 +513,24 @@ fun RequestsContent(
             snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
-        val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+        // deckend, sobald der Inhalt des Bildes unter den Kopf rutscht (nicht erst, wenn das Bild ganz weg ist)
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val edge = with(d) { (heroH - top - 460.dp).coerceAtLeast(48.dp).toPx() }
+        val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
-        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to bg, 0.6f to bg.copy(alpha = 0.96f), 1f to bg.copy(alpha = 0f))))
+        // deckend bis unter die Knöpfe, erst darunter ein kurzer Verlauf – nichts scheint durch die Statusleiste
+        Box(Modifier.fillMaxWidth().height(top + 94.dp).graphicsLayer { alpha = a }.drawBehind {
+            val solid = (top + 74.dp).toPx()
+            drawRect(bg, size = androidx.compose.ui.geometry.Size(size.width, solid))
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0f)), startY = solid, endY = size.height), topLeft = androidx.compose.ui.geometry.Offset(0f, solid), size = androidx.compose.ui.geometry.Size(size.width, size.height - solid))
+        })
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             at.romeserver.nativ.design.HeaderCircle(onClick = {}) {
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            // Titel nur, solange kein Bild dahinter liegt (wie die anderen Bereiche)
-            // über dem Bild eine Begrüßung, weggescrollt der Name der Seite
-            androidx.compose.animation.AnimatedContent(
-                past || !seerrOn,
-                transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) },
-                label = "kopftitel",
-            ) { solid ->
-                if (solid) RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
-                else Column {
-                    RsText(greeting(), Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f))
-                    if (st.name.isNotBlank()) RsText(st.name.substringBefore(' '), Rs.type.button.copy(fontSize = 18.sp, lineHeight = 22.sp), androidx.compose.ui.graphics.Color.White)
-                }
-            }
+            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), androidx.compose.ui.graphics.Color.White)
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
@@ -547,14 +561,6 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
     ),
     genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
 )
-
-/** Gruß nach Tageszeit */
-fun greeting(h: Int = java.time.LocalTime.now().hour): String = when (h) {
-    in 5..10 -> "Guten Morgen"
-    in 11..17 -> "Hallo"
-    in 18..22 -> "Guten Abend"
-    else -> "Gute Nacht"
-}
 
 /**
  * „Empfehlung der Woche“ (eigene Gestalt, kein Karussell): ganzes Hintergrundbild, unten weich in die Seite verlaufend.
@@ -603,7 +609,7 @@ fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, on
                 }
             }
             why?.let { RsText(it, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.accentText, Modifier.padding(top = 16.dp), maxLines = 1) }
-            if (x.text.isNotBlank()) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 16.dp), maxLines = 3)
+            if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 16.dp), maxLines = 3)
             Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(52.dp), onClick = onRequest)
                 Spacer(Modifier.width(12.dp))
