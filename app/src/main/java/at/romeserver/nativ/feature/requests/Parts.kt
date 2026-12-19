@@ -1,5 +1,8 @@
 package at.romeserver.nativ.feature.requests
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -98,7 +101,7 @@ fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.
 
 /** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links, darunter Titel und Jahr */
 @Composable
-fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, onClick: () -> Unit) {
+fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? = null, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
     Column(Modifier.width(width).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -109,8 +112,67 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, onClick: () ->
         }
         Spacer(Modifier.height(9.dp))
         RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
-        val sub = listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
+        // Begründung („wie Severance“) statt Jahr – sie sagt mehr, warum die Karte hier steht
+        val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
+    }
+}
+
+/**
+ * Rangliste (wie bei Neptune/Netflix): große, nur umrandete Zahl, das Poster schiebt sich ein Stück darüber.
+ * Ohne Titel darunter – die Poster sprechen für sich, die Zahl ist das Thema.
+ */
+@Composable
+fun RankCard(rank: Int, x: SeerrItem, onClick: () -> Unit) {
+    val c = Rs.colors
+    val warm = LocalSeerrWarm.current
+    Row(Modifier.height(186.dp).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, onClick), verticalAlignment = Alignment.Bottom) {
+        androidx.compose.foundation.text.BasicText(
+            "$rank",
+            style = androidx.compose.ui.text.TextStyle(
+                fontSize = 128.sp, lineHeight = 128.sp, fontWeight = FontWeight.Black, letterSpacing = (-6).sp,
+                color = c.text.copy(alpha = 0.55f), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f),
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+            ),
+            modifier = Modifier.padding(bottom = 0.dp).offset(y = 14.dp),
+        )
+        // Poster rückt 22 dp über die Zahl (zählt aber nur mit seiner sichtbaren Breite)
+        Box(
+            Modifier
+                .layout { m, cs ->
+                    val p = m.measure(cs)
+                    val s = 22.dp.roundToPx()
+                    layout(p.width - s, p.height) { p.place(-s, 0) }
+                }
+                .width(120.dp).aspectRatio(2f / 3f).shadow(8.dp, RsShapes.card, ambientColor = Color.Black, spotColor = Color.Black).clip(RsShapes.card).background(c.surface),
+        ) {
+            if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
+            else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
+            if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(7.dp))
+        }
+    }
+}
+
+/** „Demnächst“: Querbild mit Datum oben links (Heute/Morgen/„Fr 26. 12.“), darunter Titel und was kommt */
+@Composable
+fun UpcomingCard(e: at.romeserver.nativ.data.CalEntry, width: Dp, today: java.time.LocalDate = java.time.LocalDate.now(), onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.width(width).rsPressable(onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
+            RsImage(e.imageUrl, Modifier.fillMaxSize())
+            val label = when (e.date) {
+                today -> "Heute"
+                today.plusDays(1) -> "Morgen"
+                else -> e.date.format(java.time.format.DateTimeFormatter.ofPattern("EE d. M.", java.util.Locale.GERMAN)).replace(".,", ",")
+            }
+            Box(
+                Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (e.date == today) c.accentFill else Color.Black.copy(alpha = 0.62f)).padding(horizontal = 9.dp, vertical = 4.dp),
+            ) { RsText(label, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold), Color.White) }
+        }
+        Spacer(Modifier.height(9.dp))
+        RsText(e.title, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), maxLines = 1)
+        if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
     }
 }
 

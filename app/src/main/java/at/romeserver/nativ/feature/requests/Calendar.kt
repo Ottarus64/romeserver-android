@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -69,26 +74,39 @@ class CalendarViewModel(private val graph: AppGraph) : ViewModel() {
     val state: StateFlow<CalendarState> = _state
 
     init {
+        upcomingCache?.let { _state.value = CalendarState(it, loading = false) }
         viewModelScope.launch {
-            val s = graph.sessions.session.value ?: run { _state.value = _state.value.copy(loading = false); return@launch }
-            val eps = async { runCatching { graph.repo.upcoming(s) }.getOrDefault(emptyList()) }
-            val req = async {
-                if (graph.rs.me.value?.dienste?.seerr == false) emptyList()
-                else runCatching { graph.rs.get<RsRequests>("/anfragen?filter=demnaechst&seite=1") }.getOrNull()?.eintraege.orEmpty().mapNotNull { r ->
-                    val t = r.erscheint ?: return@mapNotNull null
-                    val d = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                    CalEntry(
-                        id = "rq${r.id}", kind = Kind.OTHER, title = r.titel, sub = if (r.art == "serie") "Angefragte Serie" + (r.staffeln?.takeIf { it.isNotEmpty() }?.let { " · " + seasonsText(it) } ?: "") else "Angefragter Film",
-                        imageUrl = r.hinter ?: r.poster, date = d, tmdb = r.tmdb, art = r.art, poster = r.poster, status = r.status,
-                    )
-                }
-            }
-            val all = (eps.await() + req.await()).sortedWith(compareBy({ it.date }, { it.title }))
+            val all = upcomingEntries(graph) ?: run { _state.value = _state.value.copy(loading = false); return@launch }
             _state.value = CalendarState(all, loading = false, filter = _state.value.filter)
         }
     }
 
     fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
+}
+
+/** zuletzt geladen – Kalender und „Demnächst“ erscheinen beim nächsten Öffnen sofort */
+@Volatile var upcomingCache: List<CalEntry>? = null
+
+/**
+ * Was demnächst kommt: neue Folgen der Serien in der Bibliothek (Jellyfin) und angefragte Titel mit Termin (Seerr),
+ * nach Datum. Gemeinsam für den Kalender und die Reihe „Demnächst“ auf der Anfragen-Seite. null = keine Sitzung.
+ */
+suspend fun upcomingEntries(graph: AppGraph): List<CalEntry>? = kotlinx.coroutines.coroutineScope {
+    val s = graph.sessions.session.value ?: return@coroutineScope null
+    val eps = async { runCatching { graph.repo.upcoming(s) }.getOrDefault(emptyList()) }
+    val req = async {
+        if (graph.rs.me.value?.dienste?.seerr == false) emptyList()
+        else runCatching { graph.rs.get<RsRequests>("/anfragen?filter=demnaechst&seite=1") }.getOrNull()?.eintraege.orEmpty().mapNotNull { r ->
+            val t = r.erscheint ?: return@mapNotNull null
+            val d = java.time.Instant.ofEpochMilli(t).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            CalEntry(
+                id = "rq${r.id}", kind = Kind.OTHER, title = r.titel, sub = if (r.art == "serie") "Angefragte Serie" + (r.staffeln?.takeIf { it.isNotEmpty() }?.let { " · " + seasonsText(it) } ?: "") else "Angefragter Film",
+                imageUrl = r.hinter ?: r.poster, date = d, tmdb = r.tmdb, art = r.art, poster = r.poster, status = r.status,
+            )
+        }
+    }
+    val today = LocalDate.now()
+    (eps.await() + req.await()).filter { !it.date.isBefore(today) }.sortedWith(compareBy({ it.date }, { it.title })).also { upcomingCache = it }
 }
 
 @Composable
@@ -102,6 +120,63 @@ fun CalendarRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
 }
 
 private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", java.util.Locale.GERMAN)
+private val MONTH = DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.GERMAN)
+
+/**
+ * Monatsansicht über der Liste: Tage mit Terminen tragen einen Punkt, heute ist umrandet. Immer sechs Zeilen hoch,
+ * damit beim Blättern nichts springt; Tage ohne Termin sind ruhig und nicht antippbar.
+ */
+@Composable
+fun MonthGrid(
+    month: java.time.YearMonth, marked: Set<LocalDate>, today: LocalDate, modifier: Modifier = Modifier,
+    canPrev: Boolean = true, onPrev: () -> Unit = {}, onNext: () -> Unit = {}, onDay: (LocalDate) -> Unit = {},
+) {
+    val c = Rs.colors
+    Column(modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(horizontal = 10.dp, vertical = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText(month.format(MONTH).replaceFirstChar { it.uppercase() }, Rs.type.button.copy(fontSize = 17.sp), c.text, Modifier.weight(1f))
+            Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).then(if (canPrev) Modifier.rsPressable(onPrev) else Modifier), contentAlignment = Alignment.Center) {
+                androidx.compose.material.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Voriger Monat", tint = if (canPrev) c.accentText else c.textDim.copy(alpha = 0.35f))
+            }
+            Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable(onNext), contentAlignment = Alignment.Center) {
+                androidx.compose.material.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Nächster Monat", tint = c.accentText)
+            }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So").forEach {
+                RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), c.textDim, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        val first = month.atDay(1)
+        val lead = first.dayOfWeek.value - 1
+        for (row in 0 until 6) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                for (col in 0 until 7) {
+                    val n = row * 7 + col - lead + 1
+                    val d = if (n in 1..month.lengthOfMonth()) month.atDay(n) else null
+                    val has = d != null && d in marked
+                    Box(Modifier.weight(1f).height(38.dp), contentAlignment = Alignment.Center) {
+                        if (d != null) {
+                            val isToday = d == today
+                            Box(
+                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                    .then(if (isToday) Modifier.background(c.accent.copy(alpha = 0.22f)) else Modifier)
+                                    .then(if (has) Modifier.rsPressable { onDay(d) } else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                RsText(
+                                    "$n", Rs.type.body.copy(fontSize = 15.sp, fontWeight = if (has || isToday) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
+                                    when { isToday -> c.accentText; has -> c.text; d.isBefore(today) -> c.textDim.copy(alpha = 0.4f); else -> c.textDim },
+                                )
+                                if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentFill))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()): String = when (d) {
     today -> "Heute"
@@ -116,13 +191,24 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val shown = st.entries.filter { st.filter.isEmpty() || (st.filter == "serie") == (it.kind == Kind.EPISODE || it.art == "serie") }
     val days = shown.groupBy { it.date }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+    // Platz jedes Tages in der Liste (Kopf = 0) – ein Tipp auf einen Tag im Monat springt dorthin
+    val at = remember(days) { var i = 1; days.mapValues { (_, l) -> i.also { i += 1 + l.size } } }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var month by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 PageHead("Kalender", "Neue Folgen und Angefragtes", back)
                 Row(Modifier.padding(top = 16.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("" to "Alles", "serie" to "Serien", "film" to "Filme").forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
                 }
+                MonthGrid(
+                    month, days.keys, today, Modifier.padding(top = 12.dp, bottom = 4.dp),
+                    canPrev = month > java.time.YearMonth.from(today),
+                    onPrev = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) },
+                    onDay = { d -> at[d]?.let { i -> scope.launch { list.animateScrollToItem(i) } } },
+                )
             }
         }
         if (st.loading) items(5, key = { "sk$it" }) { Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(76.dp).clip(RsShapes.card).background(c.surface)) }

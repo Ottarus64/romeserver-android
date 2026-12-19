@@ -18,8 +18,9 @@ object ForYou {
     @Serializable data class Because(val titel: String, val art: String, val items: List<SeerrItem>)
     /** „Top bewertet: Genre“ – bestbewertet im Lieblingsgenre (aus dem, was man zuletzt geschaut hat) */
     @Serializable data class TopGenre(val id: Int, val name: String, val list: String, val items: List<SeerrItem>)
-    @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val why: String? = null, val weil: List<Because> = emptyList(), val gen: TopGenre? = null)
-    @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?, val weil: List<Because> = emptyList(), val gen: TopGenre? = null)
+    /** wegen: je Empfehlung (art+tmdb) der Titel, von dem sie am meisten kommt – steht klein unter der Karte („wie Severance“) */
+    @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val why: String? = null, val weil: List<Because> = emptyList(), val gen: TopGenre? = null, val wegen: Map<String, String> = emptyMap())
+    @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?, val weil: List<Because> = emptyList(), val gen: TopGenre? = null, val wegen: Map<String, String> = emptyMap())
 
     private const val KEY = "rs-foryou"
     private const val TTL = 6 * 3600_000L
@@ -29,12 +30,13 @@ object ForYou {
     }.getOrNull()?.takeIf { it.user == graph.sessions.session.value?.userId }
 
     /** zuletzt berechnet (sofort da) */
-    fun cached(graph: AppGraph): Result? = read(graph)?.let { Result(it.items, it.why, it.weil, it.gen) }
+    fun cached(graph: AppGraph): Result? = read(graph)?.let { Result(it.items, it.why, it.weil, it.gen, it.wegen) }
 
     /** neu berechnen, wenn älter als 6 Stunden; null = nichts Neues */
     suspend fun compute(graph: AppGraph, force: Boolean = false): Result? {
         val old = read(graph)
-        if (!force && old != null && System.currentTimeMillis() - old.t < TTL) return null
+        // ältere Ergebnisse ohne Begründung je Karte einmal neu rechnen
+        if (!force && old != null && System.currentTimeMillis() - old.t < TTL && (old.wegen.isNotEmpty() || old.items.isEmpty())) return null
         val s = graph.sessions.session.value ?: return null
         val seeds = runCatching { graph.repo.forYouSeeds(s) }.getOrDefault(emptyList()).take(6)
         if (seeds.isEmpty()) return null
@@ -62,6 +64,7 @@ object ForYou {
         // Begründung: kommt das meiste von einem Titel, wird er genannt
         val by = HashMap<String, Double>()
         top.forEach { x -> because[x.art + x.tmdb]?.forEach { (t, p) -> by.merge(t, p, Double::plus) } }
+        val wegen = top.mapNotNull { x -> because[x.art + x.tmdb]?.maxByOrNull { it.value }?.let { (x.art + x.tmdb) to it.key } }.toMap()
         val sum = by.values.sum()
         val lead = by.maxByOrNull { it.value }
         val why = if (lead != null && sum > 0 && lead.value / sum > 0.5) "Weil du „${lead.key}“ gesehen hast" else "Aus dem, was du schaust"
@@ -84,9 +87,9 @@ object ForYou {
             if (l.size >= 4 && name != null) TopGenre(id, name, list, l.take(20)) else null
         }
         runCatching {
-            graph.prefs.edit().putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), top, why, weil, gen))).apply()
+            graph.prefs.edit().putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), top, why, weil, gen, wegen))).apply()
         }
-        return Result(top, why, weil, gen)
+        return Result(top, why, weil, gen, wegen)
     }
 
 }

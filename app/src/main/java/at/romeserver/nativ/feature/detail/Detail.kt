@@ -137,15 +137,8 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
     fun setShuffleMode(v: Boolean, toast: (at.romeserver.nativ.design.Toast) -> Unit) {
         if (v == _state.value.shuffleUnseen) return
         _state.value = _state.value.copy(shuffleUnseen = v)
-        graph.prefs.edit().putString("zufall-$id", if (v) "neu" else "alle").putBoolean("zufall-tipp", true).apply()
+        graph.prefs.edit().putString("zufall-$id", if (v) "neu" else "alle").apply()
         toast(at.romeserver.nativ.design.Toast(if (v) "Zufall nur aus ungesehenen Folgen" else "Zufall aus allen Folgen"))
-    }
-
-    /** einmaliger Tipp beim ersten Zufall: wie man den Modus wechselt (sonst findet das niemand) */
-    fun shuffleTip(toast: (at.romeserver.nativ.design.Toast) -> Unit) {
-        if (graph.prefs.getBoolean("zufall-tipp", false)) return
-        graph.prefs.edit().putBoolean("zufall-tipp", true).apply()
-        toast(at.romeserver.nativ.design.Toast("Tipp: Zufallsknopf gedrückt halten für „nur ungesehene Folgen“"))
     }
 
     fun toggleView() {
@@ -415,7 +408,6 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onFromStart = { open(Route.Player(route.id, fromStart = true)) },
         onShuffle = {
             val s = graph.sessions.session.value
-            vm.shuffleTip(toast)
             if (s != null) scope.launch { graph.repo.randomEpisode(s, route.id, raw.shuffleUnseen)?.let { open(Route.Player(it, fromStart = true, shuffle = if (raw.shuffleUnseen) 2 else 1)) } }
         },
         onAvatar = { open(Route.Settings) },
@@ -437,7 +429,6 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         },
         onSeasonShuffle = { eps ->
             val pool = if (raw.shuffleUnseen) eps.filter { !it.played }.ifEmpty { eps } else eps
-            vm.shuffleTip(toast)
             pool.randomOrNull()?.let { open(Route.Player(it.id, fromStart = true, shuffle = if (raw.shuffleUnseen) 2 else 1)) }
         },
         onCard = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) },
@@ -725,12 +716,19 @@ private fun Tomato(fresh: Boolean, modifier: Modifier) {
 @Composable
 fun ShuffleMenu(open: Boolean, unseen: Boolean, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
     androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.background(Rs.colors.surface2)) {
-        listOf(false to "Zufall aus allen Folgen", true to "Nur ungesehene Folgen").forEach { (v, label) ->
+        ShuffleItems(unseen, onPick)
+    }
+}
+
+/** die beiden Zeilen „Zufall aus allen“ / „Nur ungesehene“ – im eigenen Menü und im ⋮-Menü */
+@Composable
+fun androidx.compose.foundation.layout.ColumnScope.ShuffleItems(unseen: Boolean, onPick: (Boolean) -> Unit) {
+        listOf(false to "Zufall aus allen Folgen", true to "Zufall nur aus ungesehenen").forEach { (v, label) ->
             androidx.compose.material.DropdownMenuItem(onClick = { onPick(v) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Shuffle, null, tint = Rs.colors.textDim, modifier = Modifier.size(20.dp))
-                        at.romeserver.nativ.design.ShuffleDot(v, Modifier.offset(x = 6.dp, y = (-6).dp), 7.dp)
+                        Icon(Icons.Rounded.Shuffle, null, tint = if (v) at.romeserver.nativ.design.ShuffleUnseenTint else Rs.colors.textDim, modifier = Modifier.size(20.dp))
+                        at.romeserver.nativ.design.ShuffleDot(v, Modifier.offset(x = 8.dp, y = (-8).dp), 12.dp)
                     }
                     Spacer(Modifier.width(12.dp))
                     RsText(label, Rs.type.body, Rs.colors.text, Modifier.weight(1f, fill = false))
@@ -741,7 +739,6 @@ fun ShuffleMenu(open: Boolean, unseen: Boolean, onPick: (Boolean) -> Unit, onDis
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -779,6 +776,9 @@ private fun Actions(
                     more = false
                     off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))
                 }) { RsText("${season.name} herunterladen", Rs.type.body, Rs.colors.text) }
+                // Zufallsmodus auch hier (zusätzlich zum langen Drücken auf den Zufallsknopf)
+                androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                ShuffleItems(shuffleUnseen) { more = false; onShuffleMode(it) }
             }
         }
     }

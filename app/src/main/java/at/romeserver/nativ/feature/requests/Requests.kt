@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,10 +83,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /*
- * Anfragen: oben ein großes Startbild wie auf der Startseite (gerade beliebte Titel, die es noch nicht gibt – + fragt an),
- * darunter ruhig und aufs Wesentliche beschränkt: die eigenen (Admins: die letzten) Anfragen mit Stand, gerade beliebt,
- * „Für dich“, bald im Kino, bald neue Serien, Genres, Studios und Sender. Oben Kalender und Downloads.
- * Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
+ * Anfragen (nach Neptune): oben die Rangliste „Gerade angesagt“ mit großen Zahlen (Filme/Serien), dann „Für dich“ mit
+ * Begründung je Karte, „Demnächst“ (neue Folgen und Angefragtes, ein Tipp öffnet den Kalender), die eigenen Anfragen,
+ * „Am besten bewertet“ und das Lieblingsgenre – und zum Schluss ruhig „Stöbern“. Nicht mehr; was schon da oder angefragt
+ * ist, trägt ein Zeichen am Poster. Alles erscheint sofort aus dem Zwischenspeicher und wird still erneuert.
  */
 
 @Immutable
@@ -102,7 +104,24 @@ data class RequestsState(
     /** „“ alle · „film“ · „serie“ */
     val filter: String = "",
     val activeDownloads: Int = 0,
+    /** Rangliste: Trends (zwei Seiten) je Art, aufgefüllt mit „Beliebt“ – je zehn */
+    val rankFilme: List<SeerrItem>? = null,
+    val rankSerien: List<SeerrItem>? = null,
+    /** welche Rangliste gezeigt wird: „film“ oder „serie“ */
+    val rank: String = "film",
+    /** Demnächst: neue Folgen und angefragte Titel mit Termin */
+    val soon: List<at.romeserver.nativ.data.CalEntry>? = null,
+    /** Am besten bewertet (Filme und Serien abwechselnd) */
+    val top: List<SeerrItem>? = null,
 )
+
+/** zehn für die Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten */
+fun rankOf(trend: List<SeerrItem>, popular: List<SeerrItem>, art: String): List<SeerrItem> =
+    (trend.filter { it.art == art } + popular.map { it.copy(art = art) }).filter { it.poster != null }.distinctBy { it.tmdb }.take(10)
+
+/** zwei Listen abwechselnd (Film, Serie, Film …), ohne Doppelte */
+fun interleave(a: List<SeerrItem>, b: List<SeerrItem>): List<SeerrItem> =
+    (0 until maxOf(a.size, b.size)).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i)) }.filter { it.poster != null }.distinctBy { it.art + it.tmdb }
 
 class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(fromCache())
@@ -110,7 +129,13 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     private fun fromCache(): RequestsState {
         val rs = graph.rs
+        fun l(k: String) = rs.peek<SeerrList>("/seerr/entdecken?liste=$k")?.first?.ergebnisse
+        val tr = l("trending").orEmpty() + l("trending&seite=2").orEmpty()
         return RequestsState(
+            rankFilme = if (tr.isEmpty()) null else rankOf(tr, l("filme").orEmpty(), "film"),
+            rankSerien = if (tr.isEmpty()) null else rankOf(tr, l("serien").orEmpty(), "serie"),
+            soon = upcomingCache,
+            top = l("filme&sort=bewertung")?.let { f -> interleave(f, l("serien&sort=bewertung").orEmpty()) },
             me = rs.me.value,
             req = rs.peek<RsRequests>(REQ)?.first,
             trending = rs.peek<SeerrList>("/seerr/entdecken?liste=trending")?.first?.ergebnisse,
@@ -138,21 +163,24 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             val jobs = buildList {
                 if (m.dienste.seerr) {
                     add(async { runCatching { rs.get<RsRequests>(REQ) }.onSuccess { r -> _state.value = _state.value.copy(req = r) } })
-                    listOf("trending", "kino", "tvbald").forEach { k ->
-                        add(async {
-                            runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=$k") }.onSuccess { l ->
-                                _state.value = when (k) {
-                                    "trending" -> _state.value.copy(trending = l.ergebnisse)
-                                    "kino" -> _state.value.copy(kino = l.ergebnisse)
-                                    else -> _state.value.copy(tvbald = l.ergebnisse)
-                                }
-                            }
-                        })
-                    }
+                    // Rangliste: zwei Seiten Trends + Beliebt je Art (falls eine Art in den Trends zu kurz kommt)
+                    add(async {
+                        val parts = listOf("trending", "trending&seite=2", "filme", "serien").map { k -> async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=$k") }.getOrNull()?.ergebnisse } }.awaitAll()
+                        val tr = parts[0].orEmpty() + parts[1].orEmpty()
+                        if (tr.isNotEmpty()) _state.value = _state.value.copy(rankFilme = rankOf(tr, parts[2].orEmpty(), "film"), rankSerien = rankOf(tr, parts[3].orEmpty(), "serie"))
+                    })
+                    add(async {
+                        val f = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=filme&sort=bewertung") }.getOrNull()?.ergebnisse }
+                        val se = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=serien&sort=bewertung") }.getOrNull()?.ergebnisse }
+                        val a = f.await(); val b = se.await()
+                        if (a != null || b != null) _state.value = _state.value.copy(top = interleave(a.orEmpty(), b.orEmpty()))
+                    })
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
                     add(async { ForYou.compute(graph)?.let { r -> _state.value = _state.value.copy(fy = r) } })
                 }
+                // Demnächst (auch ohne Seerr: neue Folgen aus der Bibliothek)
+                add(async { upcomingEntries(graph)?.let { l -> _state.value = _state.value.copy(soon = l) } })
                 if (m.rechte.downloads != "aus" && (m.dienste.sab || m.dienste.sonarr || m.dienste.radarr)) {
                     add(async {
                         runCatching { rs.get<RsDownloads>("/downloads") }.onSuccess { d ->
@@ -166,6 +194,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
+
+    fun rank(r: String) { _state.value = _state.value.copy(rank = r) }
 
     companion object { const val REQ = "/anfragen?filter=alle&seite=1" }
 }
@@ -194,6 +224,11 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onDownloads = { open(Route.Downloads) },
         onCalendar = { open(Route.Calendar) },
         onRetry = { vm.refresh(force = true) },
+        onRank = vm::rank,
+        onSoon = { e ->
+            if (e.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
+            else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
+        },
     )
 }
 
@@ -219,38 +254,18 @@ fun RequestsContent(
     onDownloads: () -> Unit,
     onCalendar: () -> Unit,
     onRetry: () -> Unit,
+    onRank: (String) -> Unit = {},
+    onSoon: (at.romeserver.nativ.data.CalEntry) -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    // Startbild genau wie auf der Startseite
-    val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
-    // oben: gerade beliebt, mit Bild, noch nicht da und nicht angefragt (+ fragt gleich an)
-    val heroItems = remember(st.trending) { st.trending.orEmpty().filter { it.hinter != null && it.status.isEmpty() && it.jf == null }.take(6) }
-    val heroKeys = remember(heroItems) { heroItems.map { it.art + it.tmdb }.toSet() }
     val list = rememberLazyListState()
-    val warmSeerr = LocalSeerrWarm.current
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
-            if (seerrOn) item(key = "hero") {
-                if (heroItems.isNotEmpty()) {
-                    val spots = remember(heroItems) { heroItems.map { it.spot() } }
-                    at.romeserver.nativ.feature.home.Spotlight(
-                        spots, spotH, modifier = Modifier.padding(bottom = 14.dp),
-                        onOpen = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onItem) },
-                        onPlay = { s -> heroItems.firstOrNull { it.art + ":" + it.tmdb == s.id }?.let(onAdd) },
-                        action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
-                        onSettle = { sp -> heroItems.firstOrNull { it.art + ":" + it.tmdb == sp.id }?.let { warmSeerr(it.art, it.tmdb, it.hinter, it.poster) } },
-                    )
-                } else {
-                    // Platz des Startbilds – nichts springt, wenn die Liste kommt
-                    Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().height(spotH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
-                }
-            } else item(key = "top") { Spacer(Modifier.height(top + 72.dp)) }
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 74.dp, bottom = bottom + BarSpace + 16.dp)) {
             // Hinweise statt Inhalt
             when {
                 st.down -> item(key = "down") {
@@ -270,32 +285,75 @@ fun RequestsContent(
                     RsText("Dein Konto ist noch nicht mit Seerr verbunden – melde dich einmal bei Seerr mit deinem Jellyfin-Konto an, dann kannst du hier anfragen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, maxLines = 4)
                 }
             }
-            // 1) Anfragen – eine Reihe, neueste zuerst; der Stand steht auf dem Bild
+            // 1) Rangliste „Gerade angesagt“ mit großen Zahlen – Filme oder Serien
+            if (seerrOn) item(key = "rank") {
+                val l = if (st.rank == "serie") st.rankSerien else st.rankFilme
+                Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RsText("Gerade angesagt", Rs.type.sectionTitle, c.text, Modifier.weight(1f))
+                        Chip("Filme", st.rank != "serie") { onRank("film") }
+                        Spacer(Modifier.width(8.dp))
+                        Chip("Serien", st.rank == "serie") { onRank("serie") }
+                    }
+                    // fester Platz: kommt die Liste oder wird umgeschaltet, springt nichts
+                    androidx.compose.animation.AnimatedContent(
+                        l, contentKey = { st.rank + (it?.size ?: -1) },
+                        transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 60)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) },
+                        label = "rang",
+                    ) { items ->
+                        if (items == null) Row(Modifier.padding(horizontal = 15.dp).height(186.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            repeat(3) { Box(Modifier.padding(start = 52.dp).width(120.dp).height(180.dp).clip(RsShapes.card).background(c.surface)) }
+                        } else androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) { itemsIndexed(items, key = { _, x -> x.art + x.tmdb }) { i, x -> RankCard(i + 1, x) { onItem(x) } } }
+                    }
+                }
+            }
+            // 2) Für dich – mit Begründung je Karte
+            st.fy?.items?.takeIf { it.isNotEmpty() }?.let { l ->
+                item(key = "fy") {
+                    Shelf("Für dich", l, key = { it.art + it.tmdb }, caption = st.fy.why) { x ->
+                        SeerrCard(x, 142.dp, note = st.fy.wegen[x.art + x.tmdb]?.let { "wie „$it“" }) { onItem(x) }
+                    }
+                }
+            }
+            // 3) Demnächst – neue Folgen und Angefragtes; „Alle“ öffnet den Kalender
+            st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
+                item(key = "soon") { Shelf("Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
+            }
+            // 4) eigene Anfragen (Admins: die letzten) – der Stand steht auf dem Bild
             if (rq != null) item(key = "req") {
                 Shelf(
                     if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
                     caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet" else "$it warten" }, onAll = onAllRequests,
                 ) { r -> RequestCard(r, 240.dp, showWho = rq.alle) { onRequest(r) } }
             } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
-            // 2) gerade beliebt (ohne die Titel oben im Startbild)
-            val tr = st.trending
-            if (tr != null) item(key = "trending") {
-                Shelf("Gerade beliebt", tr.filter { it.art + it.tmdb !in heroKeys }, key = { it.art + it.tmdb }, onAll = { onList("trending", "Gerade beliebt") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
-            } else if (seerrOn) item(key = "sk1") { ShelfSkeleton() }
-            // 3) Für dich
-            st.fy?.items?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "fy") { Shelf("Für dich", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
-            st.kino?.let { l -> item(key = "kino") { Shelf("Bald im Kino", l, key = { it.art + it.tmdb }, onAll = { onList("kino", "Bald im Kino") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
-            st.tvbald?.let { l -> item(key = "tvbald") { Shelf("Bald neue Serien", l, key = { it.art + it.tmdb }, onAll = { onList("tvbald", "Bald neue Serien") }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } } }
+            // 5) Am besten bewertet und das Lieblingsgenre – mehr nicht
+            st.top?.takeIf { it.isNotEmpty() }?.let { l ->
+                item(key = "top") { Shelf("Am besten bewertet", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            }
+            st.fy?.gen?.let { g ->
+                item(key = "gen") { Shelf("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
+            }
+            // 6) Stöbern: Genres und Sender in einer ruhigen Reihe
             val g = st.genres
-            val s = st.sender
-            g?.film?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gf") { GenreShelf("Film-Genres", l) { x -> onList("gf-${x.id}", x.name) } } }
-            g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
-            s?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("st-${x.id}", x.name) } } } }
-            s?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
+            val snd = st.sender
+            val genres = g?.film.orEmpty()
+            val logos = snd?.sender.orEmpty().take(12)
+            if (genres.isNotEmpty() || logos.isNotEmpty()) item(key = "browse") {
+                val cols = remember(genres) { at.romeserver.nativ.data.genreColors(genres.map { it.name }) }
+                Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
+                    at.romeserver.nativ.design.SectionHeader("Stöbern")
+                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(genres, key = { _, x -> "g" + x.id }) { i, x -> GenreTile(x, 200.dp, cols[i]) { onList("gf-${x.id}", x.name) } }
+                        items(logos, key = { "n" + it.id }) { x -> LogoTile(x, 200.dp) { onList("nw-${x.id}", x.name) } }
+                    }
+                }
+            }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
         val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
-        val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
+        val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
         Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.92f), bg.copy(alpha = 0f)))))
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -304,9 +362,7 @@ fun RequestsContent(
             }
             Spacer(Modifier.width(12.dp))
             // Titel nur, solange kein Bild dahinter liegt (wie die anderen Bereiche)
-            androidx.compose.animation.AnimatedVisibility(past || !seerrOn, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160))) {
-                RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
-            }
+            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 22.sp), c.text)
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))

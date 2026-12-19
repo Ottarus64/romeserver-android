@@ -479,8 +479,17 @@ class ScreensTest {
             seerrRow.drop(2), "Aus dem, was du schaust",
             listOf(at.romeserver.nativ.feature.requests.ForYou.Because("Dune", "film", seerrRow.reversed())),
             at.romeserver.nativ.feature.requests.ForYou.TopGenre(878, "Science-Fiction", "gf-878", seerrRow),
+            seerrRow.drop(2).associate { (it.art + it.tmdb) to "Severance" },
         ),
         activeDownloads = 2,
+        rankFilme = (1..10).map { si(it + 200, listOf("Dune: Part Three", "Sinners", "Weapons", "Nosferatu", "Conclave", "Anora", "Flow", "Wicked", "Gladiator II", "The Brutalist")[it - 1], st = if (it == 3) "verfuegbar" else "") },
+        rankSerien = seerrRow,
+        soon = listOf(
+            at.romeserver.nativ.data.CalEntry("e1", Kind.EPISODE, "Severance", "S3:E1 · Hallo, Ms. Cobel", "img://24", java.time.LocalDate.now()),
+            at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", java.time.LocalDate.now().plusDays(1)),
+            at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
+        ),
+        top = seerrRow.reversed(),
     )
 
     @Composable private fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(

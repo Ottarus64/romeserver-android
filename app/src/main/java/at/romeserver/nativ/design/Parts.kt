@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,7 +98,11 @@ fun CircleButton(
     val c = Rs.colors
     // mit eigener Farbe (Gesehen grün, Merkliste gold): das Zeichen trägt sie immer, an = zarte Fläche in derselben Farbe
     val bg by androidx.compose.animation.animateColorAsState(
-        if (active) (tint ?: c.accent).copy(alpha = 0.22f) else c.button, androidx.compose.animation.core.tween(200), label = "fläche",
+        when { dot -> ShuffleUnseenTint.copy(alpha = 0.16f); active -> (tint ?: c.accent).copy(alpha = 0.22f); else -> c.button },
+        androidx.compose.animation.core.tween(200), label = "fläche",
+    )
+    val fg by androidx.compose.animation.animateColorAsState(
+        if (dot) ShuffleUnseenTint else tint ?: if (active) c.accentText else c.text, androidx.compose.animation.core.tween(200), label = "zeichen",
     )
     Box(
         modifier
@@ -107,8 +112,8 @@ fun CircleButton(
             .rsPressable(null, onLong, onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = label, tint = tint ?: if (active) c.accentText else c.text, modifier = Modifier.size(size * 0.48f))
-        ShuffleDot(dot, Modifier.align(Alignment.Center).offset(x = size * 0.2f, y = -size * 0.2f), size * 0.2f)
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(size * 0.48f))
+        ShuffleDot(dot, Modifier.align(Alignment.Center).offset(x = size * 0.22f, y = -size * 0.22f), size * 0.36f)
     }
 }
 
@@ -264,13 +269,20 @@ fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boole
     }
 }
 
-/** Punkt am Zufallszeichen: taucht weich auf und verschwindet weich (kein Springen beim Umschalten) */
+/** Zufall nur aus Ungesehenem: gelb – deutlich anders als Gesehen (grün) und Merkliste (gold, wärmer) */
+val ShuffleUnseenTint = Color(0xFFFFD84D)
+
+/**
+ * Marke am Zufallszeichen für „nur ungesehene“: kleines durchgestrichenes Auge in Gelb (= Gesehenes ausgelassen).
+ * Taucht weich auf und verschwindet weich (kein Springen beim Umschalten).
+ */
 @Composable
 fun ShuffleDot(on: Boolean, modifier: Modifier, size: Dp) {
     val c = Rs.colors
-    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.spring(0.6f, 500f), label = "punkt")
+    val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.spring(0.6f, 500f), label = "auge")
     if (k > 0.01f) Box(
         modifier.size(size).graphicsLayer { scaleX = k; scaleY = k; alpha = k.coerceAtMost(1f) }
-            .clip(CircleShape).background(c.button).padding(size * 0.18f).clip(CircleShape).background(c.accentFill),
-    )
+            .clip(CircleShape).background(c.bg).padding(size * 0.1f).clip(CircleShape).background(ShuffleUnseenTint),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.VisibilityOff, null, tint = Color(0xFF2A2300), modifier = Modifier.size(size * 0.6f)) }
 }

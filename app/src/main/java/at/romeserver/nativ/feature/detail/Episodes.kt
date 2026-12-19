@@ -367,9 +367,11 @@ fun SeasonHead(
 @Composable
 private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit, dot: Boolean = false, onLong: (() -> Unit)? = null) {
     val c = Rs.colors
-    Box(Modifier.size(34.dp).clip(CircleShape).background(c.button).rsPressable(null, onLong, onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = c.accentText, modifier = Modifier.size(18.dp))
-        at.romeserver.nativ.design.ShuffleDot(dot, Modifier.offset(x = 7.dp, y = (-7).dp), 8.dp)
+    val bg = androidx.compose.animation.animateColorAsState(if (dot) at.romeserver.nativ.design.ShuffleUnseenTint.copy(alpha = 0.16f) else c.button, androidx.compose.animation.core.tween(200), label = "fläche").value
+    val fg = androidx.compose.animation.animateColorAsState(if (dot) at.romeserver.nativ.design.ShuffleUnseenTint else c.accentText, androidx.compose.animation.core.tween(200), label = "zeichen").value
+    Box(Modifier.size(34.dp).clip(CircleShape).background(bg).rsPressable(null, onLong, onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = fg, modifier = Modifier.size(18.dp))
+        at.romeserver.nativ.design.ShuffleDot(dot, Modifier.offset(x = 9.dp, y = (-9).dp), 14.dp)
     }
 }
 
