@@ -84,7 +84,7 @@ class TasteViewModel(private val graph: AppGraph) : ViewModel() {
     /** merken und „Für dich“ im Hintergrund neu rechnen; die Empfehlung der Woche darf sich danach neu entscheiden */
     fun save() {
         ForYou.savePicks(graph, _state.value.picked)
-        graph.prefs.edit().remove("anf-woche2").apply()
+        graph.prefs.edit().remove("anf-woche3").apply()
         graph.scope.launch {
             runCatching { ForYou.compute(graph, force = true) }
             graph.tasteChanged.value = System.currentTimeMillis()

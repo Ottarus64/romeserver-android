@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.ManageAccounts
@@ -582,6 +583,10 @@ fun RightsRoute(graph: AppGraph, back: () -> Unit) {
     RightsContent(st, onStandard = vm::standard, onPerson = vm::person, onAnfragen = vm::anfragen, back = back)
 }
 
+/**
+ * Berechtigungen: oben die Personen (das, was man am häufigsten ändert), jede mit zwei Marken – Downloads und Anfragen –,
+ * aufgeklappt zwei klar getrennte Blöcke. Ganz unten die Vorgabe für alle ohne eigene Einstellung.
+ */
 @Composable
 fun RightsContent(
     st: RightsState, onStandard: (RsRechte) -> Unit, onPerson: (RsPerson, RsRechte?) -> Unit,
@@ -592,63 +597,67 @@ fun RightsContent(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val r = st.r
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = 15.dp, end = 15.dp)) {
-        item(key = "head") { PageHead("Wer darf was", "Downloads und Anfragen je Person", back, Modifier.padding(bottom = 18.dp)) }
+        item(key = "head") { PageHead("Berechtigungen", "Downloads und Anfragen", back, Modifier.padding(bottom = 18.dp)) }
         if (r == null) {
             item(key = "x") { if (st.err != null) EmptyNote(title = "Nicht erreichbar", text = st.err) else Box(Modifier.fillMaxWidth().height(220.dp).clip(RsShapes.card).background(c.surface)) }
             return@LazyColumn
         }
-        item(key = "std") {
-            RsText("FÜR ALLE", Rs.type.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), c.textDim, Modifier.padding(bottom = 8.dp, start = 4.dp))
-            Column(Modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
-                RsText("Standard", Rs.type.button.copy(fontSize = 16.sp), c.text)
-                RsText("Gilt für alle ohne eigene Rechte", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                RightsEditor(r.standard, onStandard)
-            }
-            RsText("PERSONEN", Rs.type.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), c.textDim, Modifier.padding(top = 22.dp, bottom = 8.dp, start = 4.dp))
-        }
+        item(key = "pl") { SectionLabel("PERSONEN", Modifier.padding(start = 4.dp)) }
         items(r.personen, key = { it.id }) { p ->
-            // zugeklappt nur Name und Kurzfassung – aufgeklappt Downloads und Anfragen getrennt
             var open by remember(p.id) { mutableStateOf(p.id == startOpen) }
             val turn by animateFloatAsState(if (open) 180f else 0f, tween(220), label = "pfeil")
             Column(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).animateContentSize(tween(220))) {
                 Row(Modifier.fillMaxWidth().rsPressable { open = !open }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                         RsText(p.name.take(1).uppercase(), Rs.type.button, c.accentText)
+                        if (p.bild != null) RsImage(p.bild, Modifier.fillMaxSize(), ground = false)
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        RsText(p.name, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
-                        RsText(rightsSummary(p), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
+                        RsText(p.name, Rs.type.button.copy(fontSize = 16.sp), c.text)
+                        Row(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            RightsTag(Icons.Rounded.Download, dlLabel(p))
+                            p.anfragen?.let { RightsTag(Icons.Rounded.Add, reqLabel(it)) }
+                        }
                     }
                     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = c.textDim)
                 }
                 if (open) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) {
-                    SectionLabel("DOWNLOADS")
-                    if (p.admin) RsText("Admin: alle Rechte bei Downloads", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
-                    else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MiniChip("Wie Standard", !p.eigen) { if (p.eigen) onPerson(p, null) }
-                            MiniChip("Eigene", p.eigen) { if (!p.eigen) onPerson(p, p.rechte) }
+                    RightsBlock("Downloads") {
+                        if (p.admin) RsText("Admin – hat bei Downloads alle Rechte.", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                        else {
+                            ChoiceLine("Einstellung", listOf("std" to "Vorgabe", "eigen" to "Eigene"), if (p.eigen) "eigen" else "std") { k ->
+                                if (k == "std" && p.eigen) onPerson(p, null) else if (k == "eigen" && !p.eigen) onPerson(p, p.rechte)
+                            }
+                            if (p.eigen) RightsEditor(p.rechte) { onPerson(p, it) }
                         }
-                        if (p.eigen) RightsEditor(p.rechte) { onPerson(p, it) }
                     }
                     val a = p.anfragen
-                    if (a != null) {
-                        SectionLabel("ANFRAGEN", Modifier.padding(top = 18.dp))
-                        if (a.seerrAdmin) RsText("Seerr-Admin: alle Rechte", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
+                    if (a != null) RightsBlock("Anfragen", Modifier.padding(top = 12.dp)) {
+                        if (a.seerrAdmin) RsText("Seerr-Admin – hat bei Anfragen alle Rechte.", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                         else {
-                            if (!a.da) RsText("Noch kein Seerr-Konto, wird beim ersten Recht angelegt", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
-                            ToggleLine("Anfragen", "Filme und Serien wünschen", a.anfragen) { onAnfragen(p, a.copy(anfragen = !a.anfragen, auto = a.auto && !a.anfragen)) }
-                            ToggleLine("Automatisch genehmigt", "Ohne Freigabe sofort laden", a.auto) { onAnfragen(p, a.copy(auto = !a.auto, anfragen = a.anfragen || !a.auto)) }
-                            ToggleLine("In 4K anfragen", "Wenn ein 4K-Server eingerichtet ist", a.vierk) { onAnfragen(p, a.copy(vierk = !a.vierk)) }
-                            ToggleLine("Anfragen verwalten", "Genehmigen, ablehnen, löschen", a.verwalten) { onAnfragen(p, a.copy(verwalten = !a.verwalten)) }
+                            if (!a.da) RsText("Noch kein Seerr-Konto. Es wird beim ersten Recht angelegt.", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(bottom = 8.dp))
+                            // drei Stufen statt zwei Schalter, die voneinander abhängen
+                            val lvl = when { !a.anfragen -> "aus"; a.auto -> "sofort"; else -> "freigabe" }
+                            ChoiceLine("Anfragen", listOf("aus" to "Nein", "freigabe" to "Mit Freigabe", "sofort" to "Sofort"), lvl, segment = 96.dp) { k ->
+                                onAnfragen(p, a.copy(anfragen = k != "aus", auto = k == "sofort"))
+                            }
+                            SwitchLine("In 4K anfragen", a.vierk) { onAnfragen(p, a.copy(vierk = !a.vierk)) }
+                            SwitchLine("Anfragen anderer verwalten", a.verwalten) { onAnfragen(p, a.copy(verwalten = !a.verwalten)) }
                         }
                     }
                 }
             }
         }
+        item(key = "std") {
+            SectionLabel("VORGABE", Modifier.padding(top = 18.dp, start = 4.dp))
+            Column(Modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
+                RsText("Downloads für alle ohne eigene Einstellung", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(bottom = 4.dp))
+                RightsEditor(r.standard, onStandard)
+            }
+        }
         if (r.seerr == null) item(key = "alt") {
-            RsText("Anfrage-Rechte je Person brauchen den neuen Vermittler (rs-api 0.11).", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 6.dp, start = 4.dp))
+            RsText("Anfrage-Rechte brauchen rs-api 0.11 oder neuer.", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 10.dp, start = 4.dp))
         }
     }
 }
@@ -657,29 +666,69 @@ fun RightsContent(
 private fun SectionLabel(t: String, modifier: Modifier = Modifier) =
     RsText(t, Rs.type.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), Rs.colors.textDim, modifier.padding(bottom = 8.dp))
 
-/** Kurzfassung unter dem Namen: Downloads · Anfragen */
-private fun rightsSummary(p: RsPerson): String {
-    val dl = if (p.admin) "Admin" else if (p.eigen) "Eigene Rechte" else "Wie Standard"
-    val a = p.anfragen ?: return dl
-    val an = when {
-        a.seerrAdmin -> "Anfragen: alles"
-        !a.anfragen -> "keine Anfragen"
-        a.auto -> "fragt an, sofort genehmigt"
-        else -> "darf anfragen"
+/** kleine Marke unter dem Namen: Zeichen + Stand */
+@Composable
+private fun RightsTag(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val c = Rs.colors
+    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(c.surface2).padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = c.textDim, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(4.dp))
+        RsText(text, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 15.sp), c.text.copy(alpha = 0.85f))
     }
-    return "$dl · $an"
+}
+
+private fun dlLabel(p: RsPerson): String = when {
+    p.admin -> "Alle Rechte"
+    !p.eigen -> "Vorgabe"
+    else -> when (p.rechte.downloads) { "alle" -> "Sieht alle"; "eigene" -> "Sieht eigene"; else -> "Keine" }
+}
+
+private fun reqLabel(a: RsAnfrageRechte): String = when {
+    a.seerrAdmin -> "Alle Rechte"
+    !a.anfragen -> "Keine"
+    a.auto -> "Sofort"
+    else -> "Mit Freigabe"
+}
+
+/** Block mit Überschrift und etwas dunklerem Grund – Downloads und Anfragen deutlich getrennt */
+@Composable
+private fun RightsBlock(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val c = Rs.colors
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.surface2).padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)) {
+        RsText(title, Rs.type.button.copy(fontSize = 15.sp), c.text, Modifier.padding(bottom = 8.dp))
+        content()
+    }
+}
+
+/** Wahl aus wenigen Stufen: Name links, Schieber rechts (wie „Filme | Serien“) */
+@Composable
+private fun ChoiceLine(title: String, options: List<Pair<String, String>>, selected: String, segment: androidx.compose.ui.unit.Dp = 84.dp, onPick: (String) -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        RsText(title, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(bottom = 6.dp))
+        at.romeserver.nativ.design.Segmented(options, selected, onPick, segment = segment)
+    }
+}
+
+/** Schalterzeile ohne eigenen Kasten (liegt schon im Block) */
+@Composable
+private fun SwitchLine(title: String, on: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().rsPressable(onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText(title, Rs.type.body.copy(fontSize = 15.sp), c.text, Modifier.weight(1f))
+        val x by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "an")
+        Box(Modifier.width(44.dp).height(26.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4C55), c.accentFill, x))) {
+            Box(Modifier.padding(start = 3.dp + 18.dp * x, top = 3.dp).size(20.dp).clip(CircleShape).background(Color.White))
+        }
+    }
 }
 
 @Composable
 private fun RightsEditor(r: RsRechte, onChange: (RsRechte) -> Unit) {
-    val c = Rs.colors
-    RsText("Downloads sehen", Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.textDim, Modifier.padding(top = 12.dp, bottom = 6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("aus" to "Keine", "eigene" to "Eigene", "alle" to "Alle").forEach { (k, l) -> MiniChip(l, r.downloads == k) { onChange(r.copy(downloads = k)) } }
-    }
-    ToggleLine("Steuern", "Pausieren, fortsetzen, löschen", r.steuern) { onChange(r.copy(steuern = !r.steuern)) }
-    ToggleLine("NZB hinzufügen", "Dateien und Links an SABnzbd", r.nzb) { onChange(r.copy(nzb = !r.nzb)) }
-    ToggleLine("Suchen lassen", "Sonarr/Radarr gezielt suchen", r.suchen) { onChange(r.copy(suchen = !r.suchen)) }
-    ToggleLine("Links zu Sonarr/Radarr", "Einträge dort öffnen", r.links) { onChange(r.copy(links = !r.links)) }
+    ChoiceLine("Downloads sehen", listOf("aus" to "Keine", "eigene" to "Eigene", "alle" to "Alle"), r.downloads) { onChange(r.copy(downloads = it)) }
+    SwitchLine("Pausieren und löschen", r.steuern) { onChange(r.copy(steuern = !r.steuern)) }
+    SwitchLine("NZB-Dateien hinzufügen", r.nzb) { onChange(r.copy(nzb = !r.nzb)) }
+    SwitchLine("Suche in Sonarr/Radarr starten", r.suchen) { onChange(r.copy(suchen = !r.suchen)) }
+    SwitchLine("Sonarr/Radarr öffnen", r.links) { onChange(r.copy(links = !r.links)) }
 }
 

@@ -282,8 +282,11 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         val trend = (st.rankFilme.orEmpty().withIndex() + st.rankSerien.orEmpty().withIndex()).associate { (i, x) -> x.art + x.tmdb to i }
         // Kandidaten: angesagt, neu oder ein echter Klassiker (≥ 7,8 bei vielen Stimmen) – eine alte Sitcom, die nur zur
         // Watch-History passt, ist keine „Empfehlung der Woche“ (dafür gibt es „Für dich“)
-        fun worthy(x: SeerrItem) = (x.art + x.tmdb) in trend || fresh(x) > 0 || ((x.bewertung ?: 0.0) >= 7.8 && x.stimmen >= 1000)
-        val pool = (st.fy?.items.orEmpty().take(20) + st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && worthy(it) }.distinctBy { it.art + it.tmdb }
+        // Kandidaten: vor allem „Für dich“ (eigene Vorlieben, beste zuerst); Trends nur, wenn sie auch persönlich passen –
+        // oder als Ersatz, solange es noch nichts Persönliches gibt. Uralt (älter als 25 Jahre) kommt nicht nach oben.
+        fun recentEnough(x: SeerrItem) = (x.jahr?.take(4)?.toIntOrNull() ?: year) >= year - 25
+        val mine = st.fy?.items.orEmpty().take(12).filter { ok(it) && recentEnough(it) }
+        val pool = mine.ifEmpty { (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter(::ok) }.distinctBy { it.art + it.tmdb }
         fun score(x: SeerrItem): Double {
             val k = x.art + x.tmdb
             val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
@@ -291,7 +294,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             val q = if (x.stimmen >= 100) (((x.bewertung ?: 0.0) - 6.0) / 3.0).coerceIn(0.0, 1.0) else 0.0
             // englischer Inhaltstext = keine deutsche Fassung bei TMDB → eher nicht ganz oben zeigen
             val de = if (looksEnglish(x.text)) -0.15 else 0.0
-            return 0.4 * p + 0.3 * t + 0.15 * q + 0.15 * fresh(x) + de + if (p > 0 && t > 0) 0.15 else 0.0
+            return 0.6 * p + 0.12 * t + 0.1 * q + 0.18 * fresh(x) + de
         }
         fun why(x: SeerrItem): String {
             val k = x.art + x.tmdb
@@ -306,9 +309,9 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         var out = st
         // gewählt wird erst, wenn die Trends da sind (sonst gewönne für die ganze Woche, was zufällig zuerst geladen war)
         if (pool.isNotEmpty() && st.rankFilme != null) {
-            val saved = graph.prefs.getString("anf-woche2", null)?.split('|')
+            val saved = graph.prefs.getString("anf-woche3", null)?.split('|')
             val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> pool.firstOrNull { it.art == art && it.tmdb.toString() == id } }
-            val x = keep ?: pool.maxBy(::score).also { graph.prefs.edit().putString("anf-woche2", "$week|${it.art}|${it.tmdb}").apply() }
+            val x = keep ?: pool.maxBy(::score).also { if (mine.isNotEmpty()) graph.prefs.edit().putString("anf-woche3", "$week|${it.art}|${it.tmdb}").apply() }
             out = out.copy(pick = x, pickWhy = why(x))
         }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
@@ -417,8 +420,6 @@ fun RequestsContent(
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val heroH = (screenH * 0.54f).coerceIn(440.dp, 580.dp)
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
@@ -432,8 +433,9 @@ fun RequestsContent(
                     transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) },
                     label = "woche",
                 ) { x ->
-                    if (x != null) WeekHero(x, null, heroH, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
-                    else Box(Modifier.fillMaxWidth().height(heroH).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.surface, c.bg))))
+                    val m = Modifier.padding(start = 15.dp, end = 15.dp, top = top + 74.dp, bottom = 34.dp)
+                    if (x != null) WeekHero(x, m, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
+                    else Box(m.fillMaxWidth().aspectRatio(0.92f).clip(RoundedCornerShape(24.dp)).background(c.surface))
                 }
             } else item(key = "top") { Spacer(Modifier.height(top + 74.dp)) }
             // Hinweise statt Inhalt
@@ -573,9 +575,8 @@ fun RequestsContent(
             snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp) { onList("nw-${x.id}", x.name) } } } }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
-        // deckend, sobald der Inhalt des Bildes unter den Kopf rutscht (nicht erst, wenn das Bild ganz weg ist)
-        val d = androidx.compose.ui.platform.LocalDensity.current
-        val edge = with(d) { (heroH - top - 400.dp).coerceAtLeast(48.dp).toPx() }
+        // der Kopf liegt oben auf dem Seitengrund; sobald etwas darunter rutscht, kommt der Verlauf
+        val edge = with(androidx.compose.ui.platform.LocalDensity.current) { 12.dp.toPx() }
         val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
@@ -590,9 +591,9 @@ fun RequestsContent(
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            // der Name steht nur über dem Bild; weggescrollt bleiben – wie auf der Startseite – nur die Kreise
+            // der Name steht oben auf dem Grund; weggescrollt bleiben – wie auf der Startseite – nur die Kreise
             // (auf dem leichten Verlauf stieß die Schrift sonst mit den Karten darunter zusammen)
-            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp, shadow = androidx.compose.ui.graphics.Shadow(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f), blurRadius = 10f)), androidx.compose.ui.graphics.Color.White, Modifier.graphicsLayer { alpha = 1f - a })
+            RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text, Modifier.graphicsLayer { alpha = 1f - a })
             Spacer(Modifier.weight(1f))
             at.romeserver.nativ.design.HeaderCircle(onClick = onCalendar) {
                 Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(21.dp))
@@ -625,57 +626,44 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
 )
 
 /**
- * „Empfehlung der Woche“ (eigene Gestalt, kein Karussell): ganzes Hintergrundbild, unten weich in die Seite verlaufend.
- * Darauf ein kleines Etikett, Poster neben Titel und Angaben, die Begründung in der Akzentfarbe, drei Zeilen Inhalt und
- * „Anfragen“ gleich dort – Details per Tipp aufs Bild oder den Info-Knopf.
+ * „Top Empfehlung“ als eigene Karte (nicht noch ein Startbild wie auf der Startseite): abgerundet, etwas Rand, das Bild
+ * bewegt sich langsam. Unten auf dem Bild Marke, Titel, Angaben, zwei Zeilen Inhalt und „Anfragen“ – alles in einem Blick.
  */
 @Composable
-fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, onOpen: () -> Unit, onRequest: () -> Unit) {
+fun WeekHero(x: SeerrItem, modifier: Modifier = Modifier, onOpen: () -> Unit, onRequest: () -> Unit) {
     val c = Rs.colors
-    val bg = c.bg
-    // clipToBounds: das langsam gezoomte Bild darf nicht unter die nächste Reihe ragen
-    Box(Modifier.fillMaxWidth().height(height).clipToBounds().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen)) {
-        // das Bild bewegt sich ganz langsam (Ken Burns): 26 s hin, 26 s zurück – lebendig, aber nie unruhig
+    val shape = RoundedCornerShape(24.dp)
+    Box(
+        modifier.fillMaxWidth().aspectRatio(0.92f).shadow(18.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
+            .clip(shape).background(c.surface)
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen),
+    ) {
+        // das Bild bewegt sich ganz langsam (26 s hin, 26 s zurück) – lebendig, aber nie unruhig
         val moving = at.romeserver.nativ.design.LocalAutoPlay.current
         val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
         val z by drift.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26_000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "z")
         at.romeserver.nativ.design.RsImage(
-            x.hinter?.replace("/w780/", "/w1280/"),
-            Modifier.fillMaxSize().graphicsLayer { val zz = if (moving) z else 0.5f; val sc = 1.04f + 0.08f * zz; scaleX = sc; scaleY = sc; translationX = (zz - 0.5f) * 24.dp.toPx() },
+            x.hinter?.replace("/w780/", "/w1280/") ?: x.poster,
+            Modifier.fillMaxSize().graphicsLayer { val zz = if (moving) z else 0.5f; val sc = 1.04f + 0.08f * zz; scaleX = sc; scaleY = sc; translationX = (zz - 0.5f) * 20.dp.toPx() },
         )
-        // oben dunkler für die Knöpfe, unten weich in die Seite
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f), 0.2f to androidx.compose.ui.graphics.Color.Transparent)))
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.25f to androidx.compose.ui.graphics.Color.Transparent, 0.62f to bg.copy(alpha = 0.82f), 0.8f to bg.copy(alpha = 0.97f), 1f to bg)))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 26.dp)) {
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)).padding(start = 9.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = androidx.compose.ui.graphics.Color(0xFFFFD84D), modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(6.dp))
-                RsText("TOP EMPFEHLUNG", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
-            }
-            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
-                Box(
-                    Modifier.width(78.dp).aspectRatio(2f / 3f).shadow(14.dp, RoundedCornerShape(10.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
-                        .clip(RoundedCornerShape(10.dp)).background(c.surface),
-                ) { at.romeserver.nativ.design.RsImage(x.poster, Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(15.dp))
-                Column(Modifier.weight(1f).padding(bottom = 2.dp)) {
-                    RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 3)
-                    val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars()).joinToString("  ·  ")
-                    RsText(meta, Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 19.sp), c.text.copy(alpha = 0.82f), Modifier.padding(top = 6.dp), maxLines = 1)
-                    x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).takeIf { it.isNotEmpty() }?.let {
-                        RsText(it.joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
-                    }
-                }
-            }
-            why?.let { RsText(it, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.accentText, Modifier.padding(top = 16.dp), maxLines = 1) }
-            if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 14.dp), maxLines = 2)
-            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(48.dp), onClick = onRequest)
-                Spacer(Modifier.width(12.dp))
-                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 48.dp, onClick = onOpen)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.28f to androidx.compose.ui.graphics.Color.Transparent, 0.62f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f), 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.92f))))
+        Row(
+            Modifier.align(Alignment.TopStart).padding(14.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)).padding(start = 9.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = androidx.compose.ui.graphics.Color(0xFFFFD84D), modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            RsText("TOP EMPFEHLUNG", Rs.type.cardSub.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+            RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 2)
+            val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString("  ·  ")
+            RsText(meta, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f), Modifier.padding(top = 4.dp), maxLines = 1)
+            if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f), Modifier.padding(top = 10.dp), maxLines = 2)
+            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(46.dp), onClick = onRequest)
+                Spacer(Modifier.width(10.dp))
+                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 46.dp, onClick = onOpen)
             }
         }
     }

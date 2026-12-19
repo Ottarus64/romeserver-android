@@ -513,7 +513,7 @@ private fun UsersPage(
     Spacer(Modifier.height(22.dp))
     if (onRights != null) {
         Section("Rechte")
-        Card(pad = 6.dp) { NavRow(Icons.Rounded.ManageAccounts, Color(0xFF8E6CEF), "Wer darf was", "Downloads und Anfragen je Person", last = true, onClick = onRights) }
+        Card(pad = 6.dp) { NavRow(Icons.Rounded.ManageAccounts, Color(0xFF8E6CEF), "Berechtigungen", "Downloads und Anfragen je Person", last = true, onClick = onRights) }
     }
     Spacer(Modifier.height(4.dp))
     Spacer(Modifier.height(18.dp))
