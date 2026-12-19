@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -497,7 +498,7 @@ fun RequestsContent(
         val past by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
-        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(bg, bg.copy(alpha = 0.92f), bg.copy(alpha = 0f)))))
+        Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to bg, 0.6f to bg.copy(alpha = 0.96f), 1f to bg.copy(alpha = 0f))))
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             at.romeserver.nativ.design.HeaderCircle(onClick = {}) {
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
@@ -564,7 +565,8 @@ fun greeting(h: Int = java.time.LocalTime.now().hour): String = when (h) {
 fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, onOpen: () -> Unit, onRequest: () -> Unit) {
     val c = Rs.colors
     val bg = c.bg
-    Box(Modifier.fillMaxWidth().height(height).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen)) {
+    // clipToBounds: das langsam gezoomte Bild darf nicht unter die nächste Reihe ragen
+    Box(Modifier.fillMaxWidth().height(height).clipToBounds().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onOpen)) {
         // das Bild bewegt sich ganz langsam (Ken Burns): 26 s hin, 26 s zurück – lebendig, aber nie unruhig
         val moving = at.romeserver.nativ.design.LocalAutoPlay.current
         val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")

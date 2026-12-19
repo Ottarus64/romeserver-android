@@ -539,6 +539,21 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
     }
 
+    // der Weg einer Anfrage in allen Stationen
+    @Test fun requestJourney() = shot("83-anfrage-weg") {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                at.romeserver.nativ.feature.requests.JourneyCard(reqs[2], 180.dp, showWho = true, pct = null, eta = null) {}
+                at.romeserver.nativ.feature.requests.JourneyCard(reqs[1], 180.dp, showWho = false, pct = null, eta = null) {}
+            }
+            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                at.romeserver.nativ.feature.requests.JourneyCard(reqs[0], 180.dp, showWho = false, pct = 63.0, eta = 720) {}
+                at.romeserver.nativ.feature.requests.JourneyCard(reqs[3], 180.dp, showWho = false, pct = null, eta = null) {}
+            }
+            at.romeserver.nativ.feature.requests.ArrivedCard(reqs[3], {}, {})
+        }
+    }
+
     @Test fun requestsDown() = shot("43-anfragen-nicht-erreichbar") {
         requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
