@@ -125,6 +125,10 @@ data class RequestsState(
     val soon: List<at.romeserver.nativ.data.CalEntry>? = null,
     /** Am besten bewertet (Filme und Serien abwechselnd) */
     val top: List<SeerrItem>? = null,
+    /** Top bewertet je Art, und welche gezeigt wird („film“/„serie“) */
+    val topFilme: List<SeerrItem>? = null,
+    val topSerien: List<SeerrItem>? = null,
+    val topArt: String = "film",
     /** Empfehlung der Woche und warum */
     val pick: SeerrItem? = null,
     val pickWhy: String? = null,
@@ -166,6 +170,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             dl = rs.peek<RsDownloads>("/downloads")?.first?.eintraege.orEmpty(),
             name = graph.sessions.session.value?.userName.orEmpty(),
             top = l("filme&sort=bewertung")?.let { f -> interleave(f, l("serien&sort=bewertung").orEmpty()) },
+            topFilme = l("filme&sort=bewertung")?.map { it.copy(art = "film") },
+            topSerien = l("serien&sort=bewertung")?.map { it.copy(art = "serie") },
             me = rs.me.value,
             req = rs.peek<RsRequests>(REQ)?.first,
             trending = rs.peek<SeerrList>("/seerr/entdecken?liste=trending")?.first?.ergebnisse,
@@ -213,7 +219,11 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                         val f = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=filme&sort=bewertung") }.getOrNull()?.ergebnisse }
                         val se = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=serien&sort=bewertung") }.getOrNull()?.ergebnisse }
                         val a = f.await(); val b = se.await()
-                        if (a != null || b != null) _state.value = _state.value.copy(top = interleave(a.orEmpty(), b.orEmpty()))
+                        if (a != null || b != null) _state.value = _state.value.copy(
+                            top = interleave(a.orEmpty(), b.orEmpty()),
+                            topFilme = a?.map { it.copy(art = "film") } ?: _state.value.topFilme,
+                            topSerien = b?.map { it.copy(art = "serie") } ?: _state.value.topSerien,
+                        )
                     })
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
@@ -237,6 +247,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
 
     fun rank(r: String) { _state.value = _state.value.copy(rank = r) }
+
+    fun topArt(r: String) { _state.value = _state.value.copy(topArt = r) }
 
     /** Fortschritt der Downloads still nachladen, solange etwas angefragt lädt (alle 5 s, nur bei offener Seite) */
     suspend fun pollDownloads() {
@@ -353,6 +365,7 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onCalendar = { open(Route.Calendar) },
         onRetry = { vm.refresh(force = true) },
         onRank = vm::rank,
+        onTopArt = vm::topArt,
         onSoon = { e ->
             if (e.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
             else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
@@ -393,6 +406,7 @@ fun RequestsContent(
     onCalendar: () -> Unit,
     onRetry: () -> Unit,
     onRank: (String) -> Unit = {},
+    onTopArt: (String) -> Unit = {},
     onSoon: (at.romeserver.nativ.data.CalEntry) -> Unit = {},
     onArrived: (RsRequest) -> Unit = onRequest,
     onDismiss: (RsRequest) -> Unit = {},
@@ -404,7 +418,7 @@ fun RequestsContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
-    val heroH = (screenH * 0.64f).coerceIn(500.dp, 680.dp)
+    val heroH = (screenH * 0.54f).coerceIn(440.dp, 580.dp)
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
@@ -473,25 +487,29 @@ fun RequestsContent(
             } else if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() }
             // „Weil du …“: was oben schon steht (Empfehlung, die ersten von „Für dich“, die Reihe davor), nicht noch einmal
             val seen = HashSet<String>().apply { heroKey?.let(::add); fyItems.take(10).forEach { add(it.art + it.tmdb) } }
-            fy?.weil?.forEachIndexed { i, w ->
-                val l = w.items.filter { seen.add(it.art + it.tmdb) }.takeIf { it.size >= 4 } ?: return@forEachIndexed
-                item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
-            }
-            // 4) was nur deine Bibliothek weiß
             val gp = st.gaps
             val ns = gp?.seasons.orEmpty()
             val rh = gp?.reihen.orEmpty()
+            // Filmreihen: je Reihe eine Karte (da / fehlt), zwischen den „Weil du …“-Reihen – lockert die Poster-Reihen auf
+            var rhDone = rh.isEmpty()
+            val reihen: () -> Unit = {
+                if (!rhDone) { rhDone = true; item(key = "reihen") { Shelf("Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp) { onReihe(r) } } } }
+            }
+            var weilN = 0
+            fy?.weil?.forEachIndexed { i, w ->
+                val l = w.items.filter { seen.add(it.art + it.tmdb) }.takeIf { it.size >= 4 } ?: return@forEachIndexed
+                if (weilN == 1) reihen()
+                weilN++
+                item(key = "weil$i") { Shelf("Weil du „${w.titel}“ gesehen hast", l, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
+            }
+            reihen()
+            // 4) was nur deine Bibliothek weiß
             // neue Staffeln: unter der Karte, bis wohin man sie hat – die Marke oben sagt, was neu ist
             val seasonNote: (LibraryGaps.NewSeason) -> String = { n -> if (n.from <= 2) "Du hast Staffel 1" else "Du hast bis Staffel ${n.from - 1}" }
             if (ns.isNotEmpty()) item(key = "staffeln") {
                 Chapter("Aus deiner Bibliothek", "Neue Staffeln deiner Serien", ns, key = { "ns" + it.item.tmdb }) { n ->
                     SeerrCard(n.item, 142.dp, note = seasonNote(n), badge = if (n.from == n.to) "Neu · S${n.from}" else "Neu · S${n.from}–${n.to}") { onGap(n.item) }
                 }
-            }
-            // Filmreihen: je Reihe eine Karte mit allen Teilen (was da ist, was fehlt) statt loser Poster
-            if (rh.isNotEmpty()) item(key = "reihen") {
-                if (ns.isEmpty()) Chapter("Aus deiner Bibliothek", "Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp) { onReihe(r) } }
-                else Shelf("Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp) { onReihe(r) } }
             }
             // Lieblingsgenre: nur, was viele bewertet haben (sonst stehen kaum bekannte Titel mit 9,0 vorne)
             fy?.gen?.let { g0 -> g0.copy(items = g0.items.filter { it.stimmen >= 500 }) }?.takeIf { it.items.size >= 4 }?.let { g ->
@@ -509,17 +527,33 @@ fun RequestsContent(
                         transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 60)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) },
                         label = "rang",
                     ) { items ->
-                        if (items == null) Row(Modifier.padding(horizontal = 15.dp).height(186.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            repeat(3) { Box(Modifier.padding(start = 52.dp).width(120.dp).height(180.dp).clip(RsShapes.card).background(c.surface)) }
+                        if (items == null) Row(Modifier.padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+                            repeat(3) { Box(Modifier.width(142.dp).aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
                         } else androidx.compose.foundation.lazy.LazyRow(
-                            contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) { itemsIndexed(items, key = { _, x -> x.art + x.tmdb }) { i, x -> RankCard(i + 1, x) { onItem(x) } } }
+                            contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp),
+                        ) { items(items, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } } }
                     }
                 }
             }
             // Top bewertet: nur, was viele bewertet haben und noch nicht da oder angefragt ist
-            st.top?.filter { it.status.isEmpty() && it.jf == null && it.poster != null && it.stimmen >= 1000 }?.takeIf { it.size >= 4 }?.let { l ->
-                item(key = "best") { Shelf("Top bewertet", l.take(20), key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } } }
+            fun best(l: List<SeerrItem>?) = l?.filter { it.status.isEmpty() && it.jf == null && it.poster != null && it.stimmen >= 1000 }?.take(20)
+            val bf = best(st.topFilme)
+            val bs = best(st.topSerien)
+            if ((bf?.size ?: 0) >= 4 || (bs?.size ?: 0) >= 4) item(key = "best") {
+                val kind = if ((st.topArt == "serie" && (bs?.size ?: 0) >= 4) || (bf?.size ?: 0) < 4) "serie" else "film"
+                Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
+                    ChapterHeader("Bestenliste", "Top bewertet") {
+                        Box(Modifier.padding(bottom = 2.dp)) { at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onTopArt) }
+                    }
+                    androidx.compose.animation.AnimatedContent(
+                        kind, transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, 60)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) },
+                        label = "best",
+                    ) { k ->
+                        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+                            items((if (k == "serie") bs else bf).orEmpty(), key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp, note = x.stars()) { onItem(x) } }
+                        }
+                    }
+                }
             }
             // 6) Demnächst – alles davon steht auch im Kalender
             st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
@@ -541,7 +575,7 @@ fun RequestsContent(
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
         // deckend, sobald der Inhalt des Bildes unter den Kopf rutscht (nicht erst, wenn das Bild ganz weg ist)
         val d = androidx.compose.ui.platform.LocalDensity.current
-        val edge = with(d) { (heroH - top - 460.dp).coerceAtLeast(48.dp).toPx() }
+        val edge = with(d) { (heroH - top - 400.dp).coerceAtLeast(48.dp).toPx() }
         val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
@@ -619,16 +653,16 @@ fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, on
             ) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = androidx.compose.ui.graphics.Color(0xFFFFD84D), modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                RsText("EMPFEHLUNG DER WOCHE", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
+                RsText("TOP EMPFEHLUNG", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
             }
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
                 Box(
-                    Modifier.width(92.dp).aspectRatio(2f / 3f).shadow(14.dp, RoundedCornerShape(10.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
+                    Modifier.width(78.dp).aspectRatio(2f / 3f).shadow(14.dp, RoundedCornerShape(10.dp), ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)
                         .clip(RoundedCornerShape(10.dp)).background(c.surface),
                 ) { at.romeserver.nativ.design.RsImage(x.poster, Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(15.dp))
                 Column(Modifier.weight(1f).padding(bottom = 2.dp)) {
-                    RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 3)
+                    RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 3)
                     val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars()).joinToString("  ·  ")
                     RsText(meta, Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 19.sp), c.text.copy(alpha = 0.82f), Modifier.padding(top = 6.dp), maxLines = 1)
                     x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).takeIf { it.isNotEmpty() }?.let {
@@ -637,11 +671,11 @@ fun WeekHero(x: SeerrItem, why: String?, height: androidx.compose.ui.unit.Dp, on
                 }
             }
             why?.let { RsText(it, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.accentText, Modifier.padding(top = 16.dp), maxLines = 1) }
-            if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 16.dp), maxLines = 3)
-            Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(52.dp), onClick = onRequest)
+            if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = if (why != null) 4.dp else 14.dp), maxLines = 2)
+            Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, Modifier.weight(1f).height(48.dp), onClick = onRequest)
                 Spacer(Modifier.width(12.dp))
-                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 52.dp, onClick = onOpen)
+                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 48.dp, onClick = onOpen)
             }
         }
     }

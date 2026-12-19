@@ -495,6 +495,8 @@ class ScreensTest {
             at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
         ),
         top = seerrRow.map { it.copy(status = "", stimmen = 4000) }.reversed(),
+        topFilme = seerrRow.map { it.copy(status = "", stimmen = 4000, art = "film") },
+        topSerien = seerrRow.reversed().map { it.copy(status = "", stimmen = 4000, art = "serie") },
         pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
         pickWhy = "Gerade angesagt – und passt zu „Severance“",
         name = "Romeo Beispiel",

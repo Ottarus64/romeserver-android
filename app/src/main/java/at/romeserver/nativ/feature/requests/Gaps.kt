@@ -28,7 +28,7 @@ object LibraryGaps {
     @Serializable data class Result(val seasons: List<NewSeason> = emptyList(), val films: List<Missing> = emptyList(), val reihen: List<Reihe> = emptyList())
     @Serializable private data class Stored(val user: String, val t: Long, val r: Result)
 
-    private const val KEY = "rs-luecken2"
+    private const val KEY = "rs-luecken3"
     private const val TTL = 12 * 3600_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
@@ -70,20 +70,30 @@ object LibraryGaps {
                     }
                 }.awaitAll().filterNotNull()
             }
-            // Filmreihen: je Reihe alle erschienenen Teile (in Reihenfolge); nur Reihen, denen etwas fehlt
+            // Filmreihen, nach Relevanz: Teile, die keiner kennt (wenig Stimmen), zählen nicht; die Reihe muss einem schon
+            // zu einem guten Teil gehören. Gewertet: wie vollständig (fast fertige zuerst), wie bekannt das Fehlende ist und
+            // wie viel man davon hat. Höchstens acht Reihen – die Reihe soll nicht endlos werden.
             val reihen = async {
-                val cols = runCatching { graph.repo.movieCollections(s) }.getOrDefault(emptyList()).take(20)
+                val cols = runCatching { graph.repo.movieCollections(s) }.getOrDefault(emptyList()).take(24)
                 cols.map { (id, _) ->
                     async {
                         gate.withPermit {
                             val c = runCatching { graph.rs.get<SeerrCollection>("/seerr/sammlung/$id") }.getOrNull() ?: return@withPermit null
-                            val parts = c.teile.filter { (it.jahr?.take(4)?.toIntOrNull() ?: 9999) <= year }.sortedBy { it.jahr ?: "9999" }
-                            Reihe(c.id.takeIf { it > 0 } ?: id, shortName(c.name), c.poster, c.hinter, parts).takeIf { r -> r.missing.isNotEmpty() && r.have > 0 }
+                            val parts = c.teile.filter { t ->
+                                val released = (t.jahr?.take(4)?.toIntOrNull() ?: 9999) <= year
+                                val have = t.jf != null || t.status.isNotEmpty()
+                                released && (have || (t.stimmen >= 300 && t.poster != null))
+                            }.sortedBy { it.jahr ?: "9999" }
+                            Reihe(c.id.takeIf { it > 0 } ?: id, shortName(c.name), c.poster, c.hinter, parts)
+                                .takeIf { r -> r.missing.isNotEmpty() && r.have > 0 && r.have.toDouble() / r.teile.size >= 0.3 && r.teile.size <= 15 }
                         }
                     }
                 }.awaitAll().filterNotNull()
-                    // fast vollständige zuerst (da fehlt nur noch wenig), dann die bekannteren
-                    .sortedWith(compareBy<Reihe> { it.missing.size }.thenByDescending { r -> r.teile.sumOf { it.beliebt } })
+                    .sortedByDescending { r ->
+                        val done = r.have.toDouble() / r.teile.size
+                        val fame = r.missing.maxOf { ForYou.fame(it.stimmen) }
+                        0.5 * done + 0.3 * fame + 0.2 * (r.have.coerceAtMost(3) / 3.0)
+                    }.take(8)
             }
             Result(seasons.await(), emptyList(), reihen.await())
         }
