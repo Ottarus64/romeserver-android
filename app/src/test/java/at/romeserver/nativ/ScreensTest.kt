@@ -872,6 +872,19 @@ class ScreensTest {
         }
     }
 
+    // Zufall: am Anfang der Folge kurz, welche gezogen wurde
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-xxhdpi")
+    fun playerShuffle() = shot("87-player-zufall") {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+            coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            at.romeserver.nativ.player.ShuffleCard(
+                at.romeserver.nativ.player.EpisodeEntry("e7", "s2", "Staffel 2", "S2:E7", "Die Wahl", "img://12", "44 Min.", null, false,
+                    overview = "Mark muss sich entscheiden, wem er noch trauen kann. Im Büro verschwindet eine Akte, und Helly stellt Fragen, die keiner beantworten will."),
+            ) {}
+        }
+    }
+
     @Test fun home() = shot("01-start") {
         HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }

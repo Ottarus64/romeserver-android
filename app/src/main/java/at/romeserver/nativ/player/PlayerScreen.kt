@@ -336,7 +336,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
         MediaSegmentType.OUTRO -> pp.skipOutro
         else -> SkipMode.KNOPF
     }
-    val outroNext = segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed && mode != SkipMode.AUS
+    // nur, wenn die laufende Folge wirklich spielt (direkt nach einem Wechsel passen Stelle/Abschnitte noch zur alten)
+    val outroNext = ctl.settled && segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed && mode != SkipMode.AUS
     // „Automatisch“: einmal je Abschnitt von selbst überspringen (wer zurückspult, darf ihn ansehen); beim Abspann mit
     // nächster Folge gleich weiter (wenn „Nächste Folge automatisch“ an ist)
     var autoDone by remember { mutableStateOf(setOf<Long>()) }
@@ -644,6 +645,18 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             }
         }
 
+        // Zufall: am Anfang jeder Folge kurz zeigen, welche es geworden ist (Nummer, Titel, ein paar Zeilen Inhalt) –
+        // keine „Nächste Folge“, die gibt es nur am Ende. Verschwindet nach 9 s oder sobald die Bedienung kommt.
+        var shown by remember { mutableStateOf<String?>(null) }
+        val picked = ctl.episodes.firstOrNull { it.id == ctl.currentId }?.takeIf { ctl.shuffle > 0 && ctl.settled && shown != ctl.currentId }
+        LaunchedEffect(picked?.id) { val p = picked ?: return@LaunchedEffect; delay(9_000); shown = p.id }
+        AnimatedVisibility(picked != null && !controls && panel == null && menu == null, Modifier.matchParentSize(), enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
+            val e = picked ?: return@AnimatedVisibility
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = uiDim }, contentAlignment = Alignment.BottomStart) {
+                ShuffleCard(e) { shown = e.id }
+            }
+        }
+
         ctl.error?.let { msg ->
             Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 RsText(msg, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), Color.White)
@@ -741,7 +754,8 @@ fun Controls(
             }
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (ui.audioCount > 1) Round(Icons.Rounded.Audiotrack, "Tonspur", 44, bg = false) { onMenu(Menu.AUDIO.ordinal) }
-                if (ui.subtitleCount > 0) Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(Menu.SUBTITLES.ordinal) }
+                // immer da: auch ohne Untertitel lässt sich hier einer suchen
+                Round(Icons.Rounded.Subtitles, "Untertitel", 44, bg = false) { onMenu(Menu.SUBTITLES.ordinal) }
                 Round(Icons.Rounded.Speed, "Geschwindigkeit", 44, bg = false) { onMenu(Menu.SPEED.ordinal) }
                 Round(QualityIcon, "Qualität", 44, bg = false) { onMenu(Menu.QUALITY.ordinal) }
                 Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, bg = false, onClick = onLock)
@@ -852,10 +866,14 @@ private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Uni
     val src = ctl.source
     val version = ctl.tracksVersion   // (gelesen, damit die Auswahl nach einem Spurwechsel neu gezeichnet wird)
     if (version < 0) return
+    // Untertitel: unten „Im Netz suchen …“ – dieselbe Karte zeigt dann Suche und Treffer
+    var searching by remember(m) { mutableStateOf(false) }
+    if (m == Menu.SUBTITLES && searching) { SubtitleSearch(ctl, back = { searching = false }, close = close); return }
     val items: List<Triple<String, Boolean, () -> Unit>> = when (m) {
         Menu.AUDIO -> src?.audioStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Tonspur ${s.index}", s === src?.selectedAudioStream, { ctl.selectAudio(s.index); close() }) }
         Menu.SUBTITLES -> listOf(Triple("Aus", src?.selectedSubtitleStream == null, { ctl.selectSubtitle(-1); close() })) +
-            src?.subtitleStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Untertitel ${s.index}", s === src?.selectedSubtitleStream, { ctl.selectSubtitle(s.index); close() }) }
+            src?.subtitleStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Untertitel ${s.index}", s === src?.selectedSubtitleStream, { ctl.selectSubtitle(s.index); close() }) } +
+            (if (!ctl.fromDevice) listOf(Triple("Im Netz suchen …", false, { searching = true })) else emptyList())
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { v -> Triple(if (v == 1f) "Normal" else "${v.toString().replace('.', ',')}×", abs(ctl.speed - v) < 0.01f, { ctl.changeSpeed(v); close() }) }
         Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.quality, { if (q.bitrate != ctl.quality) ctl.changeQuality(q.bitrate); close() }) }
         Menu.CHAPTERS -> {
@@ -865,6 +883,74 @@ private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Uni
     }
     val title = when (m) { Menu.AUDIO -> "Tonspur"; Menu.SUBTITLES -> "Untertitel"; Menu.SPEED -> "Geschwindigkeit"; Menu.QUALITY -> "Qualität"; Menu.CHAPTERS -> "Kapitel" }
     MenuList(title, items, close)
+}
+
+/**
+ * Untertitel suchen, in derselben Karte wie die Auswahl: Sprache oben (Deutsch/Englisch), darunter die Treffer –
+ * genau passende (gleiche Datei) zuerst, dann die meistgeladenen. Antippen lädt ihn und schaltet ihn gleich ein.
+ */
+@Composable
+private fun SubtitleSearch(ctl: PlayerController, back: () -> Unit, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var lang by remember { mutableStateOf("ger") }
+    var hits by remember { mutableStateOf<List<PlayerController.SubHit>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(lang) {
+        hits = null; err = null
+        ctl.searchSubtitles(lang).onSuccess { hits = it }.onFailure { err = it.message }
+    }
+    Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
+        Column(
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(400.dp).heightIn(max = 320.dp)
+                .clip(RoundedCornerShape(16.dp)).background(Color(0xF2202125)).clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(vertical = 6.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = back), contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+                }
+                RsText("Untertitel suchen", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.6f), Modifier.weight(1f))
+                listOf("ger" to "Deutsch", "eng" to "Englisch").forEach { (k, n) ->
+                    val sel = k == lang
+                    Box(
+                        Modifier.padding(start = 6.dp).height(30.dp).clip(RoundedCornerShape(15.dp)).background(if (sel) Rs.colors.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
+                            .clickable { lang = k }.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { RsText(n, Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), if (sel) Rs.colors.accentText else Color.White) }
+                }
+            }
+            val h = hits
+            when {
+                err != null -> RsText(err!!, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(horizontal = 18.dp, vertical = 14.dp), maxLines = 3)
+                h == null -> Row(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material.CircularProgressIndicator(Modifier.size(18.dp), color = Rs.colors.accentText, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    RsText("Sucht …", Rs.type.cardSub, Color.White.copy(alpha = 0.7f))
+                }
+                h.isEmpty() -> RsText("Nichts gefunden.", Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
+                else -> LazyColumn {
+                    items(h, key = { it.id }) { x ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = busy == null) {
+                                busy = x.id
+                                scope.launch {
+                                    ctl.downloadSubtitle(x).onSuccess { close() }.onFailure { err = it.message }
+                                    busy = null
+                                }
+                            }.padding(horizontal = 18.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                RsText(x.name, Rs.type.body, Color.White, maxLines = 1)
+                                RsText(if (x.exact) "Passt genau · ${x.meta}" else x.meta, Rs.type.cardSub.copy(fontSize = 12.sp), if (x.exact) Rs.colors.accentText else Color.White.copy(alpha = 0.55f), maxLines = 1)
+                            }
+                            if (busy == x.id) androidx.compose.material.CircularProgressIndicator(Modifier.padding(start = 10.dp).size(18.dp), color = Rs.colors.accentText, strokeWidth = 2.dp)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** ruhige dunkle Karte mit Auswahl (unten links, über der Zeitleiste) – Antippen daneben schließt */
@@ -1032,6 +1118,28 @@ private fun NextCard(n: EpisodeEntry, auto: Boolean = true, running: Boolean = t
                     }
                 }
             }
+        }
+    }
+}
+
+/** „Zufällig gewählt“: Bild, Nummer, Titel und Inhalt der Folge, die der Zufall gezogen hat – Antippen schließt */
+@Composable
+internal fun ShuffleCard(e: EpisodeEntry, onClose: () -> Unit) {
+    Row(
+        Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(28.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125))
+            .clickable(onClick = onClose).padding(14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.width(168.dp).height(95.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f))) { RsImage(e.imageUrl, Modifier.fillMaxSize()) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.width(300.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Shuffle, null, tint = Rs.colors.accentText, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                RsText("Zufällig gewählt · ${e.number}", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
+            }
+            RsText(e.title, Rs.type.button, Color.White, Modifier.padding(top = 4.dp), maxLines = 1)
+            e.overview?.takeIf { it.isNotBlank() }?.let { RsText(it, Rs.type.cardSub.copy(lineHeight = 17.sp), Color.White.copy(alpha = 0.72f), Modifier.padding(top = 4.dp), maxLines = 3) }
         }
     }
 }

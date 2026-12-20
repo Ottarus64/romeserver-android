@@ -63,6 +63,8 @@ import org.jellyfin.sdk.api.client.extensions.playStateApi
 import org.jellyfin.sdk.api.client.extensions.trickplayApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.api.client.extensions.subtitleApi
+import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.api.client.extensions.videosApi
 import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -269,6 +271,13 @@ class PlayerController(
     var currentId by mutableStateOf(itemId)
         private set
     var segments by mutableStateOf<List<Segment>>(emptyList())
+        private set
+
+    /**
+     * Die laufende Folge spielt wirklich (nach einem Wechsel erst, wenn das neue Bild läuft). Vorher passen Stelle und
+     * Abschnitte noch zur alten Folge – daraus entstand am Anfang von Folge 2 die Karte „Nächste Folge: 3“.
+     */
+    var settled by mutableStateOf(false)
         private set
     var chapters by mutableStateOf<List<Chapter>>(emptyList())
         private set
@@ -546,6 +555,8 @@ class PlayerController(
 
     /** Datei auf dem Gerät, die gerade läuft (null = vom Server) */
     private var local: java.io.File? = null
+    /** spielt vom Gerät (geladen) – dann gibt es keine Untertitelsuche am Server */
+    val fromDevice: Boolean get() = local != null
 
     /**
      * Download abspielen: Eintrag und Spuren stehen in der Download-Datei, der Server wird nicht gebraucht. Die Stelle zum
@@ -673,6 +684,9 @@ class PlayerController(
     }
 
     fun playEpisode(id: String, resume: Boolean = true) {
+        // Abschnitte und „läuft“ sofort zurücksetzen – nicht erst, wenn die neue Folge geladen ist
+        segments = emptyList()
+        settled = false
         scope.launch {
             reportStopped()
             triedTranscode = false
@@ -751,6 +765,53 @@ class PlayerController(
             graph.lang.learn(currentItem, source?.selectedAudioStream, chosen)
             tracksVersion++
         }
+    }
+
+    /** ein gefundener Untertitel (OpenSubtitles o. Ä. über den Server) */
+    data class SubHit(val id: String, val name: String, val meta: String, val exact: Boolean)
+
+    /**
+     * Untertitel im Netz suchen (Sprache dreistellig, z. B. „ger“/„eng“). Braucht beim Server das Recht „Untertitel
+     * verwalten“ und einen Anbieter wie OpenSubtitles; sonst kommt eine verständliche Meldung statt einer leeren Liste.
+     */
+    suspend fun searchSubtitles(lang: String): Result<List<SubHit>> = runCatching {
+        val id = source?.itemId ?: error("Kein Titel")
+        withContext(Dispatchers.IO) { api.subtitleApi.searchRemoteSubtitles(id, lang).content }
+            .sortedWith(compareByDescending<org.jellyfin.sdk.model.api.RemoteSubtitleInfo> { it.isHashMatch == true }.thenByDescending { it.downloadCount ?: 0 })
+            .take(30)
+            .map { r ->
+                val meta = listOfNotNull(
+                    r.providerName, r.format?.uppercase(), r.downloadCount?.takeIf { it > 0 }?.let { "%,d Downloads".format(java.util.Locale.GERMANY, it) },
+                    if (r.hearingImpaired == true) "für Hörgeschädigte" else null, if (r.forced == true) "nur Fremdsprache" else null,
+                    if (r.machineTranslated == true || r.aiTranslated == true) "maschinell übersetzt" else null,
+                ).joinToString(" · ")
+                SubHit(r.id.orEmpty(), r.name ?: "Untertitel", meta, r.isHashMatch == true)
+            }
+    }.recoverCatching { e ->
+        val code = (e as? org.jellyfin.sdk.api.client.exception.InvalidStatusException)?.status
+        throw IllegalStateException(when (code) { 401, 403 -> "Dein Konto darf keine Untertitel laden (Recht „Untertitel verwalten“ am Server)."; else -> "Suche fehlgeschlagen. Ist am Server ein Untertitel-Anbieter eingerichtet?" })
+    }
+
+    /**
+     * Untertitel laden und gleich einschalten: der Server speichert ihn neben dem Film und liest den Titel neu ein
+     * (dauert ein paar Sekunden) – so lange wird nachgesehen, dann an derselben Stelle mit dem neuen Untertitel weiter.
+     */
+    suspend fun downloadSubtitle(hit: SubHit): Result<Unit> = runCatching {
+        val src = source ?: error("Kein Titel")
+        val id = src.itemId
+        val uid = UUID.fromString(graph.sessions.session.value?.userId ?: error("Nicht angemeldet"))
+        suspend fun subs() = withContext(Dispatchers.IO) {
+            api.userLibraryApi.getItem(itemId = id, userId = uid).content.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }.map { it.index }.toSet()
+        }
+        val before = subs()
+        withContext(Dispatchers.IO) { api.subtitleApi.downloadRemoteSubtitles(id, hit.id) }
+        var fresh: Int? = null
+        repeat(20) {
+            if (fresh == null) { delay(1_000); fresh = (subs() - before).maxOrNull() }
+        }
+        val idx = fresh ?: error("Geladen, aber der Server hat ihn noch nicht eingelesen – gleich noch einmal ins Menü schauen.")
+        restart(audio = src.selectedAudioStreamIndex, sub = idx)
+        Unit
     }
 
     /** Qualität: Höchst-Datenrate setzen (null = Original) und an derselben Stelle neu starten; wird gemerkt */
@@ -858,6 +919,7 @@ class PlayerController(
 
     override fun onIsPlayingChanged(playing: Boolean) {
         isPlaying = playing
+        if (playing && !intro) settled = true
         scope.launch { reportProgress() }
     }
 
