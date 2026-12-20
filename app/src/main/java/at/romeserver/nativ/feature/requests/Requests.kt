@@ -295,8 +295,9 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         // Kandidaten: vor allem „Für dich“ (eigene Vorlieben, beste zuerst); Trends nur, wenn sie auch persönlich passen –
         // oder als Ersatz, solange es noch nichts Persönliches gibt. Uralt (älter als 25 Jahre) kommt nicht nach oben.
         fun recentEnough(x: SeerrItem) = (x.jahr?.take(4)?.toIntOrNull() ?: year) >= year - 25
-        val mine = st.fy?.items.orEmpty().take(12).filter { ok(it) && recentEnough(it) }
-        val pool = mine.ifEmpty { (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter(::ok) }.distinctBy { it.art + it.tmdb }
+        // ganz oben nur, was wirklich taugt: bekannt, gut bewertet (bereinigt um die Stimmen), kein Anime/Fernes, deutscher Text
+        val mine = st.fy?.items.orEmpty().take(12).filter { ok(it) && recentEnough(it) && ForYou.heroWorthy(it) }
+        val pool = mine.ifEmpty { (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && ForYou.heroWorthy(it) } }.distinctBy { it.art + it.tmdb }
         fun score(x: SeerrItem): Double {
             val k = x.art + x.tmdb
             val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
@@ -320,7 +321,10 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         // gewählt wird erst, wenn die Trends da sind (sonst gewönne für die ganze Woche, was zufällig zuerst geladen war)
         if (pool.isNotEmpty() && st.rankFilme != null) {
             val saved = graph.prefs.getString("anf-woche3", null)?.split('|')
-            val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) -> pool.firstOrNull { it.art == art && it.tmdb.toString() == id } }
+            val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) ->
+                // die Wahl der Woche bleibt, solange sie noch unter „Für dich“ oder den Trends steht und taugt
+                (st.fy?.items.orEmpty() + st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).firstOrNull { it.art == art && it.tmdb.toString() == id && ok(it) && ForYou.heroWorthy(it) }
+            }
             val x = keep ?: pool.maxBy(::score).also { if (mine.isNotEmpty()) graph.prefs.edit().putString("anf-woche3", "$week|${it.art}|${it.tmdb}").apply() }
             out = out.copy(pick = x, pickWhy = why(x))
         }

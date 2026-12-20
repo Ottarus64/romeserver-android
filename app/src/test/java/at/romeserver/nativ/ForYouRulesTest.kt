@@ -44,4 +44,11 @@ class ForYouRulesTest {
         )
         assertEquals(listOf(10), at.romeserver.nativ.feature.requests.relevantReleases(l, emptyList()).map { it.tmdb })
     }
+
+    // neue Titel mit wenigen Stimmen: die Bewertung zählt erst, wenn genug abgestimmt haben
+    @Test fun newFewVotesOut() {
+        assertFalse(ForYou.fine(x("2026", 7.4, 350), emptySet(), 2026))
+        assertTrue(ForYou.fine(x("2026", 7.9, 900), emptySet(), 2026))
+    }
+    @Test fun realityOut() = assertFalse(ForYou.fine(SeerrItem(tmdb = 9, titel = "Love Island", jahr = "2024", poster = "p", bewertung = 7.5, stimmen = 3000, genres = listOf(10764)), emptySet(), 2026))
 }
