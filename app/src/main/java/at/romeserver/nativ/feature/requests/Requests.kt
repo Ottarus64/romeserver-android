@@ -567,10 +567,7 @@ fun RequestsContent(
                     }
                 }
             }
-            // 6) Demnächst – alles davon steht auch im Kalender
-            st.soon?.takeIf { it.isNotEmpty() }?.let { l ->
-                item(key = "soon") { Chapter("Kalender", "Demnächst", l.take(20), key = { it.id }, onAll = onCalendar, gap = 14.dp) { e -> UpcomingCard(e, 236.dp) { onSoon(e) } } }
-            }
+            // Demnächst steht nur im Kalender (Knopf oben rechts), nicht zusätzlich als Reihe hier
             // 7) Stöbern wie gehabt
             val g = st.genres
             val snd = st.sender

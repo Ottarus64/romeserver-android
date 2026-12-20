@@ -28,7 +28,7 @@ object ForYou {
     @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?, val weil: List<Because> = emptyList(), val gen: TopGenre? = null, val wegen: Map<String, String> = emptyMap())
     @Serializable private data class Picks(val user: String, val items: List<TasteItem>)
 
-    private const val KEY = "rs-foryou3"
+    private const val KEY = "rs-foryou4"
     private const val PICKS = "rs-geschmack"
     // öfter frisch: nach 90 Minuten neu (und gleich nach einem fertig geschauten Titel, siehe Anfragen)
     private const val TTL = 90 * 60_000L
@@ -59,8 +59,20 @@ object ForYou {
         if (k in own || x.status.isNotEmpty() || x.jf != null || x.poster == null) return false
         val y = x.jahr?.take(4)?.toIntOrNull() ?: year
         val minVotes = when { y < 1975 -> 4000; y < 1995 -> 1500; else -> 300 }
-        return (x.bewertung ?: 0.0) >= 6.4 && x.stimmen >= minVotes
+        // fremdsprachig (nicht Europa/USA) nur, wenn es wirklich viele kennen; Anime nur sehr Bekanntes (Ghibli o. Ä.)
+        val minFar = if (isAnime(x)) 5000 else if (farAway(x)) 1500 else 0
+        return (x.bewertung ?: 0.0) >= 6.4 && x.stimmen >= maxOf(minVotes, minFar)
     }
+
+    /** Sprachen, die hier üblich sind (Originalsprache) – alles andere gilt als „fern“ */
+    private val NEAR = setOf("en", "de", "fr", "es", "it", "nl", "sv", "da", "no", "nb", "fi", "is", "pt", "pl", "cs", "ga")
+    private val NON_LATIN = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsCyrillic}\\p{IsThai}\\p{IsArabic}\\p{IsDevanagari}]")
+
+    /** fern: Originalsprache nicht aus Europa/USA (ab rs-api 0.13.1 bekannt, sonst an der Schrift des Titels erkannt) */
+    internal fun farAway(x: SeerrItem): Boolean = x.sprache?.let { it !in NEAR } ?: (NON_LATIN.containsMatchIn(x.titel) || NON_LATIN.containsMatchIn(x.original.orEmpty()))
+
+    /** Anime: japanischer Zeichentrick */
+    internal fun isAnime(x: SeerrItem): Boolean = 16 in x.genres && (x.sprache == "ja" || (x.sprache == null && farAway(x)))
 
     /** neu berechnen, wenn älter als 6 Stunden (oder [force], z. B. nach „Was gefällt dir?“); null = nichts Neues */
     suspend fun compute(graph: AppGraph, force: Boolean = false): Result? {
@@ -68,12 +80,16 @@ object ForYou {
         if (!force && old != null && System.currentTimeMillis() - old.t < TTL) return null
         val s = graph.sessions.session.value ?: return null
         val year = java.time.LocalDate.now().year
-        // Ausgangstitel: eigene Auswahl stark; die History zählt weniger, sobald man selbst ausgewählt hat
+        // Ausgangstitel: die eigene Auswahl („Was gefällt dir?“) bestimmt; bei vielen wechselt bei jeder Berechnung, welche
+        // 14 zum Zug kommen (sonst wären es immer dieselben). Die History zählt nur ein Viertel, sobald man drei oder mehr
+        // ausgewählt hat (sie ist nicht immer die eigene) – vorher trägt sie allein.
         val picked = picks(graph)
         val history = runCatching { graph.repo.forYouSeeds(s) }.getOrDefault(emptyList())
-        val hw = if (picked.size >= 3) 0.45 else 1.0
-        val seeds = (picked.takeLast(8).reversed().map { Seed(it.art, it.tmdb, it.title, 3.6) } + history.take(6).map { it.copy(weight = it.weight * hw) })
-            .distinctBy { it.art + it.tmdb }.take(12)
+        val hMax = history.maxOfOrNull { it.weight }?.takeIf { it > 0 } ?: 1.0
+        val hw = if (picked.size >= 3) 0.25 else 1.0
+        val pickSeeds = picked.shuffled(kotlin.random.Random(System.currentTimeMillis() / TTL)).take(14).map { Seed(it.art, it.tmdb, it.title, 1.0) }
+        val seeds = (pickSeeds + history.take(if (picked.size >= 3) 4 else 8).map { it.copy(weight = hw * it.weight / hMax) })
+            .distinctBy { it.art + it.tmdb }.take(18)
         if (seeds.isEmpty()) return null
         val lists = coroutineScope {
             seeds.map { sd -> async { sd to runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/${sd.art}/${sd.tmdb}?typ=empfehlung") }.getOrNull()?.ergebnisse.orEmpty() } }.awaitAll()
@@ -97,7 +113,12 @@ object ForYou {
         // Geschmack: welche Genres in allem Empfohlenen stark vorkommen (gewichtet mit der Passung) – so zählt bei jedem
         // Titel auch, ob er zu dem passt, was einem insgesamt gefällt, nicht nur zu einem einzelnen Ausgangstitel
         val gw = HashMap<Int, Double>()
-        rel.forEach { (k, v) -> item.getValue(k).genres.take(3).forEach { g -> gw.merge(g, v, Double::plus) } }
+        val pickKeys = pickSeeds.map { it.title }.toSet()
+        rel.forEach { (k, v) ->
+            // mit eigener Auswahl zählt für den Geschmack nur, was von ihr kommt
+            val w = if (pickKeys.isEmpty()) v else from[k].orEmpty().filterKeys { it in pickKeys }.values.sum()
+            if (w > 0) item.getValue(k).genres.take(3).forEach { g -> gw.merge(g, w, Double::plus) }
+        }
         val gmax = gw.values.maxOrNull() ?: 1.0
         fun taste(x: SeerrItem): Double = x.genres.take(3).map { (gw[it] ?: 0.0) / gmax }.sortedDescending().take(2).let { l -> if (l.isEmpty()) 0.0 else l.sum() / 2 }
         val relMax = rel.values.maxOrNull() ?: 1.0

@@ -23,4 +23,25 @@ class ForYouRulesTest {
         assertEquals(1.0, ForYou.fame(100_000), 0.001)
         assertTrue(ForYou.fame(3000) in 0.6..0.85)
     }
+
+    // Fernes und Anime nur, wenn es sehr viele kennen
+    @Test fun animeOut() {
+        val a = SeerrItem(tmdb = 2, titel = "Frieren", jahr = "2023", poster = "p", bewertung = 8.9, stimmen = 900, genres = listOf(16, 10765), sprache = "ja")
+        assertTrue(ForYou.isAnime(a))
+        assertFalse(ForYou.fine(a, emptySet(), 2026))
+    }
+    @Test fun scriptDetectsFar() {
+        val k = SeerrItem(tmdb = 3, titel = "너의 그라운드", poster = "p")
+        assertTrue(ForYou.farAway(k))
+        assertFalse(ForYou.farAway(SeerrItem(tmdb = 4, titel = "Dexter", poster = "p", sprache = "en")))
+    }
+    @Test fun calendarKeepsRelevant() {
+        val l = listOf(
+            SeerrItem(art = "film", tmdb = 10, titel = "Avengers", hinter = "h", beliebt = 300.0, genres = listOf(28), sprache = "en"),
+            SeerrItem(art = "serie", tmdb = 11, titel = "スピリットサークル", hinter = "h", beliebt = 40.0, genres = listOf(16), sprache = "ja"),
+            SeerrItem(art = "serie", tmdb = 12, titel = "Love Island", hinter = "h", beliebt = 50.0, genres = listOf(10764), sprache = "en"),
+            SeerrItem(art = "film", tmdb = 13, titel = "Kaum beachtet", hinter = "h", beliebt = 1.2, genres = listOf(18), sprache = "en"),
+        )
+        assertEquals(listOf(10), at.romeserver.nativ.feature.requests.relevantReleases(l, emptyList()).map { it.tmdb })
+    }
 }

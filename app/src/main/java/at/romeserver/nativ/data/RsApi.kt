@@ -39,6 +39,8 @@ data class SeerrItem(
     val genres: List<Int> = emptyList(), val text: String = "", val original: String? = null,
     /** Erscheinungstag „2027-03-14“ (Kinostart/Serienstart) – ab rs-api 0.12.1 */
     val datum: String? = null,
+    /** Originalsprache („en“, „ja“ …) – ab rs-api 0.13.1 */
+    val sprache: String? = null,
 )
 @Serializable data class SeerrPerson(val id: Int = 0, val name: String = "", val bild: String? = null)
 @Serializable data class SeerrList(

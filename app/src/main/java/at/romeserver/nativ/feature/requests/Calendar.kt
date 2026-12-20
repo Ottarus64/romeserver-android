@@ -115,8 +115,32 @@ suspend fun upcomingEntries(graph: AppGraph): List<CalEntry>? = kotlinx.coroutin
     val today = LocalDate.now()
     val requested = req.await()
     val have = requested.mapNotNull { it.tmdb?.let { t -> it.art + t } }.toSet()
-    val releases = rel.await().distinctBy { it.art + it.tmdb }.mapNotNull { x -> releaseEntry(x, today, have) }
+    val releases = relevantReleases(rel.await(), ForYou.cached(graph)?.items.orEmpty())
+        .mapNotNull { x -> releaseEntry(x, today, have) }
     (eps.await() + requested + releases).filter { !it.date.isBefore(today) }.sortedWith(compareBy({ it.date }, { it.title })).also { upcomingCache = it }
+}
+
+/**
+ * Welche Neuerscheinungen in den Kalender gehören: nichts Fernes (Anime, Fernost, Russland …), keine Reality-, Talk-,
+ * Nachrichten-, Seifen- oder Kindersendungen, nichts, was kaum jemand beachtet. Der Rest wird nach Bekanntheit und
+ * Geschmack (Genres aus „Für dich“) gewertet; es bleiben höchstens 14 Filme und 10 Serien.
+ */
+internal fun relevantReleases(all: List<at.romeserver.nativ.data.SeerrItem>, mine: List<at.romeserver.nativ.data.SeerrItem>): List<at.romeserver.nativ.data.SeerrItem> {
+    val skip = setOf(10762, 10763, 10764, 10766, 10767)
+    val gw = HashMap<Int, Int>().apply { mine.forEach { x -> x.genres.take(3).forEach { merge(it, 1, Int::plus) } } }
+    val gmax = (gw.values.maxOrNull() ?: 1).toDouble()
+    val pool = all.distinctBy { it.art + it.tmdb }.filter { x ->
+        !ForYou.farAway(x) && !ForYou.isAnime(x) && x.genres.none { it in skip } && x.beliebt >= (if (x.art == "serie") 8.0 else 5.0) && x.hinter != null
+    }
+    val pmax = pool.maxOfOrNull { it.beliebt }?.takeIf { it > 0 } ?: 1.0
+    fun score(x: at.romeserver.nativ.data.SeerrItem): Double {
+        val pop = kotlin.math.ln(1 + x.beliebt) / kotlin.math.ln(1 + pmax)
+        val taste = if (gw.isEmpty()) 0.0 else x.genres.take(3).maxOfOrNull { (gw[it] ?: 0) / gmax } ?: 0.0
+        return 0.6 * pop + 0.4 * taste
+    }
+    val films = pool.filter { it.art == "film" }.sortedByDescending(::score).take(14)
+    val shows = pool.filter { it.art == "serie" }.sortedByDescending(::score).take(10)
+    return films + shows
 }
 
 /** Neuerscheinung als Kalendereintrag: nur mit Termin in den nächsten vier Monaten, nicht schon da oder angefragt */
