@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * Antworten sind auf Deutsch benannt (wie im Vermittler) – die Datenklassen hier übernehmen die Namen 1:1.
  */
 
-@Serializable data class RsRechte(val downloads: String = "aus", val links: Boolean = false, val nzb: Boolean = false, val steuern: Boolean = false, val suchen: Boolean = false)
+@Serializable data class RsRechte(val downloads: String = "aus", val links: Boolean = false, val nzb: Boolean = false, val steuern: Boolean = false, val suchen: Boolean = false, val entfernen: Boolean = false)
 @Serializable data class RsDienste(val sab: Boolean = false, val sonarr: Boolean = false, val radarr: Boolean = false, val seerr: Boolean = false)
 @Immutable @Serializable
 data class RsMe(
@@ -71,7 +71,7 @@ data class RsRequest(
 @Serializable data class SeerrRatings(val tmdb: Double? = null, val tmdbAnz: Int = 0, val rt: SeerrRt? = null, val imdb: SeerrImdb? = null)
 @Serializable data class SeerrNext(val datum: String? = null, val s: Int? = null, val e: Int? = null)
 @Serializable data class SeerrProvider(val name: String = "", val logo: String? = null)
-@Serializable data class SeerrArr(val dienst: String = "", val link: String? = null, val suchen: Boolean = false, val vorhanden: Boolean = false, val ueberwacht: Boolean = false, val fehlend: Int? = null)
+@Serializable data class SeerrArr(val dienst: String = "", val link: String? = null, val suchen: Boolean = false, val entfernen: Boolean = false, val vorhanden: Boolean = false, val ueberwacht: Boolean = false, val fehlend: Int? = null, val gefunden: Boolean = true)
 @Serializable data class SeerrTitleReq(
     val id: Int = 0, val status: String = "", val von: String = "", val eigen: Boolean = false, val wann: Long? = null, val vierk: Boolean = false,
     val staffeln: List<Int> = emptyList(), val darfLoeschen: Boolean = false, val darfEntscheiden: Boolean = false,

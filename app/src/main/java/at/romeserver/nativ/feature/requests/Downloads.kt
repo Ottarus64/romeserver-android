@@ -730,5 +730,6 @@ private fun RightsEditor(r: RsRechte, onChange: (RsRechte) -> Unit) {
     SwitchLine("NZB-Dateien hinzufügen", r.nzb) { onChange(r.copy(nzb = !r.nzb)) }
     SwitchLine("Suche in Sonarr/Radarr starten", r.suchen) { onChange(r.copy(suchen = !r.suchen)) }
     SwitchLine("Sonarr/Radarr öffnen", r.links) { onChange(r.copy(links = !r.links)) }
+    SwitchLine("Aus Radarr/Sonarr entfernen", r.entfernen) { onChange(r.copy(entfernen = !r.entfernen)) }
 }
 

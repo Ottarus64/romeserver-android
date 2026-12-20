@@ -118,6 +118,8 @@ data class DetailState(
     val view: EpView = EpView.REIHE,
     /** Zufall dieser Serie nur aus ungesehenen Folgen (je Serie gemerkt, sonst die allgemeine Einstellung) */
     val shuffleUnseen: Boolean = false,
+    /** „Radarr“/„Sonarr“, wenn man den Titel dort entfernen darf und er dort ist – sonst null (kein Menüpunkt) */
+    val arrRemove: String? = null,
 )
 
 
@@ -174,6 +176,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         loadedAt = System.currentTimeMillis()
         _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
         d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
+        checkArr(d)
     }
 
     private fun load() {
@@ -188,6 +191,44 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         viewModelScope.launch {
             val sim = graph.repo.similar(s, id)
             _state.value = _state.value.copy(similar = sim)
+        }
+    }
+
+    /**
+     * Darf man den Titel aus Radarr/Sonarr entfernen (Admin oder Recht „entfernen“) und ist er dort? Nur dann gibt es den
+     * Menüpunkt – gefragt wird einmal, wenn die Seite steht.
+     */
+    private var arrAsked = false
+    private fun checkArr(d: Detail) {
+        if (arrAsked || (d.kind != Kind.MOVIE && d.kind != Kind.SERIES)) return
+        val me = graph.rs.me.value ?: return
+        if (!me.admin && !me.rechte.entfernen) return
+        arrAsked = true
+        val art = if (d.kind == Kind.SERIES) "serie" else "film"
+        val q = listOfNotNull("art=$art", d.ids["tmdb"]?.let { "tmdb=$it" }, d.ids["tvdb"]?.let { "tvdb=$it" }, d.ids["imdb"]?.let { "imdb=$it" }).joinToString("&")
+        viewModelScope.launch {
+            runCatching { graph.rs.get<at.romeserver.nativ.data.SeerrArr>("/arr?$q") }.getOrNull()
+                ?.takeIf { it.gefunden && it.entfernen }
+                ?.let { a -> _state.value = _state.value.copy(arrRemove = if (a.dienst == "sonarr") "Sonarr" else "Radarr") }
+        }
+    }
+
+    /** aus Radarr/Sonarr entfernen, samt Dateien – der Titel verschwindet beim nächsten Einlesen aus der Bibliothek */
+    fun removeFromArr(toast: (at.romeserver.nativ.design.Toast) -> Unit, done: () -> Unit) {
+        val d = _state.value.detail ?: return
+        val svc = _state.value.arrRemove ?: return
+        val art = if (d.kind == Kind.SERIES) "serie" else "film"
+        val body = buildString {
+            append("{\"art\":\"$art\",\"dateien\":true")
+            d.ids["tmdb"]?.toIntOrNull()?.let { append(",\"tmdb\":$it") }
+            d.ids["tvdb"]?.toIntOrNull()?.let { append(",\"tvdb\":$it") }
+            d.ids["imdb"]?.let { append(",\"imdb\":\"$it\"") }
+            append("}")
+        }
+        viewModelScope.launch {
+            runCatching { graph.rs.raw("POST", "/arr/entfernen", body) }
+                .onSuccess { toast(at.romeserver.nativ.design.Toast("Aus $svc entfernt")); _state.value = _state.value.copy(arrRemove = null); done() }
+                .onFailure { e -> toast(at.romeserver.nativ.design.Toast(e.message ?: "Entfernen fehlgeschlagen")) }
         }
     }
 
@@ -400,6 +441,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             ),
         ))
     }
+    var askRemove by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors, LocalEpisodeLong provides epLong) {
     DetailContent(
         st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
@@ -413,6 +455,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onAvatar = { open(Route.Settings) },
         onPlayed = { vm.togglePlayed(toast) },
         onSeasonPlayed = { vm.toggleSeasonPlayed(toast) },
+        onRemoveArr = { askRemove = true },
         shuffleUnseen = raw.shuffleUnseen,
         onShuffleMode = { vm.setShuffleMode(it, toast) },
         onLiked = vm::toggleLiked,
@@ -440,6 +483,15 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         },
         onPerson = { p -> open(Route.Person(p.id, p.name, p.imageUrl)) },
     )
+    if (askRemove) {
+        val t = raw.detail?.title.orEmpty()
+        val svc = raw.arrRemove ?: "Radarr"
+        at.romeserver.nativ.feature.requests.ConfirmDialog(
+            "Aus $svc entfernen?", "„$t“ wird aus $svc gelöscht – samt Dateien auf dem Server. Danach verschwindet es aus der Bibliothek.",
+            "Entfernen", danger = true, onDismiss = { askRemove = false },
+            onOk = { askRemove = false; vm.removeFromArr(toast) { back() } },
+        )
+    }
     }
 }
 
@@ -465,6 +517,8 @@ fun DetailContent(
     onEpisodePlay: (EpisodeCard) -> Unit = onEpisode,
     onView: () -> Unit = {},
     onLink: (String) -> Unit = {},
+    /** „Aus Radarr/Sonarr entfernen“ (nur wer darf und wenn er dort ist) */
+    onRemoveArr: (() -> Unit)? = null,
     onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
     /** Staffel als gesehen/ungesehen (Knopf am Staffelkopf) */
     onSeasonPlayed: () -> Unit = {},
@@ -497,7 +551,7 @@ fun DetailContent(
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode)
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr)
                     Column(Modifier.padding(horizontal = 22.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
@@ -746,6 +800,7 @@ private fun Actions(
     d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onTrailer: (String) -> Unit,
     onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
     shuffleUnseen: Boolean = false, onShuffleMode: (Boolean) -> Unit = {},
+    arrRemove: String? = null, onRemoveArr: (() -> Unit)? = null,
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var shuffleMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -769,16 +824,25 @@ private fun Actions(
         if (!series && d.kind == Kind.MOVIE) at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
-        if (series && season != null) Box {
+        val removable = arrRemove != null && onRemoveArr != null
+        if ((series && season != null) || removable) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
-                if (series && season != null) androidx.compose.material.DropdownMenuItem(onClick = {
-                    more = false
-                    off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))
-                }) { RsText("${season.name} herunterladen", Rs.type.body, Rs.colors.text) }
-                // Zufallsmodus auch hier (zusätzlich zum langen Drücken auf den Zufallsknopf)
-                androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
-                ShuffleItems(shuffleUnseen) { more = false; onShuffleMode(it) }
+                if (series && season != null) {
+                    androidx.compose.material.DropdownMenuItem(onClick = {
+                        more = false
+                        off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id, season.id))
+                    }) { RsText("${season.name} herunterladen", Rs.type.body, Rs.colors.text) }
+                    // Zufallsmodus auch hier (zusätzlich zum langen Drücken auf den Zufallsknopf)
+                    androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    ShuffleItems(shuffleUnseen) { more = false; onShuffleMode(it) }
+                }
+                if (removable) {
+                    if (series && season != null) androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    androidx.compose.material.DropdownMenuItem(onClick = { more = false; onRemoveArr?.invoke() }) {
+                        RsText("Aus $arrRemove entfernen", Rs.type.body, Color(0xFFE5484D))
+                    }
+                }
             }
         }
     }

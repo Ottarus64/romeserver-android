@@ -168,6 +168,8 @@ data class Detail(
     /** Serie: womit es weitergeht („S27:E3“); Film/Folge/nächste Folge: restliche Minuten, wenn angefangen */
     val nextLabel: String? = null,
     val remainMin: Int? = null,
+    /** Kennungen (tmdb, tvdb, imdb) – für Radarr/Sonarr */
+    val ids: Map<String, String> = emptyMap(),
 )
 
 /**

@@ -188,6 +188,16 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     private var last = 0L
 
     init {
+        // etwas geschaut: „Für dich“ im Hintergrund neu rechnen (höchstens alle 15 Minuten) – so wandert Gesehenes raus
+        // und Neues kommt rein, ohne dass man die Seite selbst neu laden muss
+        viewModelScope.launch {
+            var lastFy = 0L
+            graph.playChanged.collect { t ->
+                if (t <= 0 || t - lastFy < 15 * 60_000L) return@collect
+                lastFy = t
+                runCatching { ForYou.compute(graph, force = true) }.getOrNull()?.let { r -> _state.value = _state.value.copy(fy = r) }
+            }
+        }
         // „Was gefällt dir?“ gespeichert: neue Empfehlungen übernehmen (gerechnet wird dort im Hintergrund)
         viewModelScope.launch {
             graph.tasteChanged.collect { t ->

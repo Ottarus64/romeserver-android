@@ -873,7 +873,7 @@ private fun MenuCard(ctl: PlayerController, m: Menu, pos: Long, close: () -> Uni
         Menu.AUDIO -> src?.audioStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Tonspur ${s.index}", s === src?.selectedAudioStream, { ctl.selectAudio(s.index); close() }) }
         Menu.SUBTITLES -> listOf(Triple("Aus", src?.selectedSubtitleStream == null, { ctl.selectSubtitle(-1); close() })) +
             src?.subtitleStreams.orEmpty().map { s -> Triple(s.displayTitle ?: s.language ?: "Untertitel ${s.index}", s === src?.selectedSubtitleStream, { ctl.selectSubtitle(s.index); close() }) } +
-            (if (!ctl.fromDevice) listOf(Triple("Im Netz suchen …", false, { searching = true })) else emptyList())
+            (if (!ctl.fromDevice) listOf(Triple("Untertitel suchen", false, { searching = true })) else emptyList())
         Menu.SPEED -> listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).map { v -> Triple(if (v == 1f) "Normal" else "${v.toString().replace('.', ',')}×", abs(ctl.speed - v) < 0.01f, { ctl.changeSpeed(v); close() }) }
         Menu.QUALITY -> ctl.qualities().map { q -> Triple(q.label, q.bitrate == ctl.quality, { if (q.bitrate != ctl.quality) ctl.changeQuality(q.bitrate); close() }) }
         Menu.CHAPTERS -> {
@@ -902,7 +902,7 @@ private fun SubtitleSearch(ctl: PlayerController, back: () -> Unit, close: () ->
     }
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         Column(
-            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(400.dp).heightIn(max = 320.dp)
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(360.dp).heightIn(max = 290.dp)
                 .clip(RoundedCornerShape(16.dp)).background(Color(0xF2202125)).clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(vertical = 6.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -941,8 +941,8 @@ private fun SubtitleSearch(ctl: PlayerController, back: () -> Unit, close: () ->
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                RsText(x.name, Rs.type.body, Color.White, maxLines = 1)
-                                RsText(if (x.exact) "Passt genau · ${x.meta}" else x.meta, Rs.type.cardSub.copy(fontSize = 12.sp), if (x.exact) Rs.colors.accentText else Color.White.copy(alpha = 0.55f), maxLines = 1)
+                                RsText(x.name, Rs.type.body.copy(fontSize = 16.sp), Color.White, maxLines = 1)
+                                RsText(if (x.exact) "Passt genau · ${x.meta}" else x.meta, Rs.type.cardSub.copy(fontSize = 13.sp), if (x.exact) Rs.colors.accentText else Color.White.copy(alpha = 0.55f), maxLines = 1)
                             }
                             if (busy == x.id) androidx.compose.material.CircularProgressIndicator(Modifier.padding(start = 10.dp).size(18.dp), color = Rs.colors.accentText, strokeWidth = 2.dp)
                         }
@@ -958,7 +958,7 @@ private fun SubtitleSearch(ctl: PlayerController, back: () -> Unit, close: () ->
 fun MenuList(title: String, items: List<Triple<String, Boolean, () -> Unit>>, close: () -> Unit) {
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClick = close)) {
         Column(
-            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(340.dp).heightIn(max = 300.dp)
+            Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.displayCutout).padding(start = 28.dp, bottom = 74.dp).width(300.dp).heightIn(max = 290.dp)
                 .clip(RoundedCornerShape(16.dp)).background(Color(0xF2202125)).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         ) {
             RsText(title, Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.6f), Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
@@ -966,7 +966,7 @@ fun MenuList(title: String, items: List<Triple<String, Boolean, () -> Unit>>, cl
                 Row(Modifier.fillMaxWidth().clickable(onClick = act).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(22.dp)) { if (sel) Icon(Icons.Rounded.Check, null, tint = Rs.colors.accentText, modifier = Modifier.size(20.dp)) }
                     Spacer(Modifier.width(10.dp))
-                    RsText(label, Rs.type.body.copy(fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal), Color.White)
+                    RsText(label, Rs.type.body.copy(fontSize = 17.sp, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal), Color.White, maxLines = 1)
                 }
             }
         }

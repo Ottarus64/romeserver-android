@@ -162,6 +162,7 @@ data class SeerrUi(
 
 class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
     private val _ui = MutableStateFlow(SeerrUi(ref = ref))
+    private val tmdbId = ref.tmdb
     val ui: StateFlow<SeerrUi> = _ui
     private var st: SeerrUi
         get() = _ui.value
@@ -277,8 +278,19 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
 
     /** Verwalten: als verfügbar markieren · aus Seerr entfernen · aus Radarr/Sonarr entfernen (samt Dateien) */
     fun media(what: String) {
-        val id = st.d?.medienId ?: return
+        val d = st.d ?: return
+        val id = d.medienId
         val svc = arrName(st.d)
+        // mit dem Recht „entfernen“ über den Vermittler (löscht in Radarr/Sonarr und setzt Seerr zurück), sonst über Seerr
+        if (what == "arrweg" && d.arr?.entfernen == true) {
+            viewModelScope.launch {
+                runCatching { graph.rs.raw("POST", "/arr/entfernen", """{"art":"$art","tmdb":$tmdbId,"dateien":true}""") }
+                    .onSuccess { graph.rs.dirty(); st = st.copy(msg = "Aus $svc entfernt"); reload() }
+                    .onFailure { e -> st = st.copy(msg = e.message) }
+            }
+            return
+        }
+        id ?: return
         viewModelScope.launch {
             runCatching {
                 when (what) {
@@ -641,7 +653,8 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
             d.seerr?.let { add(it to "In Seerr öffnen") }
             if (d.darf.verwalten && d.medienId != null && d.status != "verfuegbar") add("verfuegbar" to "Als verfügbar markieren")
             // gibt es ihn in Radarr/Sonarr (geladen, wird geladen, teilweise): dort samt Dateien entfernen
-            if (d.darf.admin && d.medienId != null && (a?.vorhanden == true || d.status == "verfuegbar" || d.status == "teilweise" || d.status == "laedt")) add("arrweg" to "Aus $svc entfernen")
+            // Seerr-Admins oder wer das Recht „Aus Radarr/Sonarr entfernen“ hat (Berechtigungen)
+            if ((d.darf.admin && d.medienId != null || a?.entfernen == true) && (a?.vorhanden == true || d.status == "verfuegbar" || d.status == "teilweise" || d.status == "laedt")) add("arrweg" to "Aus $svc entfernen")
             if (d.darf.verwalten && d.medienId != null) add("entfernen" to "Aus Seerr entfernen")
         }
         if (items.isNotEmpty()) Box {

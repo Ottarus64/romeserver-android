@@ -778,7 +778,8 @@ class PlayerController(
         val id = source?.itemId ?: error("Kein Titel")
         withContext(Dispatchers.IO) { api.subtitleApi.searchRemoteSubtitles(id, lang).content }
             .sortedWith(compareByDescending<org.jellyfin.sdk.model.api.RemoteSubtitleInfo> { it.isHashMatch == true }.thenByDescending { it.downloadCount ?: 0 })
-            .take(30)
+            // die besten acht genügen – mehr braucht man kaum, und die Karte bleibt klein
+            .take(8)
             .map { r ->
                 val meta = listOfNotNull(
                     r.providerName, r.format?.uppercase(), r.downloadCount?.takeIf { it > 0 }?.let { "%,d Downloads".format(java.util.Locale.GERMANY, it) },
@@ -810,7 +811,8 @@ class PlayerController(
             if (fresh == null) { delay(1_000); fresh = (subs() - before).maxOrNull() }
         }
         val idx = fresh ?: error("Geladen, aber der Server hat ihn noch nicht eingelesen – gleich noch einmal ins Menü schauen.")
-        restart(audio = src.selectedAudioStreamIndex, sub = idx)
+        // die laufende Tonspur ausdrücklich behalten – auch wenn die Sprachregeln zu diesem Untertitel eine andere wählen würden
+        restart(audio = src.selectedAudioStream?.index ?: src.selectedAudioStreamIndex, sub = idx)
         Unit
     }
 
@@ -898,7 +900,8 @@ class PlayerController(
 
     // Umwandlung/externe Spur: mit der neuen Spur an derselben Stelle neu starten
     override suspend fun restartWithAudio(stream: MediaStream): Boolean = restart(audio = stream.index, sub = source?.selectedSubtitleStreamIndex)
-    override suspend fun restartWithSubtitle(stream: MediaStream?): Boolean = restart(audio = source?.selectedAudioStreamIndex, sub = stream?.index ?: -1)
+    // Untertitel wechseln ändert nie die Tonspur (die gerade laufende wird mitgegeben, nicht neu bestimmt)
+    override suspend fun restartWithSubtitle(stream: MediaStream?): Boolean = restart(audio = source?.selectedAudioStream?.index ?: source?.selectedAudioStreamIndex, sub = stream?.index ?: -1)
 
     private suspend fun restart(audio: Int?, sub: Int?, noDirect: Boolean = false): Boolean {
         val src = source ?: return false

@@ -626,6 +626,7 @@ class JellyfinRepo(context: Context, private val conn: Connection? = null) {
                     if (pos > 0 && run > pos) ((run - pos) / 600_000_000L).toInt().coerceAtLeast(1) else null
                 },
                 seriesId = i.seriesId?.toString(),
+                ids = i.providerIds.orEmpty().mapNotNull { (k, v) -> val key = k.lowercase(); if (key in setOf("tmdb", "tvdb", "imdb") && !v.isNullOrBlank()) key to v else null }.toMap(),
                 episodeLabel = if (kind == Kind.EPISODE) {
                     val sn = i.parentIndexNumber; val en = i.indexNumber
                     listOfNotNull(i.seriesName, if (sn != null && en != null) "S$sn:E$en" else null).joinToString(" · ")

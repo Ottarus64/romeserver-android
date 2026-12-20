@@ -30,7 +30,8 @@ object ForYou {
 
     private const val KEY = "rs-foryou3"
     private const val PICKS = "rs-geschmack"
-    private const val TTL = 6 * 3600_000L
+    // öfter frisch: nach 90 Minuten neu (und gleich nach einem fertig geschauten Titel, siehe Anfragen)
+    private const val TTL = 90 * 60_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
         graph.prefs.getString(KEY, null)?.let { graph.rs.json.decodeFromString(Stored.serializer(), it) }
@@ -93,13 +94,21 @@ object ForYou {
                 from.getOrPut(k) { HashMap() }.merge(sd.title, p, Double::plus)
             }
         }
+        // Geschmack: welche Genres in allem Empfohlenen stark vorkommen (gewichtet mit der Passung) – so zählt bei jedem
+        // Titel auch, ob er zu dem passt, was einem insgesamt gefällt, nicht nur zu einem einzelnen Ausgangstitel
+        val gw = HashMap<Int, Double>()
+        rel.forEach { (k, v) -> item.getValue(k).genres.take(3).forEach { g -> gw.merge(g, v, Double::plus) } }
+        val gmax = gw.values.maxOrNull() ?: 1.0
+        fun taste(x: SeerrItem): Double = x.genres.take(3).map { (gw[it] ?: 0.0) / gmax }.sortedDescending().take(2).let { l -> if (l.isEmpty()) 0.0 else l.sum() / 2 }
+        val relMax = rel.values.maxOrNull() ?: 1.0
+
         fun score(k: String): Double {
             val x = item.getValue(k)
             val support = 1.0 + 0.35 * ((hits[k] ?: 1) - 1).coerceAtMost(3)
             val q = (0.75 + ((x.bewertung ?: 6.4) - 6.4) / 6.0).coerceIn(0.75, 1.15)
             val y = x.jahr?.take(4)?.toIntOrNull() ?: 0
             val fresh = if (y >= year - 8) 1.1 else 1.0
-            return rel.getValue(k) * support * (0.45 + 0.55 * fame(x.stimmen)) * q * fresh
+            return rel.getValue(k) * support * (0.45 + 0.55 * fame(x.stimmen)) * q * fresh * (0.8 + 0.4 * taste(x))
         }
         // streuen: nach jeder Wahl zählt, was vom selben Ausgangstitel kommt, etwas weniger
         val lead = from.mapValues { (_, m) -> m.maxBy { it.value }.key }
@@ -113,12 +122,21 @@ object ForYou {
         }
         if (top.isEmpty()) return null
         val wegen = top.associate { x -> (x.art + x.tmdb) to (lead[x.art + x.tmdb] ?: "") }
-        // „Weil du …“: zu den zwei stärksten Ausgangstiteln, Bekanntes vorn, was oben schon steht, hinten
+        // „Weil du …“: zu den zwei stärksten Ausgangstiteln – aber nicht nur „ähnlich wie X“: gut die Hälfte zählt die
+        // Nähe zu X, der Rest der eigene Geschmack (Genres, passt auch zu anderen Lieblingen) und wie bekannt es ist.
+        // Was weder zu X noch zum Geschmack recht passt, fällt raus; was oben schon steht, rutscht nach hinten.
         val shown = top.take(10).map { it.art + it.tmdb }.toSet()
         val weil = lists.sortedByDescending { it.first.weight }.mapNotNull { (sd, l) ->
             val f = l.withIndex().filter { fine(it.value, own, year) }
-                .sortedByDescending { (i, x) -> (1.0 - i / 22.0) * (0.4 + 0.6 * fame(x.stimmen)) - if (x.art + x.tmdb in shown) 1.0 else 0.0 }
-                .map { it.value }
+                .map { (i, x) ->
+                    val near = 1.0 - i / 22.0
+                    val mine = ((rel[x.art + x.tmdb] ?: 0.0) / relMax).coerceIn(0.0, 1.0)
+                    val v = 0.55 * near + 0.25 * taste(x) + 0.1 * mine + 0.1 * fame(x.stimmen) - if (x.art + x.tmdb in shown) 0.6 else 0.0
+                    x to v
+                }
+                .filter { (x, v) -> v > 0.25 || taste(x) > 0.3 }
+                .sortedByDescending { it.second }
+                .map { it.first }
             if (f.size >= 6) Because(sd.title, sd.art, f.take(20)) else null
         }.take(2)
         // Lieblingsgenre: das häufigste unter den Empfehlungen → dort das Bestbewertete (nur Bekanntes)
