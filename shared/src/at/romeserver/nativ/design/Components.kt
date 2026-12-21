@@ -289,6 +289,7 @@ fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
             androidx.compose.foundation.text.BasicText(
                 rank.toString(),
                 style = TextStyle(
+                fontFamily = RsFont.family,
                     fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { (width * big).toSp() },
                     fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.07).em, lineHeight = 0.74.em,
                     // nur die Kontur, hell auf dem Grund (wie die Rangliste im Web); das Poster deckt den Rest ab

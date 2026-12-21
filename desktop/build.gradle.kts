@@ -19,6 +19,8 @@ kotlin {
     }
     // gemeinsamer Kern: dieselben Quellen wie die Android-App (Daten, Logik, Bildschirme)
     sourceSets["main"].kotlin.srcDirs("src/main/kotlin", "../shared/src")
+    // Bildschirmfotos mit denselben erfundenen Daten wie am Handy
+    sourceSets["test"].kotlin.srcDirs("src/test/kotlin", "../shared/test")
 }
 
 dependencies {
@@ -33,18 +35,28 @@ dependencies {
     implementation(libs.jellyfin.sdk)
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    // org.json ist auf Android eingebaut, am Desktop kommt es als Bibliothek dazu
+    implementation("org.json:json:20250517")
     implementation(libs.jna)
     implementation(libs.lwjgl)
     implementation(libs.lwjgl.egl)
     implementation(libs.lwjgl.opengl)
+    testImplementation(libs.junit4)
+    testImplementation(libs.coil.test)
     runtimeOnly("org.lwjgl:lwjgl::natives-linux")
     runtimeOnly("org.lwjgl:lwjgl-opengl::natives-linux")
+}
+
+// Fotos landen in build/shots/linux (CI legt sie in den Branch „shots“)
+tasks.test {
+    systemProperty("rs.shots", rootProject.layout.buildDirectory.dir("shots/linux").get().asFile.absolutePath)
+    maxHeapSize = "2g"
 }
 
 compose.desktop {
     application {
         mainClass = "at.romeserver.desktop.MainKt"
-        jvmArgs += listOf("-Dsun.java2d.uiScale.enabled=true", "-Dskiko.renderApi=OPENGL")
+        jvmArgs += listOf("-Dsun.java2d.uiScale.enabled=true", "-Dskiko.renderApi=OPENGL", "-Dromeserver.version=$rsVersion")
         nativeDistributions {
             targetFormats(TargetFormat.AppImage)
             packageName = "romeserver"

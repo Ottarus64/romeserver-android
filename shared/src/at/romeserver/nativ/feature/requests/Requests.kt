@@ -610,7 +610,7 @@ fun RequestsContent(
         )
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             at.romeserver.nativ.design.HeaderCircle(onClick = {}) {
-                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(at.romeserver.nativ.R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
+                androidx.compose.foundation.Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
             // der Name steht oben auf dem Grund; weggescrollt bleiben – wie auf der Startseite – nur die Kreise

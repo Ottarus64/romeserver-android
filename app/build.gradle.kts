@@ -94,6 +94,8 @@ android {
     // gemeinsamer Kern mit der Linux-App (Daten, Logik, Bildschirme)
     sourceSets {
         getByName("main") { kotlin.directories.add("../shared/src") }
+        // erfundene Daten für die Bildschirmfotos (auch von der Linux-App benutzt)
+        getByName("test") { kotlin.directories.add("../shared/test") }
     }
 }
 

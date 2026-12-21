@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.settings
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -934,6 +935,7 @@ private fun SubPreview(size: Int, bg: Int) {
         RsText(
             "So sehen Untertitel aus.",
             androidx.compose.ui.text.TextStyle(
+                fontFamily = RsFont.family,
                 fontSize = fs, fontWeight = FontWeight.Medium,
                 shadow = if (bg == 0) androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(1.5f, 1.5f), 4f) else null,
             ),

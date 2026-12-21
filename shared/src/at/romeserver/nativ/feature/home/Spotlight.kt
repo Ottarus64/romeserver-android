@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.home
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -152,7 +153,7 @@ fun Spotlight(
             } else {
                 RsText(
                     cur.title,
-                    TextStyle(fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
+                    TextStyle(fontFamily = RsFont.family, fontSize = 32.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.6).sp),
                     Color.White, maxLines = 2, align = TextAlign.Center,
                 )
             }

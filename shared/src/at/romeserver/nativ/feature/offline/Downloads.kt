@@ -55,7 +55,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -152,7 +151,7 @@ fun DownloadSheet(
     val est = chosen?.first?.let { if (it.original) offer?.originalBytes ?: 0 else size(it) } ?: 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 30.dp)
+            Modifier.fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 30.dp)
                 .shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape).rsPressable {}
                 .padding(bottom = bottom + 12.dp),
         ) {

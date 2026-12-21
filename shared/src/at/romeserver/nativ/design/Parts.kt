@@ -57,7 +57,7 @@ import java.util.Locale
 /** Infozeile: ★ 7,8 · 🍅 92 % · 2020 · FSK 12 – wie im Web (Spotlight und Detailseite) */
 @Composable
 fun MetaRow(meta: List<Meta>, modifier: Modifier = Modifier, color: Color = Rs.colors.text, center: Boolean = false, size: Float = 15f) {
-    val st = TextStyle(fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color)
+    val st = TextStyle(fontFamily = RsFont.family, fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color)
     Row(
         modifier,
         horizontalArrangement = Arrangement.spacedBy(14.dp, if (center) Alignment.CenterHorizontally else Alignment.Start),

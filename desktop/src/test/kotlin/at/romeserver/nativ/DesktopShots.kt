@@ -1,0 +1,81 @@
+package at.romeserver.nativ
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.RsColors
+import at.romeserver.nativ.design.RsTheme
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.annotation.ExperimentalCoilApi
+import coil3.asImage
+import coil3.test.FakeImageLoaderEngine
+import org.jetbrains.skia.Bitmap
+import org.jetbrains.skia.EncodedImageFormat
+import org.junit.BeforeClass
+import java.io.File
+
+/**
+ * Bildschirmfotos der Linux-App ohne Bildschirm: Compose zeichnet direkt in ein Bild (Skia), in 1920×1080 –
+ * so sehe ich das 16:9-Layout, bevor es auf den Rechner kommt. Daten wie am Handy (shared/test/Fixtures.kt).
+ */
+@OptIn(ExperimentalCoilApi::class)
+abstract class DesktopShots {
+    companion object {
+        @JvmStatic @BeforeClass
+        fun setup() {
+            at.romeserver.nativ.design.RsFont.family = at.romeserver.desktop.Fonts.roboto()
+            val engine = FakeImageLoaderEngine.Builder().apply {
+                (0 until 40).forEach { i -> intercept("img://$i", fakeImage(palette[i % palette.size], palette[(i + 3) % palette.size]).asImage()) }
+            }.default(fakeImage(0xFF333333.toInt(), 0xFF222222.toInt()).asImage()).build()
+            SingletonImageLoader.setUnsafe(ImageLoader.Builder(PlatformContext.INSTANCE).components { add(engine) }.build())
+        }
+
+        /** Platzhalter-Bild mit sanftem Verlauf (wie am Handy) */
+        private fun fakeImage(a: Int, b: Int): Bitmap {
+            val w = 400; val h = 600
+            val px = ByteArray(w * h * 4)
+            for (y in 0 until h) for (x in 0 until w) {
+                // diagonaler Verlauf von a nach b (BGRA)
+                val t = ((x.toFloat() / w) + (y.toFloat() / h)) / 2f
+                val o = (y * w + x) * 4
+                for ((k, sh) in listOf(0, 8, 16).withIndex()) {
+                    val ca = (a shr sh) and 255; val cb = (b shr sh) and 255
+                    px[o + k] = (ca + (cb - ca) * t).toInt().toByte()
+                }
+                px[o + 3] = -1
+            }
+            val bmp = Bitmap()
+            bmp.allocPixels(org.jetbrains.skia.ImageInfo(w, h, org.jetbrains.skia.ColorType.BGRA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE))
+            bmp.installPixels(px)
+            bmp.setImmutable()
+            return bmp
+        }
+    }
+
+    /** ein Foto: [w]×[h] Bildpunkte bei [scale] (1.0 = Full-HD-Monitor ohne Skalierung) */
+    protected fun shot(name: String, colors: RsColors = stahl, w: Int = 1920, h: Int = 1080, scale: Float = 1f, content: @Composable () -> Unit) {
+        val scene = ImageComposeScene(w, h, Density(scale)) {
+            CompositionLocalProvider(at.romeserver.nativ.design.LocalAutoPlay provides false) {
+                RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
+            }
+        }
+        try {
+            // Zeit laufen lassen: Bilder kommen asynchron, Einblendungen brauchen ein paar hundert Millisekunden
+            var t = 0L
+            repeat(90) { scene.render(t); t += 16_666_667L; Thread.sleep(8) }
+            val img = scene.render(t)
+            val dir = File(System.getProperty("rs.shots") ?: "build/shots/linux").apply { mkdirs() }
+            File(dir, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        } finally {
+            scene.close()
+        }
+    }
+}

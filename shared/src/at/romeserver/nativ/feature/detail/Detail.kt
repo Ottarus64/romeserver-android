@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.detail
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,8 +20,6 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.res.painterResource
-import at.romeserver.nativ.R
 import at.romeserver.nativ.data.Meta
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -69,7 +68,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -533,7 +531,7 @@ fun DetailContent(
     var sheet by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(seasonSheet) }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val screenH = at.romeserver.nativ.platform.screenDp().height
     val list = rememberLazyListState()
     val density = LocalDensity.current
     val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
@@ -553,18 +551,18 @@ fun DetailContent(
                     Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr)
                     Column(Modifier.padding(horizontal = 22.dp)) {
                         d.tagline?.let {
-                            RsText(it, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                            RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
                         }
                         // Beschreibung wie bisher: 4 Zeilen, „Mehr anzeigen“ klein in der Akzentfarbe (abgemessen: 17,75 sp / 27 sp)
                         d.overview?.let {
                             ExpandableText(
                                 it, Modifier.padding(top = if (d.tagline != null) 10.dp else 54.dp), lines = 4,
-                                style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                                linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
                         if (d.kind != Kind.SERIES) d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
-                        d.airTime?.let { RsText(it, TextStyle(fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
+                        d.airTime?.let { RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
                         LinkChips(d.links, onLink, Modifier.padding(top = if (d.airTime != null) 6.dp else 20.dp))
                     }
                     Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
@@ -635,7 +633,7 @@ fun DetailTopBar(list: androidx.compose.foundation.lazy.LazyListState, posterTop
     Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
         Spacer(Modifier.width(10.dp))
-        HeaderCircle(onHome) { Image(painterResource(R.drawable.rs_logo_mark), "Start", modifier = Modifier.size(22.dp)) }
+        HeaderCircle(onHome) { Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Start", modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.weight(1f))
         AvatarCircle(avatarUrl, userInitial, onClick = onAvatar)
     }
@@ -710,7 +708,7 @@ fun DetailHero(
                         } else {
                             RsText(
                                 title,
-                                TextStyle(fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+                                TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
                                 c.text, maxLines = 3,
                             )
                         }
@@ -731,7 +729,7 @@ fun DetailHero(
 @Composable
 fun DetailMetaItem(m: Meta) {
     // abgemessen an der bisherigen App: etwas kleiner und minimal gedämpft, goldener runder Stern
-    val st = TextStyle(fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
+    val st = TextStyle(fontFamily = RsFont.family, fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
     when (m) {
         is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
         is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {

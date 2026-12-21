@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -75,7 +76,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -495,7 +496,7 @@ private fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit,
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (st.link.isEmpty()) RsText("NZB-Link einfügen", Rs.type.body.copy(fontSize = 14.sp), c.textDim)
-                BasicTextField(st.link, onLink, textStyle = TextStyle(fontSize = 14.sp, color = c.text), cursorBrush = SolidColor(c.accent), maxLines = 4, modifier = Modifier.fillMaxWidth())
+                BasicTextField(st.link, onLink, textStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, color = c.text), cursorBrush = SolidColor(c.accent), maxLines = 4, modifier = Modifier.fillMaxWidth())
             }
             if (st.link.isNotBlank()) SmallButton("Hinzufügen", onClick = onAddLinks)
         }

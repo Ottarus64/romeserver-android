@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.episode
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -72,9 +73,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -91,7 +90,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
-import at.romeserver.nativ.R
 import at.romeserver.nativ.data.Detail
 import at.romeserver.nativ.data.EpisodeCard
 import at.romeserver.nativ.data.MoodMode
@@ -340,7 +338,7 @@ fun EpisodeContent(
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // feste Höhe: jede Folge gleich groß – beim Wischen ändert sich nichts an der Form, längerer Text scrollt im Blatt
-        val screenH = LocalConfiguration.current.screenHeightDp.dp
+        val screenH = at.romeserver.nativ.platform.screenDp().height
         val maxH = screenH - top - 12.dp
         val sheetH = (screenH * 0.81f).coerceIn(560.dp.coerceAtMost(maxH), maxH)
         Column(
@@ -419,7 +417,7 @@ fun EpisodeContent(
                     ep?.still?.takeIf { it != hintImage }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
                     ep?.clock?.let {
-                        BasicText(it, style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em, color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 11.dp))
+                        BasicText(it, style = TextStyle(fontFamily = RsFont.family, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.06.em, color = Color.White), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 11.dp))
                     }
                     d?.progress?.takeIf { !d.played }?.let { p ->
                         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(p.coerceIn(0.02f, 1f)).height(3.dp).background(c.accent))
@@ -428,13 +426,13 @@ fun EpisodeContent(
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     BasicText(
                         d?.title ?: hintTitle,
-                        style = TextStyle(fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, color = Color.White),
                         maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp),
                     )
                     // S01E01 · Dauer · ★ · Datum (Platz reserviert)
                     Row(Modifier.padding(top = 8.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (ep != null) {
-                            val meta = TextStyle(fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim)
+                            val meta = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim)
                             ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta.copy(color = c.accentText, fontWeight = FontWeight.SemiBold)) }
                             ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.", style = meta) }
                             ep.rating?.let { r ->
@@ -457,8 +455,8 @@ fun EpisodeContent(
                         d.overview?.let {
                             ExpandableText(
                                 it, Modifier.padding(top = 20.dp), lines = 4,
-                                style = TextStyle(fontSize = 17.sp, lineHeight = 26.sp, color = Color(0xFFE8E9EC)),
-                                linkStyle = TextStyle(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                style = TextStyle(fontFamily = RsFont.family, fontSize = 17.sp, lineHeight = 26.sp, color = Color(0xFFE8E9EC)),
+                                linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
                     } else if (st.error != null) {

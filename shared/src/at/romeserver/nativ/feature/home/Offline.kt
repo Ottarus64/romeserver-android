@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.home
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -62,7 +63,7 @@ fun RetryPill(checking: Boolean, onClick: () -> Unit, modifier: Modifier = Modif
             Icon(Icons.Rounded.CloudOff, null, tint = c.text, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(9.dp))
-        RsText(if (checking) "Wird geprüft …" else "Erneut versuchen", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text)
+        RsText(if (checking) "Wird geprüft …" else "Erneut versuchen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text)
     }
 }
 
@@ -84,31 +85,31 @@ fun OfflineContent(
                 ) { Icon(Icons.Rounded.CloudOff, null, tint = c.textDim, modifier = Modifier.size(44.dp)) }
             }
             Spacer(Modifier.height(18.dp))
-            RsText("Du bist offline", TextStyle(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp), c.text, align = TextAlign.Center)
+            RsText("Du bist offline", TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp), c.text, align = TextAlign.Center)
             RsText(
                 when {
                     noNet -> "Kein WLAN und keine mobilen Daten."
                     twoWays -> "Der Server antwortet weder im Heimnetz noch über Tailscale."
                     else -> "Der Server antwortet nicht."
                 },
-                TextStyle(fontSize = 16.sp, lineHeight = 23.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 4, align = TextAlign.Center,
+                TextStyle(fontFamily = RsFont.family, fontSize = 16.sp, lineHeight = 23.sp), c.textDim, Modifier.padding(top = 10.dp), maxLines = 4, align = TextAlign.Center,
             )
             Spacer(Modifier.height(26.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.accentFill).rsPressable(onRetry).padding(horizontal = 22.dp),
                     contentAlignment = Alignment.Center,
-                ) { RsText("Erneut versuchen", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Color.White) }
+                ) { RsText("Erneut versuchen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Color.White) }
                 Box(
                     Modifier.height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.button).rsPressable(onSettings).padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,
-                ) { RsText("Verbindung", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text) }
+                ) { RsText("Verbindung", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text) }
             }
             // Heruntergeladenes geht auch offline
             if (downloads > 0) Box(
                 Modifier.padding(top = 12.dp).height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.button).rsPressable(onDownloads).padding(horizontal = 22.dp),
                 contentAlignment = Alignment.Center,
-            ) { RsText(if (downloads == 1) "1 Download ansehen" else "$downloads Downloads ansehen", TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
+            ) { RsText(if (downloads == 1) "1 Download ansehen" else "$downloads Downloads ansehen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
         }
     }
 }

@@ -41,8 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,7 +52,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
-import at.romeserver.nativ.R
 import at.romeserver.nativ.data.CardStyle
 import at.romeserver.nativ.data.HomeSection
 import at.romeserver.nativ.data.JellyfinRepo
@@ -368,7 +365,7 @@ fun HomeContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val list = rememberLazyListState()
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val screenH = at.romeserver.nativ.platform.screenDp().height
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
@@ -439,7 +436,7 @@ fun HomeContent(
         // Kopf: Romeserver-Zeichen und Profilbild schweben über allem und bleiben beim Scrollen stehen (wie bisher)
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCircle(onClick = {}) {
-                Image(painterResource(R.drawable.rs_logo_mark), "Romeserver", modifier = Modifier.size(22.dp))
+                Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Romeserver", modifier = Modifier.size(22.dp))
             }
             // offline: „Erneut versuchen“ in der Mitte des Kopfs (wie bei Afinity)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

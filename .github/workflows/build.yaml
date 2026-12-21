@@ -36,11 +36,18 @@ jobs:
         continue-on-error: true
         run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
 
+      # Linux-App: dieselben Bildschirme in 16:9 (Compose zeichnet ohne Bildschirm direkt in ein Bild)
+      - name: Bildschirmfotos Linux
+        id: linux
+        continue-on-error: true
+        run: ./gradlew --no-daemon :desktop:test --stacktrace
+
       - name: Bildschirmfotos veröffentlichen (Branch shots)
         if: always()
         run: |
-          mkdir -p out
+          mkdir -p out/linux
           cp -r build/shots/*.png out/ 2>/dev/null || true
+          cp -r build/shots/linux/*.png out/linux/ 2>/dev/null || true
           ./gradlew --no-daemon -q :app:dependencies --configuration debugUnitTestRuntimeClasspath > deps.txt 2>&1 || true
           grep -E "robolectric|coil3|jellyfin-core|compose.ui:ui:" deps.txt | sed 's/^[ |+\\-]*//' | sort -u | head -40 > out/versionen.txt || true
           if [ -d app/build/test-results/testDebugUnitTest ]; then
@@ -48,7 +55,12 @@ jobs:
               grep -o '<testcase name="[^"]*"\|<failure message="[^"]\{0,400\}' "$f" >> out/tests.txt || true
             done
           fi
-          echo "Commit ${GITHUB_SHA::7} · Lauf ${{ github.run_number }} · Tests: ${{ steps.shots.outcome }}" > out/README.md
+          if [ -d desktop/build/test-results/test ]; then
+            for f in desktop/build/test-results/test/*.xml; do
+              grep -o '<testcase name="[^"]*"\|<failure message="[^"]\{0,400\}' "$f" >> out/linux/tests.txt || true
+            done
+          fi
+          echo "Commit ${GITHUB_SHA::7} · Lauf ${{ github.run_number }} · Tests: ${{ steps.shots.outcome }} · Linux: ${{ steps.linux.outcome }}" > out/README.md
           cd out
           git init -q -b shots
           git config user.name "romeserver-ci"
@@ -123,5 +135,5 @@ jobs:
         run: rm -f "$RUNNER_TEMP/rs.jks"
 
       - name: Tests müssen grün sein
-        if: steps.shots.outcome != 'success'
+        if: steps.shots.outcome != 'success' || steps.linux.outcome != 'success'
         run: exit 1

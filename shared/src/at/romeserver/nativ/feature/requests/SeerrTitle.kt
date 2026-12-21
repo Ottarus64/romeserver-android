@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -68,7 +69,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -459,7 +459,7 @@ fun SeerrPageContent(
     val r = ui.ref ?: return
     val d = ui.d
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val screenH = at.romeserver.nativ.platform.screenDp().height
     val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
     val list = rememberLazyListState()
     val serie = r.art == "serie"
@@ -498,12 +498,12 @@ fun SeerrPageContent(
                             RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
                         }
                         if (d.tagline.isNotBlank()) {
-                            RsText(d.tagline, TextStyle(fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                            RsText(d.tagline, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
                         }
                         if (d.text.isNotBlank()) ExpandableText(
                             d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
-                            style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                            linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                            style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                            linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                         )
                         if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
                         Facts(d, serie, Modifier.padding(top = 18.dp))
@@ -755,7 +755,7 @@ private fun BottomSheet(onClose: () -> Unit, content: @Composable ColumnScope.(a
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
             Modifier.fillMaxWidth()
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp - top - 40.dp)
+                .heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 40.dp)
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)
@@ -925,10 +925,10 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        BasicText("${e.nr}. ${e.name}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
+                        BasicText("${e.nr}. ${e.name}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
                         // wie bei den Folgen in der Bibliothek: „48 Min. · ★ 8.2 · 16.09.2026“
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val st = TextStyle(fontSize = 12.5.sp, lineHeight = 16.sp, color = c.textDim)
+                            val st = TextStyle(fontFamily = RsFont.family, fontSize = 12.5.sp, lineHeight = 16.sp, color = c.textDim)
                             val parts = listOfNotNull(e.laenge?.let { "$it Min." }, e.wert?.let { "★" }, e.datum?.let { dayShort(it) })
                             parts.forEachIndexed { i, p ->
                                 if (i > 0) BasicText("  ·  ", style = st)
@@ -939,7 +939,7 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
                                 } else BasicText(p, style = st)
                             }
                         }
-                        if (e.text.isNotBlank()) BasicText(e.text, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 13.sp, lineHeight = 17.5.sp, color = c.textDim.copy(alpha = 0.9f)))
+                        if (e.text.isNotBlank()) BasicText(e.text, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 13.sp, lineHeight = 17.5.sp, color = c.textDim.copy(alpha = 0.9f)))
                     }
                 }
             }

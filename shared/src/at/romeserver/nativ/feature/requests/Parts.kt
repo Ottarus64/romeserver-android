@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
@@ -147,9 +148,9 @@ fun RankCard(rank: Int, x: SeerrItem, onClick: () -> Unit) {
         androidx.compose.foundation.text.BasicText(
             "$rank",
             style = androidx.compose.ui.text.TextStyle(
+                fontFamily = RsFont.family,
                 fontSize = 128.sp, lineHeight = 128.sp, fontWeight = FontWeight.Black, letterSpacing = (-6).sp,
                 color = c.text.copy(alpha = 0.55f), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f),
-                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
             ),
             modifier = Modifier.offset(y = 14.dp).graphicsLayer { alpha = k; translationY = (1f - k) * 28.dp.toPx() },
         )

@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -68,7 +69,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -212,7 +212,7 @@ fun ReportDialog(title: String, onSend: (Int, String) -> Unit, onDismiss: () -> 
             }
             Box(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(min = 96.dp).clip(RoundedCornerShape(12.dp)).background(c.bg).padding(12.dp)) {
                 if (text.isEmpty()) RsText("Was stimmt nicht?", Rs.type.body, c.textDim)
-                BasicTextField(text, { text = it }, textStyle = TextStyle(fontSize = 15.sp, color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
+                BasicTextField(text, { text = it }, textStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
             }
             error?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Color(0xFFE5484D), Modifier.padding(top = 8.dp), maxLines = 3) }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {

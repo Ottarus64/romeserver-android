@@ -57,13 +57,13 @@ fun animated(c: RsColors): RsColors {
 
 @Immutable
 data class RsType(
-    val pageTitle: TextStyle = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-    val sectionTitle: TextStyle = TextStyle(fontSize = 21.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
-    val cardTitle: TextStyle = TextStyle(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
-    val cardSub: TextStyle = TextStyle(fontSize = 11.5.sp, lineHeight = 15.sp),
-    val body: TextStyle = TextStyle(fontSize = 15.sp, lineHeight = 21.sp),
-    val label: TextStyle = TextStyle(fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
-    val button: TextStyle = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
+    val pageTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
+    val sectionTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 21.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    val cardTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
+    val cardSub: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 11.5.sp, lineHeight = 15.sp),
+    val body: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 21.sp),
+    val label: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.1.sp),
+    val button: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
 )
 
 object RsShapes {

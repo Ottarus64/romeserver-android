@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.search
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -426,7 +427,7 @@ fun SearchContent(
                 if (st.query.isEmpty()) RsText("Filme, Serien, Personen …", Rs.type.body.copy(fontSize = 16.sp), c.textDim)
                 BasicTextField(
                     st.query, onQuery, singleLine = true,
-                    textStyle = TextStyle(fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
+                    textStyle = TextStyle(fontFamily = RsFont.family, fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { kb?.hide() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(fr),
                 )
@@ -524,10 +525,10 @@ private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Mo
                 if (r.logo != null) coil3.compose.AsyncImage(
                     model = r.logo, contentDescription = r.title, contentScale = androidx.compose.ui.layout.ContentScale.Fit, alignment = Alignment.BottomStart,
                     modifier = Modifier.fillMaxWidth(0.62f).height(58.dp),
-                ) else BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White))
+                ) else BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White))
                 val kind = when (r.kind) { HitKind.SERIES -> "Serie"; HitKind.COLLECTION -> "Sammlung"; else -> "Film" }
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val st = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.85f))
+                    val st = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.85f))
                     BasicText(listOfNotNull(kind, r.line).joinToString("  ·  "), style = st)
                     r.stars?.let { v ->
                         BasicText("  ·  ", style = st)
@@ -594,10 +595,10 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text))
+            BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text))
             MetaLine(r, Modifier.padding(top = 3.dp))
             r.overview?.let {
-                BasicText(it, Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 14.5.sp, lineHeight = 19.5.sp, color = c.textDim.copy(alpha = 0.85f)))
+                BasicText(it, Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 19.5.sp, color = c.textDim.copy(alpha = 0.85f)))
             }
         }
         r.seerr?.let { x ->
@@ -617,7 +618,7 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
 @Composable
 private fun MetaLine(r: SRow, modifier: Modifier) {
     val c = Rs.colors
-    val st = TextStyle(fontSize = 15.sp, lineHeight = 19.sp, color = c.textDim)
+    val st = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 19.sp, color = c.textDim)
     if (r.line == null && r.stars == null) return
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         r.line?.let { BasicText(it, style = st, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
@@ -659,7 +660,7 @@ private fun BrowseGrid(list: List<Browse>?, onBrowse: (Browse) -> Unit, modifier
                         mod.background(Color(g.color)).rsPressable { onBrowse(g) }.padding(horizontal = 14.dp, vertical = 12.dp),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        BasicText(g.name, maxLines = 2, style = TextStyle(fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Start))
+                        BasicText(g.name, maxLines = 2, style = TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Start))
                     }
                 }
             }

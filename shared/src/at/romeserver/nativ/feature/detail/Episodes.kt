@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.detail
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -122,7 +123,7 @@ fun RatingBadge(value: Float, modifier: Modifier = Modifier) {
     ) {
         Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(3.dp))
-        BasicText(fmt1(value), style = TextStyle(fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White))
+        BasicText(fmt1(value), style = TextStyle(fontFamily = RsFont.family, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.White))
     }
 }
 
@@ -187,13 +188,13 @@ fun EpisodeShelfCard(e: EpisodeCard, width: Dp, current: Boolean, onClick: () ->
         Spacer(Modifier.height(11.dp))
         BasicText(
             e.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 16.4.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.textDim),
+            style = TextStyle(fontFamily = RsFont.family, fontSize = 16.4.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = c.textDim),
         )
-        BasicText(epMeta(e, current), maxLines = 1, style = TextStyle(fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim), modifier = Modifier.padding(top = 1.dp))
+        BasicText(epMeta(e, current), maxLines = 1, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim), modifier = Modifier.padding(top = 1.dp))
         // feste Höhe für zwei Zeilen: alle Karten gleich hoch, auch ohne Beschreibung
         BasicText(
             e.overview.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis,
-            style = TextStyle(fontSize = 15.sp, lineHeight = 18.sp, color = c.textDim),
+            style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 18.sp, color = c.textDim),
             modifier = Modifier.padding(top = 6.dp).height(36.dp),
         )
     }
@@ -214,15 +215,15 @@ fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay
             Column(Modifier.weight(1f)) {
                 BasicText(
                     e.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text),
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text),
                 )
-                BasicText(epMeta(e, current), maxLines = 1, style = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textDim), modifier = Modifier.padding(top = 3.dp))
+                BasicText(epMeta(e, current), maxLines = 1, style = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 18.sp, color = c.textDim), modifier = Modifier.padding(top = 3.dp))
             }
         }
         e.overview?.let {
             BasicText(
                 it, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, color = c.textDim), modifier = Modifier.padding(top = 8.dp),
+                style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, lineHeight = 20.sp, color = c.textDim), modifier = Modifier.padding(top = 8.dp),
             )
         }
     }
@@ -231,7 +232,7 @@ fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay
 /** Breite einer Folgenkarte: 70 % des Bildschirms, höchstens 320 dp (wie bisher) */
 @Composable
 fun episodeCardWidth(): Dp {
-    val w = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    val w = at.romeserver.nativ.platform.screenDp().width
     return min(w * 0.7f, 320.dp)
 }
 
@@ -298,7 +299,7 @@ fun SeasonHead(
                     Modifier.align(Alignment.TopStart).padding(top = 3.dp, start = 5.dp).heightIn(min = 28.dp).shadow(4.dp, CircleShape).clip(CircleShape)
                         .background(c.accentFill).padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
-                ) { BasicText("$open", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)) }
+                ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)) }
             }
         }
         Spacer(Modifier.width(15.dp))
@@ -311,7 +312,7 @@ fun SeasonHead(
                 ) {
                     BasicText(
                         season.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontSize = 20.5.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = c.text),
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 20.5.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = c.text),
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (many) Icon(Icons.Rounded.KeyboardArrowDown, "Staffel wählen", tint = c.accentText, modifier = Modifier.size(24.dp))
@@ -349,15 +350,15 @@ fun SeasonHead(
             }
             if (meta.isNotEmpty()) {
                 BasicText(
-                    meta, maxLines = 2, style = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
+                    meta, maxLines = 2, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
                     modifier = Modifier.padding(top = 12.dp).then(if (season.imdbUrl != null) Modifier.clickable { onLink(season.imdbUrl) } else Modifier),
                 )
             }
             season.overview?.let {
                 ExpandableText(
                     it, Modifier.padding(top = 6.dp), lines = 3,
-                    style = TextStyle(fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
-                    linkStyle = TextStyle(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
+                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                 )
             }
         }
@@ -397,7 +398,7 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
                 Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.28f)))
                 }
-                RsText("Staffel wählen", TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold), c.text, Modifier.padding(start = 20.dp, bottom = 8.dp))
+                RsText("Staffel wählen", TextStyle(fontFamily = RsFont.family, fontSize = 18.sp, fontWeight = FontWeight.Bold), c.text, Modifier.padding(start = 20.dp, bottom = 8.dp))
                 LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 10.dp)) {
                     itemsIndexed(seasons, key = { _, s -> s.id }) { i, s ->
                         Row(
@@ -409,9 +410,9 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                BasicText(s.name, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == current) c.accentText else c.text), maxLines = 1)
+                                BasicText(s.name, style = TextStyle(fontFamily = RsFont.family, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == current) c.accentText else c.text), maxLines = 1)
                                 val sub = listOfNotNull(s.count?.let { if (it == 1) "1 Folge" else "$it Folgen" }, s.unplayed?.takeIf { it > 0 }?.let { "$it offen" }, if (s.played) "gesehen" else null)
-                                if (sub.isNotEmpty()) BasicText(sub.joinToString(" · "), style = TextStyle(fontSize = 13.sp, color = c.textDim), modifier = Modifier.padding(top = 1.dp))
+                                if (sub.isNotEmpty()) BasicText(sub.joinToString(" · "), style = TextStyle(fontFamily = RsFont.family, fontSize = 13.sp, color = c.textDim), modifier = Modifier.padding(top = 1.dp))
                             }
                             if (i == current) Icon(Icons.Rounded.Check, null, tint = c.accentText, modifier = Modifier.size(20.dp))
                         }
@@ -437,7 +438,7 @@ fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier
             ) {
                 BrandMark(l.name)
                 Spacer(Modifier.width(8.dp))
-                BasicText(l.name, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFD9DBE0)))
+                BasicText(l.name, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFD9DBE0)))
             }
         }
     }
@@ -446,7 +447,7 @@ fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier
 /** kleines Zeichen des Dienstes: IMDb gelbes Schild, TVDB grünes Kästchen, TMDB türkise Kapsel, sonst ein Punkt in seiner Farbe */
 @Composable
 private fun BrandMark(name: String) {
-    val small = TextStyle(fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Black, color = Color.Black, textAlign = TextAlign.Center)
+    val small = TextStyle(fontFamily = RsFont.family, fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Black, color = Color.Black, textAlign = TextAlign.Center)
     when (name) {
         "IMDb" -> Box(Modifier.width(18.dp).height(9.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFF5C518)), contentAlignment = Alignment.Center) {
             BasicText("IMDb", style = small.copy(fontSize = 6.sp, lineHeight = 7.sp))
@@ -481,12 +482,12 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
                     Spacer(Modifier.height(10.dp))
                     BasicText(
                         p.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = c.text.copy(alpha = 0.78f), textAlign = TextAlign.Center),
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium, color = c.text.copy(alpha = 0.78f), textAlign = TextAlign.Center),
                     )
                     p.role?.let {
                         BasicText(
                             if (it == "Regie") it else "als $it", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, color = c.textDim.copy(alpha = 0.8f), textAlign = TextAlign.Center),
+                            style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 20.sp, color = c.textDim.copy(alpha = 0.8f), textAlign = TextAlign.Center),
                         )
                     }
                 }
@@ -500,7 +501,7 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
 fun AccentLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Rs.colors
     Row(modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicText(text, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.accentText))
+        BasicText(text, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.accentText))
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.accentText, modifier = Modifier.size(20.dp))
     }
 }
@@ -531,7 +532,7 @@ fun MediaTiles(values: List<String>, modifier: Modifier = Modifier) {
         values.forEach { v ->
             BasicText(
                 v, maxLines = 1,
-                style = TextStyle(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE6E7EA)),
+                style = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE6E7EA)),
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.085f)).padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }

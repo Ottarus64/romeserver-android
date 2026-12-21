@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.login
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,7 +50,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
-import at.romeserver.nativ.R
 import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsButton
 import at.romeserver.nativ.design.RsText
@@ -162,7 +161,7 @@ fun LoginContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(painterResource(R.drawable.rs_logo_mark), contentDescription = null, modifier = Modifier.size(76.dp))
+            Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), contentDescription = null, modifier = Modifier.size(76.dp))
             Spacer(Modifier.height(6.dp))
             RsText(if (onCancel != null) "Benutzer hinzufügen" else "Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
             RsText(
@@ -206,7 +205,7 @@ private fun QuickCode(code: String, onCancel: () -> Unit) {
         androidx.compose.foundation.text.BasicText(
             code.chunked(3).joinToString(" "),
             Modifier.padding(vertical = 10.dp),
-            style = androidx.compose.ui.text.TextStyle(fontSize = 40.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 4.sp, color = c.text),
+            style = androidx.compose.ui.text.TextStyle(fontFamily = RsFont.family, fontSize = 40.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, letterSpacing = 4.sp, color = c.text),
         )
         RsText(
             "Öffne Jellyfin auf einem Gerät, auf dem du angemeldet bist, und gib den Code unter Einstellungen → Quick Connect ein.",

@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.RsFont
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -123,7 +123,7 @@ fun SeerrCollectionContent(
     val c = Rs.colors
     val d = ui.d
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val screenH = at.romeserver.nativ.platform.screenDp().height
     val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
     val list = rememberLazyListState()
     val parts = d?.teile.orEmpty()
@@ -158,8 +158,8 @@ fun SeerrCollectionContent(
                         d?.text?.takeIf { it.isNotBlank() }?.let {
                             ExpandableText(
                                 it, Modifier.padding(top = 30.dp), lines = 4,
-                                style = TextStyle(fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                                linkStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                                linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
                     }
