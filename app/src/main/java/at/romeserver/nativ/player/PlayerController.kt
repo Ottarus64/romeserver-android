@@ -153,7 +153,7 @@ class PlayerController(
     private val userId = UUID.fromString(session.userId)
     private val resolver = MediaSourceResolver(api)
     // einmal je App-Start im Hintergrund ermittelt (PlayWarm) – nicht bei jedem Start erneut alle Decoder abfragen
-    private val profile get() = graph.playWarm.profile
+    private val profile get() = warmer.profile
 
     val trackSelector = DefaultTrackSelector(context)
     private val tracks = TrackSelectionHelper(this, trackSelector)
@@ -216,6 +216,9 @@ class PlayerController(
     }
 
     private val hdrPanel = DolbyVision.displaySupportsHdr(context)
+    /** auf Android ist das Vorbereiten der ganze PlayWarm (Geräteprofil, Abspiel-Infos) */
+    private val warmer get() = graph.playWarm as PlayWarm
+
     private val renderers = DolbyVision.RenderersFactory(context, { !sdrOff && !hdrPanel }) { v ->
         mainHandler.post {
             if (v != hdrToSdr || hdrInput) Timber.i("HDR-Status: %s", runCatching { hdrToSdr = v; hdrLine() }.getOrNull())
@@ -293,7 +296,7 @@ class PlayerController(
     private fun away() = (graph.conn.state.value as? at.romeserver.nativ.data.Connection.State.Online)?.kind == at.romeserver.nativ.data.Connection.Kind.TAILSCALE
 
     private suspend fun cap(): Int? {
-        val (q, c) = graph.playWarm.cap()
+        val (q, c) = warmer.cap()
         quality = q
         return c
     }
@@ -433,13 +436,13 @@ class PlayerController(
         // Auf der Detailseite schon vorbereitet? Dann liegen Eintrag, Abspiel-Infos und Intros bereit (nur beim ersten
         // Start ohne eigene Spurwahl – sonst passt die Anfrage nicht)
         // (ließ sich dort nichts finden – z. B. Serie ohne Folgen –, wie gewohnt selbst nachfragen)
-        val warm = (if (!asIntro && at == null && audioIndex == null && subtitleIndex == null && !noDirect) graph.playWarm.take(id.toString(), maxBitrate) else null)
+        val warm = (if (!asIntro && at == null && audioIndex == null && subtitleIndex == null && !noDirect) warmer.take(id.toString(), maxBitrate) else null)
             ?.takeIf { it.target.await() != null }
         if (warm != null) {
             val t = warm.target.await()
             Timber.d("Start aus Vorbereitung: %s → %s", id, t)
             // Serie: gleich die vorbereitete Folge (statt erst nachzufragen)
-            if (t != null && t != id) { graph.playWarm.adopt(t.toString(), warm); return@coroutineScope load(t, resume = true) }
+            if (t != null && t != id) { warmer.adopt(t.toString(), warm); return@coroutineScope load(t, resume = true) }
         }
         // Eintrag und Abspiel-Infos gleichzeitig holen (spart beim Start eine ganze Runde zum Server); bei einer Serie
         // wird die vorab gestellte Anfrage einfach verworfen
@@ -1092,7 +1095,7 @@ class PlayerController(
 
     /** Player-Seite geht zu: dem Server das Ende melden (läuft im App-Bereich weiter), alles freigeben */
     fun release() {
-        graph.playWarm.released()
+        warmer.released()
         graph.preload.clear()
         player.pause()
         reportStopped()

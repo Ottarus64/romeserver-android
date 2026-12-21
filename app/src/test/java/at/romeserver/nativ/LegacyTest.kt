@@ -42,7 +42,7 @@ class LegacyTest {
     fun uebernimmtKontenUndRaeumtAuf() {
         oldApp()
         assertTrue(Legacy.run(ctx))
-        val s = SessionStore(ctx)
+        val s = SessionStore(at.romeserver.nativ.droid.AndroidPlatform(ctx.applicationContext as android.app.Application))
         // nur Konten mit Token; aktuell = zuletzt benutzter Server, dort zuletzt angemeldet
         assertEquals(2, s.accounts.value.size)
         assertEquals("tokB", s.session.value?.token)
@@ -66,6 +66,6 @@ class LegacyTest {
     @Test
     fun ohneAlteAppPassiertNichts() {
         assertFalse(Legacy.run(ctx))
-        assertTrue(SessionStore(ctx).accounts.value.isEmpty())
+        assertTrue(SessionStore(at.romeserver.nativ.droid.AndroidPlatform(ctx.applicationContext as android.app.Application)).accounts.value.isEmpty())
     }
 }

@@ -27,7 +27,7 @@ import java.util.UUID
  * Das Geräteprofil (welche Formate das Handy selbst kann) wird einmal je App-Start im Hintergrund ermittelt; das
  * Abfragen aller Decoder dauert auf manchen Geräten spürbar und lag bisher bei jedem Start im Weg.
  */
-class PlayWarm(private val graph: AppGraph) {
+class PlayWarm(private val graph: AppGraph) : at.romeserver.nativ.platform.Warmer {
     val profile: DeviceProfile by lazy { DeviceProfileBuilder().getDeviceProfile() }
 
     init {
@@ -62,7 +62,7 @@ class PlayWarm(private val graph: AppGraph) {
     }
 
     /** id (Film, Folge oder Serie) zum Abspielen vorbereiten; schon vorbereitet → nichts tun */
-    fun warm(id: String) {
+    override fun warm(id: String) {
         synchronized(map) { if (fresh(map[id]) || !inflight.add(id)) return }
         val s = graph.sessions.session.value ?: run { synchronized(map) { inflight.remove(id) }; return }
         graph.scope.launch {
@@ -112,7 +112,7 @@ class PlayWarm(private val graph: AppGraph) {
     fun adopt(id: String, e: Entry) = synchronized(map) { map[id] = e }
 
     /** nach Gesehen/Fortschritt: nicht mit alten Angaben starten */
-    fun forget(id: String) = synchronized(map) { map.remove(id); Unit }
+    override fun forget(id: String) = synchronized(map) { map.remove(id); Unit }
 
     /** Player zu: alles Vorbereitete ist veraltet (Stelle, Gesehen) */
     fun released() = synchronized(map) { map.clear(); releasedAt = SystemClock.elapsedRealtime() }

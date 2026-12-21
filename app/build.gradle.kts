@@ -90,6 +90,11 @@ android {
     lint {
         abortOnError = false
     }
+
+    // gemeinsamer Kern mit der Linux-App (Daten, Logik, Bildschirme)
+    sourceSets {
+        getByName("main") { kotlin.directories.add("../shared/src") }
+    }
 }
 
 dependencies {

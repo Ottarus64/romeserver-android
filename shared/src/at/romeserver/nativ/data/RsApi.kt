@@ -1,0 +1,331 @@
+package at.romeserver.nativ.data
+
+import androidx.compose.runtime.Immutable
+import at.romeserver.nativ.AppGraph
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/*
+ * Romeserver-Vermittler (rs-api): verbindet die App mit Seerr (Anfragen), SABnzbd, Sonarr und Radarr (Downloads).
+ * Die API-Schlüssel der Dienste liegen nur dort (Docker-Container auf dem Server) – nie in der App. Angemeldet wird mit dem
+ * Jellyfin-Token; was jemand darf, entscheidet der Vermittler (Rechteliste des Admins, Seerr-Rechte der Person).
+ * Antworten sind auf Deutsch benannt (wie im Vermittler) – die Datenklassen hier übernehmen die Namen 1:1.
+ */
+
+@Serializable data class RsRechte(val downloads: String = "aus", val links: Boolean = false, val nzb: Boolean = false, val steuern: Boolean = false, val suchen: Boolean = false, val entfernen: Boolean = false)
+@Serializable data class RsDienste(val sab: Boolean = false, val sonarr: Boolean = false, val radarr: Boolean = false, val seerr: Boolean = false)
+@Immutable @Serializable
+data class RsMe(
+    val id: String = "", val name: String = "", val admin: Boolean = false, val rechte: RsRechte = RsRechte(), val v: Int = 0,
+    val dienste: RsDienste = RsDienste(), val kategorien: List<String> = emptyList(),
+)
+
+/** Titel von Seerr (Karte): art „film“/„serie“, status leer = nicht angefragt */
+@Immutable @Serializable
+data class SeerrItem(
+    val art: String = "film", val tmdb: Int = 0, val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
+    val status: String = "", val jf: String? = null, val bewertung: Double? = null, val stimmen: Int = 0, val beliebt: Double = 0.0,
+    val genres: List<Int> = emptyList(), val text: String = "", val original: String? = null,
+    /** Erscheinungstag „2027-03-14“ (Kinostart/Serienstart) – ab rs-api 0.12.1 */
+    val datum: String? = null,
+    /** Originalsprache („en“, „ja“ …) – ab rs-api 0.13.1 */
+    val sprache: String? = null,
+)
+@Serializable data class SeerrPerson(val id: Int = 0, val name: String = "", val bild: String? = null)
+@Serializable data class SeerrList(
+    val ergebnisse: List<SeerrItem> = emptyList(), val personen: List<SeerrPerson> = emptyList(), val seiten: Int = 0, val seite: Int = 1,
+    val sortierbar: Boolean = false, val aus: Boolean = false,
+)
+@Immutable @Serializable data class SeerrGenre(val id: Int = 0, val name: String = "", val bild: String? = null)
+@Serializable data class SeerrGenres(val film: List<SeerrGenre> = emptyList(), val serie: List<SeerrGenre> = emptyList())
+@Immutable @Serializable data class SeerrLogo(val id: Int = 0, val name: String = "", val logo: String? = null)
+@Serializable data class SeerrSender(val sender: List<SeerrLogo> = emptyList(), val studios: List<SeerrLogo> = emptyList())
+
+@Serializable data class RsVon(val name: String = "", val jf: String? = null)
+@Immutable @Serializable
+data class RsRequest(
+    val id: Int = 0, val art: String = "film", val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
+    val eigen: Boolean = false, val status: String = "", val statusText: String = "", val erscheint: Long? = null, val staffeln: List<Int>? = null,
+    val von: RsVon = RsVon(), val wann: Long? = null, val jfId: String? = null, val tmdb: Int? = null, val link: String? = null,
+)
+@Serializable data class RsZahl(val alle: Int? = null, val wartet: Int? = null, val verarbeitung: Int? = null, val verfuegbar: Int? = null)
+@Serializable data class RsRequests(
+    val eintraege: List<RsRequest> = emptyList(), val seiten: Int = 0, val gesamt: Int = 0, val alle: Boolean = false, val entscheiden: Boolean = false,
+    val verknuepft: Boolean = true, val zahl: RsZahl? = null, val aus: Boolean = false,
+)
+
+// ---- Titel (Seerr) ----
+@Serializable data class SeerrSeason(val nr: Int = 0, val name: String = "", val folgen: Int = 0, val jahr: String? = null, val poster: String? = null, val st: String = "", val st4k: String = "")
+@Serializable data class SeerrCast(val id: Int = 0, val name: String = "", val rolle: String = "", val bild: String? = null)
+@Serializable data class SeerrRt(val kritik: Int? = null, val publikum: Int? = null, val frisch: Boolean = true, val url: String? = null)
+@Serializable data class SeerrImdb(val wert: Double? = null, val url: String? = null)
+@Serializable data class SeerrRatings(val tmdb: Double? = null, val tmdbAnz: Int = 0, val rt: SeerrRt? = null, val imdb: SeerrImdb? = null)
+@Serializable data class SeerrNext(val datum: String? = null, val s: Int? = null, val e: Int? = null)
+@Serializable data class SeerrProvider(val name: String = "", val logo: String? = null)
+@Serializable data class SeerrArr(val dienst: String = "", val link: String? = null, val suchen: Boolean = false, val entfernen: Boolean = false, val vorhanden: Boolean = false, val ueberwacht: Boolean = false, val fehlend: Int? = null, val gefunden: Boolean = true)
+@Serializable data class SeerrTitleReq(
+    val id: Int = 0, val status: String = "", val von: String = "", val eigen: Boolean = false, val wann: Long? = null, val vierk: Boolean = false,
+    val staffeln: List<Int> = emptyList(), val darfLoeschen: Boolean = false, val darfEntscheiden: Boolean = false,
+)
+@Serializable data class SeerrDarf(val anfragen: Boolean = false, val vierk: Boolean = false, val verwalten: Boolean = false, val erweitert: Boolean = false, val melden: Boolean = false, val admin: Boolean = false)
+@Serializable data class SeerrQuota(val limit: Int = 0, val rest: Int = 0, val tage: Int? = null)
+@Immutable @Serializable
+data class SeerrTitle(
+    val art: String = "film", val tmdb: Int = 0, val titel: String = "", val original: String = "", val jahr: String? = null, val laufzeit: Int? = null,
+    val genres: List<String> = emptyList(), val text: String = "", val poster: String? = null, val hinter: String? = null, val hinterGross: String? = null,
+    val tagline: String = "", val fsk: String? = null, val bewertung: Double? = null, val bewertungen: SeerrRatings = SeerrRatings(),
+    val status: String = "", val status4k: String = "", val jf: String? = null, val medienId: Int? = null, val laeuft: Boolean? = null,
+    val staffeln: List<SeerrSeason>? = null, val besetzung: List<SeerrCast> = emptyList(), val regie: List<String> = emptyList(), val regiePersonen: List<SeerrCast> = emptyList(),
+    val studio: List<String> = emptyList(), val erschienen: String? = null, val kino: String? = null, val digital: String? = null,
+    val naechste: SeerrNext? = null, val zustand: String? = null, val folgen: Int? = null, val anbieter: List<SeerrProvider> = emptyList(),
+    val trailer: String? = null, val arr: SeerrArr? = null, val anfragen: List<SeerrTitleReq> = emptyList(), val verknuepft: Boolean = false,
+    val darf: SeerrDarf = SeerrDarf(), val auto: Boolean = false, val auto4k: Boolean = false, val kontingent: SeerrQuota? = null,
+    val imdb: String? = null, val tvdb: Int? = null, val sammlung: SeerrCollRef? = null, val seerr: String? = null, val probleme: Int? = null,
+)
+@Serializable data class SeerrCollRef(val id: Int = 0, val name: String = "", val poster: String? = null, val hinter: String? = null)
+
+// Staffel, Person, Sammlung
+@Immutable @Serializable
+data class SeerrEpisode(val nr: Int = 0, val name: String = "", val datum: String? = null, val text: String = "", val bild: String? = null, val laenge: Int? = null, val wert: Double? = null)
+@Serializable data class SeerrSeasonInfo(val nr: Int = 0, val name: String = "", val text: String = "", val poster: String? = null, val folgen: List<SeerrEpisode> = emptyList())
+@Immutable @Serializable
+data class SeerrRole(
+    val art: String = "film", val tmdb: Int = 0, val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
+    val status: String = "", val jf: String? = null, val bewertung: Double? = null, val stimmen: Int = 0, val beliebt: Double = 0.0, val rolle: String = "",
+) { fun item() = SeerrItem(art, tmdb, titel, jahr, poster, hinter, status, jf, bewertung, stimmen, beliebt) }
+@Serializable
+data class SeerrPersonInfo(
+    val id: Int = 0, val name: String = "", val bio: String = "", val bild: String? = null, val geboren: String? = null, val gestorben: String? = null,
+    val ort: String? = null, val bereich: String? = null, val imdb: String? = null, val rollen: List<SeerrRole> = emptyList(),
+)
+@Serializable data class SeerrCollection(val id: Int = 0, val name: String = "", val text: String = "", val poster: String? = null, val hinter: String? = null, val teile: List<SeerrItem> = emptyList())
+
+// Erweiterte Anfrage
+@Serializable data class SeerrNamed(val id: Int = 0, val name: String = "")
+@Serializable data class SeerrFolder(val pfad: String = "", val frei: Long? = null)
+@Serializable data class SeerrServer(
+    val id: Int = 0, val name: String = "", val standard: Boolean = false, val profil: Int? = null, val ordner: String? = null, val sprache: Int? = null,
+    val tags: List<SeerrNamed> = emptyList(), val standardTags: List<Int> = emptyList(), val profile: List<SeerrNamed> = emptyList(),
+    val ordnerListe: List<SeerrFolder> = emptyList(), val sprachen: List<SeerrNamed>? = null,
+)
+@Serializable data class SeerrOptions(val server: List<SeerrServer> = emptyList(), val personen: List<SeerrNamed>? = null)
+@Serializable data class RsOk(val ok: Boolean = false, val id: Int? = null, val status: String? = null, val ids: List<String> = emptyList())
+
+// ---- Downloads ----
+@Immutable @Serializable
+data class DlEntry(
+    val id: String = "", val quelle: String = "sab", val titel: String = "", val unter: String = "", val art: String = "datei", val poster: String? = null,
+    val tmdb: Int? = null, val link: String? = null, val datei: String = "", val zustand: String = "wartet", val prozent: Double = 0.0,
+    val groesse: Long = 0, val rest: Long = 0, val eta: Long? = null, val kat: String = "", val eigen: Boolean = false, val meldung: String? = null,
+    val wann: Long? = null,
+)
+@Serializable data class DlDarf(val steuern: Boolean = false, val alleSteuern: Boolean = false, val nzb: Boolean = false)
+@Immutable @Serializable
+data class RsDownloads(
+    val zeit: Long = 0, val fehler: List<String> = emptyList(), val tempo: Long = 0, val pausiert: Boolean = false, val frei: Long? = null,
+    val eintraege: List<DlEntry> = emptyList(), val verlauf: List<DlEntry> = emptyList(), val darf: DlDarf = DlDarf(),
+)
+
+// ---- Rechte (Admin) ----
+/** Anfrage-Rechte einer Person – liegen in Seerr (da = hat dort ein Konto; seerrAdmin = dort Admin, nicht änderbar) */
+@Serializable data class RsAnfrageRechte(
+    val da: Boolean = false, val seerrAdmin: Boolean = false,
+    val anfragen: Boolean = false, val vierk: Boolean = false, val auto: Boolean = false, val verwalten: Boolean = false,
+)
+@Serializable data class RsPerson(
+    val id: String = "", val name: String = "", val admin: Boolean = false, val bild: String? = null, val eigen: Boolean = false,
+    val rechte: RsRechte = RsRechte(), val anfragen: RsAnfrageRechte? = null,
+)
+/** seerr: null = Vermittler kennt Anfrage-Rechte noch nicht (vor Schnittstelle 8), false = kein Seerr eingerichtet */
+@Serializable data class RsRights(val standard: RsRechte = RsRechte(), val personen: List<RsPerson> = emptyList(), val seerr: Boolean? = null)
+
+/** Fehler des Vermittlers (status 0 = nicht erreichbar) – message ist schon für Menschen formuliert */
+class RsError(val status: Int, message: String) : IOException(message)
+
+class RsApi(private val graph: AppGraph) {
+    val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false; isLenient = true }
+    // gemeinsamer Pool: nach einem Netzwechsel keine toten Verbindungen zum Vermittler
+    private val http = OkHttpClient.Builder().connectionPool(graph.conn.pool)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .build()
+    private val prefs = graph.platform.prefs("rs-api")
+
+    private val _me = MutableStateFlow<RsMe?>(runCatching { prefs.getString("me", null)?.let { json.decodeFromString<RsMe>(it) } }.getOrNull())
+    /** wer man beim Vermittler ist und was man darf (zuletzt bekannt, sofort da) */
+    val me: StateFlow<RsMe?> = _me
+    /** Vermittler zuletzt nicht erreichbar */
+    val down = MutableStateFlow(false)
+
+    /**
+     * Adresse: eingetragen (Einstellungen) oder automatisch – derselbe Rechner wie Jellyfin auf dem gerade gültigen Weg
+     * (Heimnetz/Tailscale), Port 8099 (wie in der bisherigen App).
+     */
+    fun base(): String? {
+        prefs.getString(urlKey(), null)?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }?.let { return it }
+        val jf = graph.conn.current() ?: graph.sessions.session.value?.server ?: return null
+        val u = runCatching { java.net.URI(jf) }.getOrNull() ?: return null
+        val host = u.host ?: return null
+        val h = if (host.contains(':')) "[$host]" else host
+        return "${u.scheme ?: "http"}://$h:8099"
+    }
+
+    var override: String
+        get() = prefs.getString(urlKey(), "") ?: ""
+        set(v) { prefs.edit().putString(urlKey(), v.trim()).apply() }
+
+    /**
+     * Eingetragene Adresse gilt je Server (zweiter Server → eigener Vermittler). Die bisherige gemeinsame Eintragung gehört
+     * dem ersten Server, der danach fragt.
+     */
+    private fun urlKey(): String {
+        val srv = graph.sessions.session.value?.server?.trimEnd('/') ?: return "url"
+        val k = "url@$srv"
+        if (!prefs.contains(k) && prefs.contains("url") && !prefs.getBoolean("url-vergeben", false)) {
+            prefs.edit().putString(k, prefs.getString("url", "")).putBoolean("url-vergeben", true).apply()
+        }
+        return k
+    }
+
+    private fun auth(): String = "MediaBrowser Token=\"${graph.sessions.session.value?.token.orEmpty()}\""
+
+    /** roh: Antwort als Text; wirft RsError mit verständlicher Meldung */
+    suspend fun raw(method: String, path: String, body: String? = null, bytes: ByteArray? = null, mime: String = "application/json"): String = withContext(Dispatchers.IO) {
+        val b = base() ?: throw RsError(0, "Kein Server")
+        val rb = when {
+            bytes != null -> bytes.toRequestBody(mime.toMediaType())
+            body != null -> body.toRequestBody("application/json".toMediaType())
+            method == "POST" || method == "PUT" -> ByteArray(0).toRequestBody(null)
+            else -> null
+        }
+        val req = Request.Builder().url(b + path).header("Authorization", auth()).method(method, rb).build()
+        val resp = try { http.newCall(req).execute() } catch (e: IOException) {
+            down.value = true
+            throw RsError(0, "Der Romeserver-Vermittler ist gerade nicht erreichbar")
+        }
+        down.value = false
+        resp.use { r ->
+            val t = r.body?.string().orEmpty()
+            if (!r.isSuccessful) {
+                val msg = runCatching { json.parseToJsonElement(t).let { (it as? kotlinx.serialization.json.JsonObject)?.get("fehler")?.toString()?.trim('"') } }.getOrNull()
+                throw RsError(r.code, msg ?: "Fehler ${r.code}")
+            }
+            t
+        }
+    }
+
+    suspend inline fun <reified T> get(path: String): T = json.decodeFromString(raw("GET", path).also { remember(path, it) })
+    suspend inline fun <reified T> send(method: String, path: String, body: Any? = null): T =
+        json.decodeFromString(raw(method, path, body?.let { encode(it) }).ifBlank { "{}" })
+
+    /** Körper als JSON (Map/List/Grundwerte – ohne eigene Klassen) */
+    fun encode(v: Any?): String = when (v) {
+        null -> "null"
+        is String -> kotlinx.serialization.json.JsonPrimitive(v).toString()
+        is Number, is Boolean -> v.toString()
+        is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> kotlinx.serialization.json.JsonPrimitive(k.toString()).toString() + ":" + encode(x) }
+        is Iterable<*> -> v.joinToString(",", "[", "]") { encode(it) }
+        is RsRechte -> json.encodeToString(RsRechte.serializer(), v)
+        else -> kotlinx.serialization.json.JsonPrimitive(v.toString()).toString()
+    }
+
+    // ---- Zwischenspeicher: zuletzt Gesehenes sofort zeigen (auch nach dem Neustart), still erneuern ----
+    private val mem = HashMap<String, Pair<Long, String>>()
+    private val disk = graph.platform.prefs("rs-api-cache")
+    private val keep = Regex("^/(anfragen\\?filter=alle&seite=1|seerr/entdecken\\?liste=(trending|trending&seite=2|kino|tvbald|filme|serien|(filme|serien)&sort=bewertung(&seite=[234])?)|seerr/genres|seerr/sender|downloads)$")
+
+    fun remember(path: String, raw: String) {
+        synchronized(mem) { mem[path] = System.currentTimeMillis() to raw }
+        if (keep.matches(path)) disk.edit().putString(path, raw).putLong("$path@t", System.currentTimeMillis()).apply()
+    }
+
+    /** gemerkte Antwort (und wie alt sie ist) – null, wenn es keine gibt */
+    inline fun <reified T> peek(path: String): Pair<T, Long>? {
+        val (t, s) = peekRaw(path) ?: return null
+        return runCatching { json.decodeFromString<T>(s) }.getOrNull()?.let { it to (System.currentTimeMillis() - t) }
+    }
+
+    fun peekRaw(path: String): Pair<Long, String>? =
+        synchronized(mem) { mem[path] } ?: disk.getString(path, null)?.let { disk.getLong("$path@t", 0L) to it }
+
+    /** nach einer Anfrage/Aktion: Listen mit Stand frisch holen */
+    fun dirty() { synchronized(mem) { mem.keys.removeAll { it.startsWith("/anfragen") || it.startsWith("/seerr/titel") } } }
+
+    suspend fun refreshMe(): RsMe? = runCatching { get<RsMe>("/me") }.onSuccess { m ->
+        _me.value = m
+        prefs.edit().putString("me", json.encodeToString(RsMe.serializer(), m)).apply()
+    }.getOrNull()
+
+    /** abgemeldet / anderes Konto: nichts von vorher zeigen */
+    fun reset() {
+        _me.value = null
+        prefs.edit().remove("me").apply()
+        synchronized(mem) { mem.clear() }
+        disk.edit().clear().apply()
+    }
+}
+
+/** Stand einer Anfrage/eines Titels → Text (wie in der bisherigen App) */
+fun seerrStatusText(s: String): String? = when (s) {
+    "verfuegbar" -> "Verfügbar"
+    "teilweise" -> "Teilweise da"
+    "laedt" -> "Wird geladen"
+    "wartet" -> "Angefragt"
+    "demnaechst" -> "Demnächst"
+    "genehmigt" -> "Genehmigt"
+    "abgelehnt", "geloescht" -> "Abgelehnt"
+    "fehler" -> "Fehlgeschlagen"
+    "gesperrt" -> "Gesperrt"
+    else -> null
+}
+
+/** Zustand eines Downloads → Text */
+fun dlStateText(z: String): String = when (z) {
+    "laedt" -> "Lädt"
+    "wartet" -> "Wartet"
+    "pausiert" -> "Pausiert"
+    "prueft" -> "Wird geprüft"
+    "entpackt" -> "Wird entpackt"
+    "importiert" -> "Wird übernommen"
+    "haengt" -> "Braucht Hilfe"
+    "fehler" -> "Fehlgeschlagen"
+    "fertig" -> "Fertig"
+    else -> "Wartet"
+}
+
+/**
+ * Seerr-Titel vorladen: schon beim Aufsetzen des Fingers auf eine Karte (bzw. wenn ein Titel im Startbild steht) – bis zum
+ * Loslassen ist die Antwort meist da, und die Seite erscheint fertig (Knöpfe, Text) statt in Stufen. Jede Anfrage läuft
+ * höchstens einmal; was frisch im Speicher liegt, wird nicht neu geholt.
+ */
+class SeerrWarm(private val graph: AppGraph) {
+    private val run = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<SeerrTitle?>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<SeerrTitle?>>?) = size > 30
+    }
+
+    fun path(art: String, tmdb: Int) = "/seerr/titel/${if (art == "serie") "serie" else "film"}/$tmdb"
+
+    fun start(art: String, tmdb: Int, hinter: String? = null, poster: String? = null): kotlinx.coroutines.Deferred<SeerrTitle?> {
+        val p = path(art, tmdb)
+        // Farbstimmung gleich mit (dieselben Bilder wie auf der Seite)
+        graph.look.prime("sq:$art:$tmdb", hinter, poster)
+        graph.rs.peek<SeerrTitle>(p)?.takeIf { it.second < 60_000 }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
+        synchronized(run) {
+            run[p]?.takeIf { it.isActive }?.let { return it }
+            val d = graph.scope.async { runCatching { graph.rs.get<SeerrTitle>(p) }.getOrNull() }
+            run[p] = d
+            return d
+        }
+    }
+}

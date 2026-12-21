@@ -33,48 +33,30 @@ import java.util.concurrent.TimeUnit
 
 /** Eine veröffentlichte Version (GitHub-Release) */
 @Immutable
-data class Release(val version: String, val url: String, val size: Long, val date: String, val notes: List<String>)
-
-/** Zustand des Updaters – die Einstellungen zeigen ihn an */
-sealed interface UpdateState {
-    data object Idle : UpdateState
-    data object Checking : UpdateState
-    /** nach „Nach Updates suchen“: neueste Version läuft schon */
-    data object UpToDate : UpdateState
-    data class Available(val rel: Release) : UpdateState
-    data class Downloading(val rel: Release, val progress: Float) : UpdateState
-    /** heruntergeladen, wartet auf Erlaubnis „Unbekannte Apps installieren“ oder ein erneutes Antippen */
-    data class Ready(val rel: Release, val needsPermission: Boolean = false) : UpdateState
-    data class Installing(val rel: Release) : UpdateState
-    data class Failed(val msg: String, val rel: Release? = null) : UpdateState
-    /** gerade aktualisiert (einmal nach dem Neustart) */
-    data class Updated(val version: String) : UpdateState
-}
-
 /**
  * Updates direkt aus der App (wie in der bisherigen App, RsUpdater): fragt die Releases des öffentlichen Repositorys
  * ab (ohne Schlüssel), lädt die APK, prüft, dass sie dieselbe App mit höherer Version und unserer Signatur ist, und gibt
  * sie an Androids Paket-Installer. Ab dem zweiten Update fragt Android meist nicht mehr nach. Geprüft wird beim Start
  * höchstens alle 6 Stunden, auf Wunsch sofort.
  */
-class Updater(context: Context) {
+class AndroidUpdater(context: Context) : Updater {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("rs-update", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).followRedirects(true).build()
 
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
-    val state: StateFlow<UpdateState> = _state
+    override val state: StateFlow<UpdateState> = _state
 
     @Volatile private var latest: Release? = prefs.getString("last", null)?.let { runCatching { parseCached(JSONObject(it)) }.getOrNull() }
     private var job: Job? = null
 
-    val current: String get() = BuildConfig.VERSION_NAME
+    override val current: String get() = BuildConfig.VERSION_NAME
 
     /** beim Öffnen der App melden, wenn es eine neue Version gibt (Einstellungen → App & Updates; Standard: an) */
     private val _notify = MutableStateFlow(prefs.getBoolean("hinweis", true))
-    val notify: StateFlow<Boolean> = _notify
-    fun setNotify(on: Boolean) { _notify.value = on; prefs.edit { putBoolean("hinweis", on) } }
+    override val notify: StateFlow<Boolean> = _notify
+    override fun setNotify(on: Boolean) { _notify.value = on; prefs.edit { putBoolean("hinweis", on) } }
 
     init {
         instance = this
@@ -103,7 +85,7 @@ class Updater(context: Context) {
     }
 
     /** Nach Updates sehen: force = sofort (Knopf), sonst höchstens alle 6 h */
-    fun check(force: Boolean = false) {
+    override fun check(force: Boolean) {
         val s = _state.value
         if (s is UpdateState.Downloading || s is UpdateState.Installing || s is UpdateState.Checking) return
         val age = System.currentTimeMillis() - prefs.getLong("at", 0L)
@@ -163,7 +145,7 @@ class Updater(context: Context) {
     private fun file(v: String) = File(File(app.cacheDir, "update"), "Romeserver-Nativ-$v.apk")
 
     /** „Aktualisieren“ */
-    fun start() {
+    override fun start() {
         val rel = (_state.value as? UpdateState.Available)?.rel ?: (_state.value as? UpdateState.Ready)?.rel
             ?: (_state.value as? UpdateState.Failed)?.rel ?: latest ?: return check(true)
         if (job?.isActive == true) return
@@ -180,7 +162,7 @@ class Updater(context: Context) {
         }
     }
 
-    fun cancel() {
+    override fun cancel() {
         job?.cancel()
         (_state.value as? UpdateState.Downloading)?.let { _state.value = UpdateState.Available(it.rel) }
     }
@@ -258,7 +240,7 @@ class Updater(context: Context) {
     @Volatile private var waiting = false
 
     /** zurück aus der Einstellung „Unbekannte Apps installieren“ */
-    fun onResume() {
+    override fun onResume() {
         if (!waiting) return
         val rel = (_state.value as? UpdateState.Ready)?.rel ?: return
         if (canInstall()) { waiting = false; scope.launch { install(file(rel.version), rel) } }
@@ -314,17 +296,17 @@ class Updater(context: Context) {
     }
 
     /** „Aktualisiert“-Hinweis gesehen */
-    fun dismissUpdated() { if (_state.value is UpdateState.Updated) _state.value = UpdateState.Idle }
+    override fun dismissUpdated() { if (_state.value is UpdateState.Updated) _state.value = UpdateState.Idle }
 
     companion object {
         const val REPO = "Ottarus64/romeserver-android"
         const val ACTION = "at.romeserver.nativ.UPDATE_STATUS"
-        @Volatile internal var instance: Updater? = null
+        @Volatile internal var instance: AndroidUpdater? = null
     }
 }
 
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Updater.ACTION) Updater.instance?.onStatus(context, intent)
+        if (intent.action == AndroidUpdater.ACTION) AndroidUpdater.instance?.onStatus(context, intent)
     }
 }

@@ -62,7 +62,14 @@ class MainActivity : ComponentActivity() {
                             alpha = 0.3f + 0.7f * t
                             scaleX = 0.98f + 0.02f * t; scaleY = scaleX
                         },
-                    ) { RomeserverRoot(graph) }
+                    ) {
+                        // gemeinsamer Kern: Plattform, Android-Bausteine und die Zurück-Geste
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            at.romeserver.nativ.platform.LocalPlatform provides graph.platform,
+                            at.romeserver.nativ.platform.LocalPlatformUi provides at.romeserver.nativ.droid.AndroidUi,
+                            at.romeserver.nativ.platform.LocalBack provides { enabled, onBack -> androidx.activity.compose.BackHandler(enabled, onBack) },
+                        ) { RomeserverRoot(graph) }
+                    }
                     if (splash) {
                         // Abgang ohne Flug ins Kopf-Zeichen: das Logo tritt leicht nach vorn und blendet aus
                         at.romeserver.nativ.design.Splash(

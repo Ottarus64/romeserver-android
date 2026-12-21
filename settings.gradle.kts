@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "romeserver-android"
 include(":app")
+// Linux-App (Compose Desktop) – teilt Daten, Logik und Bildschirme mit Android über shared/
+include(":desktop")

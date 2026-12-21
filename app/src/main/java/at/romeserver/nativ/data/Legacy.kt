@@ -59,7 +59,7 @@ object Legacy {
         // aktuell: zuletzt benutzter Server, dort der zuletzt angemeldete Benutzer
         val cur = rows.maxWith(compareBy<Row>({ it.used }, { it.login }))
         val all = rows.sortedBy { it.login }.map { Session(it.server, it.token, it.userId, "") }
-        SessionStore.seed(ctx, all, all.first { it.server == cur.server && it.userId == cur.userId })
+        SessionStore.seed(at.romeserver.nativ.droid.AndroidPrefs(ctx.getSharedPreferences("rs-session", android.content.Context.MODE_PRIVATE)), all, all.first { it.server == cur.server && it.userId == cur.userId })
         Timber.i("%d Konto/Konten aus der alten App übernommen", all.size)
         return true
     }
