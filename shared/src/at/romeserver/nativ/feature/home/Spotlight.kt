@@ -6,6 +6,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -119,10 +123,17 @@ fun Spotlight(
         playWarm(cur.id)
     }
 
-    Box(modifier.fillMaxWidth().height(height)) {
+    // Maus über dem Bild (breit): Pfeile zum Blättern zeigen
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box(modifier.fillMaxWidth().height(height).hoverable(hover)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
             val it = items[page % n]
             RsImage(it.backdropUrl, Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) { onOpen(it) })
+        }
+        if (Rs.layout.wide) {
+            WideOverlay(cur, n, pos, off, prog.value, pager, hovered, action, actionLabel, onOpen, onPlay)
+            return@Box
         }
         // läuft unten in den Hintergrund aus; oben leicht abgedunkelt für Uhrzeit und Symbole
         Box(
@@ -170,6 +181,98 @@ fun Spotlight(
     }
 }
 
+/**
+ * Breit (Linux, 16:9): wie bei Apple TV / Netflix – Bild randlos, links ein dunkler Verlauf, darauf Logo, Angaben,
+ * drei Zeilen Inhalt und zwei Knöpfe. Mit der Maus wird nicht gewischt: Pfeile am Rand und klickbare Punkte.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.WideOverlay(
+    cur: SpotItem, n: Int, pos: Float, off: Float, progress: Float,
+    pager: androidx.compose.foundation.pager.PagerState, hovered: Boolean,
+    action: androidx.compose.ui.graphics.vector.ImageVector, actionLabel: String,
+    onOpen: (SpotItem) -> Unit, onPlay: (SpotItem) -> Unit,
+) {
+    val bg = Rs.colors.bg
+    val pad = Rs.layout.pad
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val go = { d: Int -> scope.launch { pager.animateScrollToPage(pager.currentPage + d, animationSpec = tween(750, easing = RsMotion.standard)) }; Unit }
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.horizontalGradient(0f to bg.copy(alpha = 0.94f), 0.28f to bg.copy(alpha = 0.62f), 0.58f to Color.Transparent),
+        ),
+    )
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.14f to Color.Transparent, 0.55f to Color.Transparent, 0.86f to bg.copy(alpha = 0.8f), 1f to bg),
+        ),
+    )
+    Column(
+        Modifier.align(Alignment.BottomStart).padding(start = pad + 4.dp, bottom = 70.dp).widthIn(max = 640.dp)
+            .graphicsLayer { alpha = max(0f, 1f - abs(off) * 2.2f) },
+    ) {
+        if (cur.logoUrl != null) {
+            AsyncImage(
+                model = cur.logoUrl, contentDescription = cur.title, contentScale = ContentScale.Fit,
+                alignment = Alignment.BottomStart,
+                modifier = Modifier.widthIn(max = 460.dp).heightIn(max = 160.dp),
+            )
+        } else {
+            RsText(
+                cur.title,
+                TextStyle(fontFamily = RsFont.family, fontSize = 52.sp, lineHeight = 56.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+                Color.White, maxLines = 2,
+            )
+        }
+        if (cur.meta.isNotEmpty()) MetaRow(cur.meta, Modifier.padding(top = 20.dp), color = Color.White.copy(alpha = 0.94f), size = 16.5f)
+        cur.genres?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), Color.White.copy(alpha = 0.74f), Modifier.padding(top = 10.dp)) }
+        cur.overview?.let {
+            RsText(it, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 16.dp), maxLines = 3)
+        }
+        Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            WidePill(action, actionLabel, Rs.colors.accentFill) { onPlay(cur) }
+            WidePill(Icons.Outlined.Info, "Details", Color.White.copy(alpha = 0.16f)) { onOpen(cur) }
+        }
+    }
+    // Punkte rechts unten (klickbar), Pfeile beim Darüberfahren
+    if (n > 1) {
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = pad + 4.dp, bottom = 82.dp)) {
+            Dots(n, pos, if (LocalSpotAuto.current) progress else 1f, Modifier, onDot = { i ->
+                val p = ((pos % n) + n) % n
+                var d = i - p.roundToInt()
+                if (d > n / 2) d -= n
+                if (d < -n / 2) d += n
+                if (d != 0) go(d)
+            })
+        }
+        SpotArrow(hovered, true, Modifier.align(Alignment.CenterStart).padding(start = 12.dp)) { go(-1) }
+        SpotArrow(hovered, false, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)) { go(1) }
+    }
+}
+
+@Composable
+private fun WidePill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, bg: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.height(48.dp).clip(CircleShape).background(bg).rsPressable(onClick).padding(start = 20.dp, end = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 28.dp else 22.dp))
+        androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+        RsText(label, Rs.type.button.copy(fontSize = 16.sp), Color.White)
+    }
+}
+
+@Composable
+private fun SpotArrow(visible: Boolean, left: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(visible, modifier, enter = androidx.compose.animation.fadeIn(tween(140)), exit = androidx.compose.animation.fadeOut(tween(160))) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.38f)).rsPressable(onClick), contentAlignment = Alignment.Center) {
+            Icon(
+                if (left) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                if (left) "Voriges" else "Nächstes", tint = Color.White, modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SpotRound(modifier: Modifier, size: Dp, bg: Color, onClick: () -> Unit) {
     Box(modifier.size(size).clip(CircleShape).background(bg).rsPressable(onClick), contentAlignment = Alignment.Center) {
@@ -189,7 +292,7 @@ private fun SpotPlay(modifier: Modifier, icon: androidx.compose.ui.graphics.vect
  * mit dem Finger von Punkt zu Punkt (Breite und Helligkeit folgen der Position).
  */
 @Composable
-private fun Dots(n: Int, pos: Float, progress: Float, modifier: Modifier) {
+private fun Dots(n: Int, pos: Float, progress: Float, modifier: Modifier, onDot: ((Int) -> Unit)? = null) {
     val p = ((pos % n) + n) % n
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(n) { i ->
@@ -198,7 +301,8 @@ private fun Dots(n: Int, pos: Float, progress: Float, modifier: Modifier) {
             val near = (1f - dist).coerceIn(0f, 1f)
             val w = 7.dp + 17.dp * near
             Box(
-                Modifier.width(w).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.32f + 0.18f * near)),
+                Modifier.width(w).height(7.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.32f + 0.18f * near))
+                    .then(if (onDot != null) Modifier.clickable { onDot(i) } else Modifier),
             ) {
                 // Füllung nur im (fast) ganz aktiven Punkt
                 if (near > 0.5f) Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).graphicsLayer { alpha = (near - 0.5f) * 2f }.background(Color.White))

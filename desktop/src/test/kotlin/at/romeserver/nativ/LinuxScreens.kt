@@ -20,15 +20,23 @@ class LinuxScreens : DesktopShots() {
     }
 
     @Test fun home() = shot("l02-start") {
-        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {})
+        withRail { HomeContent(HomeState(spotlight = spot.mapIndexed { i, x -> if (i == 0) x.copy(overview = movie.overview) else x }, sections = sections, loading = false), "Romeo", {}, {}, {}, {}) }
+    }
+
+    @Test fun homeSmall() = shot("l02b-start-laptop", w = 1366, h = 768) {
+        withRail { HomeContent(HomeState(spotlight = spot.mapIndexed { i, x -> if (i == 0) x.copy(overview = movie.overview) else x }, sections = sections, loading = false), "Romeo", {}, {}, {}, {}) }
     }
 
     @Test fun detailMovie() = shot("l03-detail-film") {
-        DetailContent(DetailState(detail = movie, similar = sections[1].cards), "", null, {}, {}, {}, {}, {}, {}, {})
+        withRail { DetailContent(DetailState(detail = movie, similar = sections[1].cards), "", null, {}, {}, {}, {}, {}, {}, {}) }
     }
 
     @Test fun detailSeries() = shot("l04-detail-serie") {
-        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {})
+        withRail { DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {}) }
+    }
+
+    @Test fun detailSeriesLong() = shot("l04b-detail-serie-ganz", h = 2200) {
+        withRail { DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {}) }
     }
 
     @Test fun library() = shot("l05-bibliothek") {

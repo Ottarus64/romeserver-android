@@ -117,7 +117,7 @@ fun DownloadSettingsContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var open by remember { mutableStateOf(startOpen) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
         item(key = "kopf") {
             at.romeserver.nativ.feature.requests.PageHead("Download-Einstellungen", "Stufen, Codecs, Datenraten", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 14.dp))
         }

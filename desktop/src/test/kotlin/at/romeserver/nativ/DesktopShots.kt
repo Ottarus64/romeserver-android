@@ -60,20 +60,34 @@ abstract class DesktopShots {
         }
     }
 
+    /** wie in der App: Leiste links, Seite daneben */
+    @Composable
+    protected fun withRail(tab: at.romeserver.nativ.ui.Tab = at.romeserver.nativ.ui.Tab.START, settings: Boolean = false, page: @Composable () -> Unit) {
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+            at.romeserver.nativ.ui.SideRail(tab, {}, {}, {}, {}, settings, null, "Romeo", offline = false, update = false)
+            Box(Modifier.weight(1f).fillMaxSize()) { page() }
+        }
+    }
+
     /** ein Foto: [w]×[h] Bildpunkte bei [scale] (1.0 = Full-HD-Monitor ohne Skalierung) */
     protected fun shot(name: String, colors: RsColors = stahl, w: Int = 1920, h: Int = 1080, scale: Float = 1f, content: @Composable () -> Unit) {
         val scene = ImageComposeScene(w, h, Density(scale)) {
-            CompositionLocalProvider(at.romeserver.nativ.design.LocalAutoPlay provides false) {
+            CompositionLocalProvider(
+                at.romeserver.nativ.design.LocalAutoPlay provides false,
+                at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Wide,
+            ) {
                 RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
             }
         }
         try {
             // Zeit laufen lassen: Bilder kommen asynchron, Einblendungen brauchen ein paar hundert Millisekunden
             var t = 0L
-            repeat(90) { scene.render(t); t += 16_666_667L; Thread.sleep(8) }
+            // jedes Bild gleich freigeben (liegt im nativen Speicher, nicht im Java-Heap)
+            repeat(50) { scene.render(t).close(); t += 25_000_000L; Thread.sleep(4) }
             val img = scene.render(t)
             val dir = File(System.getProperty("rs.shots") ?: "build/shots/linux").apply { mkdirs() }
             File(dir, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            img.close()
         } finally {
             scene.close()
         }

@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.episode
 
+import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -334,15 +335,15 @@ fun EpisodeContent(
             }
         }
     }
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val shape = at.romeserver.nativ.design.sheetShape()
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         // feste Höhe: jede Folge gleich groß – beim Wischen ändert sich nichts an der Form, längerer Text scrollt im Blatt
         val screenH = at.romeserver.nativ.platform.screenDp().height
-        val maxH = screenH - top - 12.dp
+        val maxH = screenH - top - if (at.romeserver.nativ.design.Rs.layout.wide) 76.dp else 12.dp
         val sheetH = (screenH * 0.81f).coerceIn(560.dp.coerceAtMost(maxH), maxH)
         Column(
-            Modifier.fillMaxWidth()
+            Modifier.sheetBox(900.dp).fillMaxWidth()
                 .height(sheetH)
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)

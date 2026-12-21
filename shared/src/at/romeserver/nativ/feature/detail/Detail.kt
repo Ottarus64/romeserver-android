@@ -534,7 +534,11 @@ fun DetailContent(
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val list = rememberLazyListState()
     val density = LocalDensity.current
-    val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val wide = Rs.layout.wide
+    // breit: Bild höher hinauf, Poster und Titel größer; darunter eine ruhige Spalte statt über die ganze Breite
+    val posterTop = if (wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val pad = Rs.layout.pad
+    val textW = if (wide) 940.dp else Dp.Infinity
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
@@ -547,9 +551,9 @@ fun DetailContent(
             }
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                Column(Modifier.fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr)
-                    Column(Modifier.padding(horizontal = 22.dp)) {
+                Column(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) {
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr)
+                    Column(Modifier.padding(horizontal = pad + 7.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
                         }
@@ -575,7 +579,7 @@ fun DetailContent(
                 item(key = "seasonhead") {
                     Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                     Column {
-                        Box(Modifier.padding(horizontal = 22.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                        Box(Modifier.padding(horizontal = pad + 7.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         Spacer(Modifier.height(22.dp))
                         SeasonHead(
                             season, many = d.seasons.size > 1, episodes = eps?.size, view = st.view,
@@ -594,7 +598,7 @@ fun DetailContent(
                 } else if (eps == null) {
                     items(3, key = { "eps$it" }) { EpisodeSkeleton() }
                 } else {
-                    items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }) }
+                    items(eps, key = { it.id }) { e -> Box(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) { EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }) } }
                 }
                 item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
@@ -607,7 +611,7 @@ fun DetailContent(
             }
         }
 
-        DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
+        DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar, minimal = wide)
         if (d != null && d.seasons.size > 1) {
             at.romeserver.nativ.platform.BackHandler(enabled = sheet) { sheet = false }
             SeasonSheet(sheet, d.seasons, st.season, onPick = { onSeason(it); sheet = false }, onDismiss = { sheet = false })
@@ -617,7 +621,11 @@ fun DetailContent(
 
 /** Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter */
 @Composable
-fun DetailTopBar(list: androidx.compose.foundation.lazy.LazyListState, posterTop: Dp, onBack: () -> Unit, onHome: () -> Unit, avatarUrl: String?, userInitial: String, onAvatar: () -> Unit) {
+fun DetailTopBar(
+    list: androidx.compose.foundation.lazy.LazyListState, posterTop: Dp, onBack: () -> Unit, onHome: () -> Unit, avatarUrl: String?, userInitial: String, onAvatar: () -> Unit,
+    /** breit: nur Zurück – Zeichen und Profil sitzen in der Leiste links */
+    minimal: Boolean = false,
+) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val density = LocalDensity.current
@@ -630,8 +638,9 @@ fun DetailTopBar(list: androidx.compose.foundation.lazy.LazyListState, posterTop
     val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
     Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
     // wie bisher: knapp unter der Statusleiste
-    Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = if (minimal) Rs.layout.pad - 4.dp else 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        if (minimal) return@Row
         Spacer(Modifier.width(10.dp))
         HeaderCircle(onHome) { Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Start", modifier = Modifier.size(22.dp)) }
         Spacer(Modifier.weight(1f))
@@ -670,10 +679,11 @@ fun DetailHero(
 ) {
     val c = Rs.colors
     val bd = backdrop
-    // etwas größer als bisher (134 × 201)
-    val posterW = 146.dp
-    val posterH = 219.dp
-    val imgH = posterTop + 150.dp
+    // etwas größer als bisher (134 × 201); breit deutlich größer
+    val wide = Rs.layout.wide
+    val posterW = if (wide) 200.dp else 146.dp
+    val posterH = if (wide) 300.dp else 219.dp
+    val imgH = posterTop + if (wide) 210.dp else 150.dp
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {
             Box(Modifier.fillMaxSize().background(c.surface))
@@ -686,8 +696,10 @@ fun DetailHero(
                     ),
                 ),
             )
+            // breit: links abgedunkelt, damit Titel und Angaben auf jedem Bild ruhig lesbar sind
+            if (wide) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to c.bg.copy(alpha = 0.78f), 0.35f to c.bg.copy(alpha = 0.35f), 0.6f to Color.Transparent)))
         }
-        Row(Modifier.padding(top = posterTop, start = 15.dp, end = 15.dp).fillMaxWidth().height(posterH)) {
+        Row(Modifier.padding(top = posterTop, start = Rs.layout.pad, end = Rs.layout.pad).fillMaxWidth().height(posterH)) {
             Box(
                 Modifier.width(posterW).fillMaxHeight()
                     .shadow(14.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
@@ -695,20 +707,21 @@ fun DetailHero(
             ) {
                 RsImage(poster, Modifier.fillMaxSize())
             }
-            Spacer(Modifier.width(22.dp))
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            Spacer(Modifier.width(if (wide) 32.dp else 22.dp))
+            Column(Modifier.weight(1f).fillMaxHeight().then(if (wide) Modifier.widthIn(max = 760.dp) else Modifier)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     Column {
                         label?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 4.dp)) }
                         if (logo != null) {
                             AsyncImage(
                                 model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 96.dp),
+                                modifier = if (wide) Modifier.widthIn(max = 480.dp).heightIn(max = 140.dp) else Modifier.fillMaxWidth().heightIn(max = 96.dp),
                             )
                         } else {
                             RsText(
                                 title,
-                                TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
+                                if (wide) TextStyle(fontFamily = RsFont.family, fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+                                else TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.4).sp),
                                 c.text, maxLines = 3,
                             )
                         }
@@ -846,7 +859,7 @@ private fun Actions(
     // Leiste = wie viel von diesem Titel gesehen ist (wie auf den Postern): Film/Folge die Stelle, Serie die Folgen.
     // Darunter steht, was sie misst – und bei Serien, womit es weitergeht.
     val (left, right) = progressCaption(d)
-    if (d.progress != null || left != null) Column(Modifier.padding(start = 15.dp, end = 15.dp, top = 14.dp).fillMaxWidth()) {
+    if (d.progress != null || left != null) Column(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = 14.dp).fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
             val p = d.progress ?: if (series && d.total != null && d.seen != null) d.seen.toFloat() / d.total else 0f
             if (p > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))

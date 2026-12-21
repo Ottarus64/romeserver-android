@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.home
 
+import at.romeserver.nativ.design.sheetBox
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -41,10 +42,10 @@ fun HomeEditSheet(rows: List<String>, onRows: (List<String>) -> Unit, onDone: ()
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val shape = at.romeserver.nativ.design.sheetShape()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 40.dp)
+            Modifier.sheetBox(640.dp).fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 40.dp - if (at.romeserver.nativ.design.Rs.layout.wide) 60.dp else 0.dp)
                 .shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape)
                 .rsPressable {},
         ) {

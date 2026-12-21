@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.random
 
+import at.romeserver.nativ.design.sheetBox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -245,11 +246,11 @@ fun RandomContent(
     val drop = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val shape = at.romeserver.nativ.design.sheetShape()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth()
-                .heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 12.dp)
+            Modifier.sheetBox(780.dp).fillMaxWidth()
+                .heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - if (at.romeserver.nativ.design.Rs.layout.wide) 76.dp else 12.dp)
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)

@@ -38,10 +38,10 @@ import androidx.compose.ui.unit.sp
 fun CardMenuSheet(m: CardMenu, onDismiss: () -> Unit) {
     val c = Rs.colors
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val shape = sheetShape()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape)
+            Modifier.sheetBox(560.dp).fillMaxWidth().shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape)
                 .rsPressable {}.padding(bottom = bottom + 10.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {

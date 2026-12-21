@@ -362,7 +362,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     private suspend fun spotlight(api: ApiClient, uid: UUID, prefs: Prefs): List<SpotItem> = coroutineScope {
         val req = GetItemsRequest(
             userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), imageTypes = listOf(ImageType.BACKDROP),
-            fields = listOf(ItemFields.GENRES, ItemFields.CHILD_COUNT), enableImageTypes = listOf(ImageType.BACKDROP, ImageType.LOGO, ImageType.PRIMARY), imageTypeLimit = 1,
+            fields = listOf(ItemFields.GENRES, ItemFields.CHILD_COUNT, ItemFields.OVERVIEW), enableImageTypes = listOf(ImageType.BACKDROP, ImageType.LOGO, ImageType.PRIMARY), imageTypeLimit = 1,
             enableTotalRecordCount = false,
         )
         val resume = async { runCatching { api.itemsApi.getItems(req.copy(includeItemTypes = listOf(BaseItemKind.MOVIE), filters = listOf(ItemFilter.IS_RESUMABLE), sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 3)).content.items.orEmpty() }.getOrDefault(emptyList()) }
@@ -396,6 +396,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
                 meta = spotMeta(i),
                 genres = i.genres?.take(3)?.joinToString(" • ")?.ifEmpty { null },
+                overview = i.overview?.takeIf { it.isNotBlank() },
             )
         }
     }

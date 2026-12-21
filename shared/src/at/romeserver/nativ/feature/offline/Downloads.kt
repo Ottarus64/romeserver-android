@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.offline
 
+import at.romeserver.nativ.design.sheetBox
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -140,7 +141,7 @@ fun DownloadSheet(
     val c = Rs.colors
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val shape = at.romeserver.nativ.design.sheetShape()
     val presets = remember(offer, ladder) { offer?.let { offlinePresets(it, ladder) }.orEmpty() }
     var pick by remember(offer) { mutableStateOf(startPick) }
     val runMs = offer?.runMs ?: 0L
@@ -151,7 +152,7 @@ fun DownloadSheet(
     val est = chosen?.first?.let { if (it.original) offer?.originalBytes ?: 0 else size(it) } ?: 0
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 30.dp)
+            Modifier.sheetBox(640.dp).fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 30.dp - if (at.romeserver.nativ.design.Rs.layout.wide) 60.dp else 0.dp)
                 .shadow(24.dp, shape).clip(shape).background(c.bg).border(1.dp, Color.White.copy(alpha = 0.06f), shape).rsPressable {}
                 .padding(bottom = bottom + 12.dp),
         ) {
@@ -270,7 +271,7 @@ fun DownloadsContent(
     val busy = list.filter { !it.done }.sortedBy { it.added }
     val films = list.filter { it.done && it.kind == "film" }.sortedByDescending { it.added }
     val shows = list.filter { it.done && it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
         item(key = "kopf") {
             at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem Gerät · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp)) {
                 Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface).rsPressable(onSettings), contentAlignment = Alignment.Center) {

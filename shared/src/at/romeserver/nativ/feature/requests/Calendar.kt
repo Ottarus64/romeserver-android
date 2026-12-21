@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.readSide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -240,7 +241,7 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var month by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = readSide(), end = readSide())) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back)

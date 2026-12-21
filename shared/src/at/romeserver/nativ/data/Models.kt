@@ -58,6 +58,8 @@ data class SpotItem(
     val logoUrl: String?,
     val meta: List<Meta>,
     val genres: String?,
+    /** Inhalt (nur das breite Startbild am Rechner zeigt ihn) */
+    val overview: String? = null,
 )
 
 enum class Kind { MOVIE, SERIES, EPISODE, OTHER }

@@ -50,7 +50,7 @@ dependencies {
 // Fotos landen in build/shots/linux (CI legt sie in den Branch „shots“)
 tasks.test {
     systemProperty("rs.shots", rootProject.layout.buildDirectory.dir("shots/linux").get().asFile.absolutePath)
-    maxHeapSize = "2g"
+    maxHeapSize = "1g"
 }
 
 compose.desktop {

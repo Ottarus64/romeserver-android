@@ -61,6 +61,8 @@ fun AppShell(graph: AppGraph, coldStart: Boolean, ui: PlatformUi, back: @Composa
                 },
             ) {
                 CompositionLocalProvider(
+                    // Linux: breites Layout (Leiste links, größere Karten); Handy wie bisher
+                    at.romeserver.nativ.design.LocalLayout provides if (graph.platform.isDesktop) at.romeserver.nativ.design.RsLayout.Wide else at.romeserver.nativ.design.RsLayout.Phone,
                     LocalPlatform provides graph.platform,
                     LocalPlatformUi provides ui,
                     LocalBack provides back,

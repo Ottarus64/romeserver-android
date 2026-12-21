@@ -55,8 +55,8 @@ enum class Tab(val label: String, val on: ImageVector, val off: ImageVector) {
     SUCHE("Suche", Icons.Rounded.Search, Icons.Outlined.Search),
 }
 
-/** Platz, den Inhalte unten für die Kapsel frei lassen (ohne Systemleiste) */
-val BarSpace = 78.dp
+/** Platz, den Inhalte unten für die Kapsel frei lassen (ohne Systemleiste); breit gibt es keine Leiste unten */
+val BarSpace: androidx.compose.ui.unit.Dp @Composable get() = if (Rs.layout.wide) 16.dp else 78.dp
 
 /**
  * Leiste unten wie im Web am Handy: schwebende, runde Kapsel über dem Inhalt; der aktive Bereich liegt auf einer kleinen

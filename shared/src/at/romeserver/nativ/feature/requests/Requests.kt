@@ -645,6 +645,7 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
         at.romeserver.nativ.data.Meta.Badge(if (art == "serie") "Serie" else "Film"),
     ),
     genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
+    overview = text.ifBlank { null },
 )
 
 /**
@@ -856,7 +857,7 @@ fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: (
     LaunchedEffect(nearEnd, st.items.size) { if (nearEnd) onMore() }
     val r = st.res
     val manage = r?.entscheiden == true
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 PageHead(if (r?.alle == true) "Alle Anfragen" else "Deine Anfragen", r?.let { "${it.gesamt} insgesamt" }, back)

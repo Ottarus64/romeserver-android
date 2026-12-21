@@ -280,7 +280,7 @@ fun DownloadsContent(
     val me = st.me
     val darf = d?.darf
     val active = d?.eintraege.orEmpty().filter { it.zustand == "laedt" || it.zustand == "wartet" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 PageHead("Downloads", null, back) {
@@ -588,7 +588,7 @@ fun RightsContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val r = st.r
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = 15.dp, end = 15.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = 15.dp + at.romeserver.nativ.design.readSide(), end = 15.dp + at.romeserver.nativ.design.readSide())) {
         item(key = "head") { PageHead("Berechtigungen", "Downloads und Anfragen", back, Modifier.padding(bottom = 18.dp)) }
         if (r == null) {
             item(key = "x") { if (st.err != null) EmptyNote(title = "Nicht erreichbar", text = st.err) else Box(Modifier.fillMaxWidth().height(220.dp).clip(RsShapes.card).background(c.surface)) }

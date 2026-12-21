@@ -367,7 +367,8 @@ fun HomeContent(
     val list = rememberLazyListState()
     val screenH = at.romeserver.nativ.platform.screenDp().height
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
-    val spotH = (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
+    val wide = Rs.layout.wide
+    val spotH = if (wide) (screenH * 0.74f).coerceIn(440.dp, 820.dp) else (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
     // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
     val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)
@@ -403,7 +404,7 @@ fun HomeContent(
                     items(before, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
                     if (soon.isNotEmpty()) item(key = "soon") {
                         at.romeserver.nativ.feature.requests.Shelf("Bald da", soon, key = { it.id }, caption = "angefragt") { r ->
-                            at.romeserver.nativ.feature.requests.SoonCard(r, 142.dp) { onSoon(r) }
+                            at.romeserver.nativ.feature.requests.SoonCard(r, 142.dp * Rs.layout.cards) { onSoon(r) }
                         }
                     }
                     items(after, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
@@ -424,7 +425,7 @@ fun HomeContent(
         }
         }
         // Sobald das Spotlight weggescrollt ist, liegt ein ruhiger Verlauf hinter dem Kopf – sonst kollidieren Kreise und Karten
-        val past by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
+        val past by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 && !wide } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         // ruhig: Hintergrundton, etwas dunkler; hinter der Statusleiste deckend, hinter den Kreisen halb, dann weich aus
         // (schwarz und ganz deckend war zu auffällig)
@@ -433,7 +434,17 @@ fun HomeContent(
             Modifier.fillMaxWidth().height(top + 80.dp).graphicsLayer { alpha = a }
                 .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.4f to k.copy(alpha = 0.9f), 0.75f to k.copy(alpha = 0.45f), 1f to k.copy(alpha = 0f))),
         )
-        // Kopf: Romeserver-Zeichen und Profilbild schweben über allem und bleiben beim Scrollen stehen (wie bisher)
+        // Kopf: Romeserver-Zeichen und Profilbild schweben über allem und bleiben beim Scrollen stehen (wie bisher);
+        // breit sitzen beide in der Leiste links – oben bleibt nur „Erneut versuchen“, wenn offline
+        if (wide) {
+            Box(Modifier.fillMaxWidth().padding(top = 18.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.animation.AnimatedVisibility(
+                    st.offline,
+                    enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.92f),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+                ) { RetryPill(st.checking, onRetry) }
+            }
+        } else
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             HeaderCircle(onClick = {}) {
                 Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Romeserver", modifier = Modifier.size(22.dp))
@@ -483,7 +494,7 @@ private fun HomeSectionView(
             onLong = if (sec.style == CardStyle.WIDE) { c -> onLong(sec.key, c) } else null,
         )
         if (sec.style == CardStyle.LIBRARY) {
-            Box(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 30.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
+            Box(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 30.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
         }
     }
 }

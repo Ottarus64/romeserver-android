@@ -340,7 +340,7 @@ fun SettingsContent(
                     androidx.compose.animation.fadeOut(tween(160)))
         },
     ) { p ->
-        Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(top = top + 16.dp, bottom = bottom + 32.dp)) {
+        Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(top = top + 16.dp, bottom = bottom + 32.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
             Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 HeaderCircle(if (p == null) back else ({ onPage(null) })) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
                 Spacer(Modifier.width(14.dp))

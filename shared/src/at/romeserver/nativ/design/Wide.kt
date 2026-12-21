@@ -1,0 +1,118 @@
+package at.romeserver.nativ.design
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.foundation.gestures.animateScrollBy
+import kotlinx.coroutines.launch
+
+/**
+ * Reihe mit Pfeilen für die Maus (nur breit): am Rechner wischt niemand – fährt der Zeiger über die Reihe, erscheinen
+ * links/rechts runde Pfeile, ein Klick blättert eine gute Bildschirmbreite weiter. [arrowY]: Mitte der Bilder von oben
+ * (null = Mitte der ganzen Reihe).
+ */
+@Composable
+fun HoverRow(state: LazyListState, modifier: Modifier = Modifier, arrowY: Dp? = null, content: @Composable BoxScope.() -> Unit) {
+    if (!Rs.layout.wide) {
+        Box(modifier, content = content)
+        return
+    }
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(modifier.hoverable(hover)) {
+        content()
+        val step = constraints.maxWidth * 0.78f
+        val align = { start: Boolean ->
+            if (arrowY == null) (if (start) Alignment.CenterStart else Alignment.CenterEnd)
+            else (if (start) Alignment.TopStart else Alignment.TopEnd)
+        }
+        val y = arrowY?.let { max(0.dp, it - 22.dp) } ?: 0.dp
+        RowArrow(hovered && state.canScrollBackward, true, Modifier.align(align(true)).padding(top = y, start = 10.dp)) {
+            scope.launch { state.animateScrollBy(-step, tween(420, easing = RsMotion.standard)) }
+        }
+        RowArrow(hovered && state.canScrollForward, false, Modifier.align(align(false)).padding(top = y, end = 10.dp)) {
+            scope.launch { state.animateScrollBy(step, tween(420, easing = RsMotion.standard)) }
+        }
+    }
+}
+
+@Composable
+private fun RowArrow(visible: Boolean, left: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn(tween(140)), exit = fadeOut(tween(160))) {
+        Box(
+            Modifier.size(44.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(Color(0xE6202226))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).rsPressable(onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (left) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                if (left) "Zurück" else "Weiter", tint = Color.White, modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}
+
+/** Seitenrand links/rechts für Reihen (Handy 15 dp, breit mehr) */
+@Composable
+fun rowPadding(): PaddingValues = PaddingValues(horizontal = Rs.layout.pad)
+
+/** Kartengröße passend zum Layout (Handy unverändert) */
+@Composable
+fun cardDp(phone: Dp): Dp = phone * Rs.layout.cards
+
+/**
+ * Lese-Seiten (Einstellungen, Listen) breit in einer ruhigen Spalte: Rand so, dass der Inhalt höchstens
+ * [RsLayout.column] breit ist – die ganze Fläche scrollt trotzdem (Mausrad überall). Handy: 0.
+ */
+@Composable
+fun readSide(): Dp {
+    val l = Rs.layout
+    if (!l.wide) return 0.dp
+    val w = at.romeserver.nativ.platform.screenDp().width - l.rail
+    return max(0.dp, (w - l.column) / 2)
+}
+
+/**
+ * Blätter von unten: am Handy randlos; breit als schwebende Karte unten in der Mitte (alle Ecken rund, Abstand zum
+ * Rand) – so bleibt das Hereingleiten gleich, aber nichts zieht sich über 1900 Bildpunkte.
+ */
+@Composable
+fun Modifier.sheetBox(max: Dp = 680.dp): Modifier =
+    if (Rs.layout.wide) this.padding(bottom = 28.dp).widthIn(max = max) else this
+
+@Composable
+fun sheetShape(corner: Dp = 24.dp): androidx.compose.ui.graphics.Shape =
+    if (Rs.layout.wide) androidx.compose.foundation.shape.RoundedCornerShape(corner)
+    else androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, topEnd = corner)

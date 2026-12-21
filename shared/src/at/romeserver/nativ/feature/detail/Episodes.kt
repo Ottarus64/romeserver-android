@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.detail
 
+import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -232,6 +233,7 @@ fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay
 /** Breite einer Folgenkarte: 70 % des Bildschirms, höchstens 320 dp (wie bisher) */
 @Composable
 fun episodeCardWidth(): Dp {
+    if (at.romeserver.nativ.design.Rs.layout.wide) return 352.dp
     val w = at.romeserver.nativ.platform.screenDp().width
     return min(w * 0.7f, 320.dp)
 }
@@ -241,8 +243,10 @@ fun episodeCardWidth(): Dp {
 fun EpisodeShelf(eps: List<EpisodeCard>, start: Int, currentId: String?, onEpisode: (EpisodeCard) -> Unit, onPlay: (EpisodeCard) -> Unit) {
     val w = episodeCardWidth()
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start.coerceIn(0, (eps.size - 1).coerceAtLeast(0)))
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(eps, key = { it.id }) { e -> EpisodeShelfCard(e, w, e.id == currentId, { onEpisode(e) }, { onPlay(e) }) }
+    at.romeserver.nativ.design.HoverRow(state, arrowY = w * 9f / 16f / 2) {
+        LazyRow(state = state, contentPadding = PaddingValues(horizontal = Rs.layout.pad + 7.dp), horizontalArrangement = Arrangement.spacedBy(if (Rs.layout.wide) 18.dp else 12.dp)) {
+            items(eps, key = { it.id }) { e -> EpisodeShelfCard(e, w, e.id == currentId, { onEpisode(e) }, { onPlay(e) }) }
+        }
     }
 }
 
@@ -251,8 +255,8 @@ fun EpisodeShelf(eps: List<EpisodeCard>, start: Int, currentId: String?, onEpiso
 fun EpisodeShelfSkeleton() {
     val c = Rs.colors
     val w = episodeCardWidth()
-    Row(Modifier.padding(horizontal = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        repeat(2) {
+    Row(Modifier.padding(horizontal = Rs.layout.pad + 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        repeat(if (Rs.layout.wide) 4 else 2) {
             Column(Modifier.width(w)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface))
                 Box(Modifier.padding(top = 13.dp).fillMaxWidth(0.7f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.surface))
@@ -284,7 +288,7 @@ fun SeasonHead(
     onShuffleMode: ((Boolean) -> Unit)? = null,
 ) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad + 7.dp)) {
         Box(
             Modifier.width(108.dp).aspectRatio(2f / 3f).shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(RoundedCornerShape(10.dp)).background(c.surface2),
@@ -391,8 +395,8 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
             exit = slideOutVertically(tween(250, easing = RsMotion.exit)) { it },
         ) {
             Column(
-                Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .background(c.surface).border(BorderStroke(1.dp, c.border), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                Modifier.sheetBox(560.dp).fillMaxWidth().heightIn(max = 560.dp).clip(at.romeserver.nativ.design.sheetShape(22.dp))
+                    .background(c.surface).border(BorderStroke(1.dp, c.border), at.romeserver.nativ.design.sheetShape(22.dp))
                     .clickable(remember { MutableInteractionSource() }, null) {},
             ) {
                 Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
@@ -472,7 +476,9 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
     val c = Rs.colors
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+        val castState = androidx.compose.foundation.lazy.rememberLazyListState()
+        at.romeserver.nativ.design.HoverRow(castState, arrowY = 120.dp) {
+        LazyRow(state = castState, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             items(people, key = { it.id + (it.role ?: "") }) { p ->
                 Column(Modifier.width(160.dp).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
@@ -492,6 +498,7 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
                     }
                 }
             }
+        }
         }
     }
 }
@@ -517,7 +524,7 @@ fun startIndex(eps: List<EpisodeCard>): Int {
 fun MediaInfoSection(m: at.romeserver.nativ.data.MediaInfo, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader("Medieninfo")
-        MediaTiles(m.tiles.map { it.second }, Modifier.padding(horizontal = 15.dp))
+        MediaTiles(m.tiles.map { it.second }, Modifier.padding(horizontal = Rs.layout.pad))
     }
 }
 

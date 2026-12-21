@@ -92,6 +92,7 @@ val LocalRsType = staticCompositionLocalOf { RsType() }
 object Rs {
     val colors: RsColors @Composable get() = LocalRsColors.current
     val type: RsType @Composable get() = LocalRsType.current
+    val layout: RsLayout @Composable get() = LocalLayout.current
 }
 
 @Composable

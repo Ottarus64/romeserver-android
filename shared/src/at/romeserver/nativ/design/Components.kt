@@ -178,7 +178,7 @@ private val RETRY = coil3.Extras.Key(default = 0)
 fun SectionHeader(title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null) {
     val c = Rs.colors
     Row(
-        modifier.fillMaxWidth().padding(start = 15.dp, end = 10.dp, bottom = 12.dp),
+        modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad - 5.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
         // Titel bekommt den ganzen Platz bis „Alle“ (nicht nur die Hälfte), die Angabe daneben schrumpft notfalls zuerst
@@ -337,24 +337,32 @@ fun MediaRow(
     androidx.compose.runtime.LaunchedEffect(first) {
         if (first != seenFirst) { seenFirst = first; rowState.scrollToItem(0) }
     }
+    // breit: alle Karten etwas größer (Poster der Detailseiten wie bisher etwas größer als auf Start)
+    val cw = cardWidth * Rs.layout.cards
+    val pw = POSTER_W.dp * Rs.layout.cards
+    val ww = WIDE_W.dp * Rs.layout.cards
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
+        // Pfeile (nur am Rechner) auf Höhe der Bildmitte
+        val imgH = when (style) { RowStyle.WIDE, RowStyle.LIBRARY -> ww * 9f / 16f; RowStyle.RANK -> pw * 1.5f; else -> cw * 1.5f }
+        HoverRow(rowState, arrowY = imgH / 2) {
         LazyRow(
             state = rowState,
-            contentPadding = PaddingValues(horizontal = 15.dp),
+            contentPadding = PaddingValues(horizontal = Rs.layout.pad),
             horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.RANK) 6.dp else 19.dp),
         ) {
             when (style) {
-                RowStyle.RANK -> itemsIndexed(cards, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, POSTER_W.dp) { onCard(card) } }
+                RowStyle.RANK -> itemsIndexed(cards, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, pw) { onCard(card) } }
                 else -> items(cards, key = { it.id }) { card ->
                     when (style) {
                         // weich heraus, wenn eine Karte ausgeblendet wird (und wieder hinein beim Rückgängig)
-                        RowStyle.WIDE -> WideCard(card, WIDE_W.dp, { onCard(card) }, onPlay?.let { p -> { p(card) } }, onLong?.let { l -> { l(card) } }, Modifier.animateItem())
-                        RowStyle.LIBRARY -> LibraryCard(card, WIDE_W.dp) { onCard(card) }
-                        else -> PosterCard(card, cardWidth) { onCard(card) }
+                        RowStyle.WIDE -> WideCard(card, ww, { onCard(card) }, onPlay?.let { p -> { p(card) } }, onLong?.let { l -> { l(card) } }, Modifier.animateItem())
+                        RowStyle.LIBRARY -> LibraryCard(card, ww) { onCard(card) }
+                        else -> PosterCard(card, cw) { onCard(card) }
                     }
                 }
             }
+        }
         }
     }
 }
@@ -364,10 +372,10 @@ fun MediaRow(
 fun SkeletonRow(style: RowStyle) {
     val c = Rs.colors
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
-        Box(Modifier.padding(start = 15.dp, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
-        Row(Modifier.padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-            repeat(4) {
-                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp).aspectRatio(2f / 3f) else Modifier.width(WIDE_W.dp).aspectRatio(16f / 9f)
+        Box(Modifier.padding(start = Rs.layout.pad, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
+        Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+            repeat(if (Rs.layout.wide) 8 else 4) {
+                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp * Rs.layout.cards).aspectRatio(2f / 3f) else Modifier.width(WIDE_W.dp * Rs.layout.cards).aspectRatio(16f / 9f)
                 Box(m.clip(RsShapes.card).background(c.surface))
             }
         }

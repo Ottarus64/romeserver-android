@@ -321,7 +321,12 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
         at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
     ) {
+    // breit (Linux): Leiste links statt unten; der Player bekommt das ganze Fenster
+    val wide = Rs.layout.wide
+    val railOn = wide && screen.route !is Route.Player
+    val railW by androidx.compose.animation.core.animateDpAsState(if (railOn) Rs.layout.rail else 0.dp, tween(220, easing = RsMotion.standard), label = "leiste")
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
+        Box(Modifier.fillMaxSize().padding(start = railW)) {
         AnimatedContent(
             targetState = screen,
             contentKey = { "${it.tab}/${it.route.key}/${it.depth}" },
@@ -362,6 +367,36 @@ fun MainScaffold(graph: AppGraph) {
             }
             }
         }
+        }
+        if (wide) {
+            val upd by graph.updater.state.collectAsState()
+            val sess by graph.sessions.session.collectAsState()
+            val avatar by androidx.compose.runtime.produceState<String?>(null, sess, netEpoch) {
+                val s0 = sess ?: return@produceState
+                repeat(4) { i ->
+                    runCatching { graph.repo.userImage(s0) }.onSuccess { value = it; return@produceState }
+                    kotlinx.coroutines.delay(1_500L * (i + 1))
+                }
+            }
+            val inSettings = screen.route is Route.Settings || screen.route is Route.SettingsAt
+            androidx.compose.animation.AnimatedVisibility(
+                railOn, enter = androidx.compose.animation.fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(tween(220)) { -it },
+                exit = androidx.compose.animation.fadeOut(tween(150)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { -it },
+            ) {
+                SideRail(
+                    selected = nav.tab,
+                    onSelect = { nav.select(it) },
+                    onHome = { nav.home() },
+                    onRandom = openRandom,
+                    onSettings = { if (!inSettings) openPrepared(Route.Settings) },
+                    settingsActive = inSettings,
+                    avatarUrl = avatar,
+                    userName = sess?.userName.orEmpty(),
+                    offline = connState is at.romeserver.nativ.data.Connection.State.Offline,
+                    update = upd is at.romeserver.nativ.update.UpdateState.Available || upd is at.romeserver.nativ.update.UpdateState.Ready,
+                )
+            }
+        }
         // Leiste nur auf den Hauptseiten; auf Detailseiten ist sie sofort weg (ohne Bewegung – wie in der bisherigen App).
         // Zurück auf der Hauptseite kommt sie erst, wenn die Seite (bzw. das Folgen-Blatt) weg ist – sonst läge sie darüber.
         var barReady by remember { mutableStateOf(true) }
@@ -371,7 +406,7 @@ fun MainScaffold(graph: AppGraph) {
         }
         // kurz ausblenden statt von einem Bild aufs nächste zu verschwinden (das sah wie ein Blitz aus)
         androidx.compose.animation.AnimatedVisibility(
-            screen.depth == 1, Modifier.align(Alignment.BottomCenter),
+            screen.depth == 1 && !wide, Modifier.align(Alignment.BottomCenter),
             enter = androidx.compose.animation.fadeIn(tween(180)), exit = androidx.compose.animation.fadeOut(tween(140)),
         ) {
             BottomBar(
