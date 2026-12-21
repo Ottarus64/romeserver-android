@@ -477,8 +477,8 @@ class ScreensTest {
         me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
         trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) }, kino = seerrRow.reversed(), tvbald = seerrRow,
         genres = at.romeserver.nativ.data.SeerrGenres(
-            listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie"), at.romeserver.nativ.data.SeerrGenre(18, "Drama")),
-            listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy")),
+            listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action", "img://20"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie", "img://21"), at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://22")),
+            listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://23"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy", "img://20")),
         ),
         fy = at.romeserver.nativ.feature.requests.ForYou.Result(
             seerrRow.drop(2), "Aus dem, was du schaust",
@@ -495,8 +495,8 @@ class ScreensTest {
             at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
         ),
         top = seerrRow.map { it.copy(status = "", stimmen = 4000) }.reversed(),
-        topFilme = seerrRow.map { it.copy(status = "", stimmen = 4000, art = "film") },
-        topSerien = seerrRow.reversed().map { it.copy(status = "", stimmen = 4000, art = "serie") },
+        topFilme = seerrRow.map { it.copy(status = "", stimmen = 9000, bewertung = 8.4, art = "film") },
+        topSerien = seerrRow.reversed().map { it.copy(status = "", stimmen = 4000, bewertung = 8.6, art = "serie") },
         pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
         pickWhy = "Gerade angesagt – und passt zu „Severance“",
         name = "Romeo Beispiel",

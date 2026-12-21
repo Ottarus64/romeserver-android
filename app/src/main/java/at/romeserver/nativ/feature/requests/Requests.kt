@@ -170,8 +170,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             dl = rs.peek<RsDownloads>("/downloads")?.first?.eintraege.orEmpty(),
             name = graph.sessions.session.value?.userName.orEmpty(),
             top = l("filme&sort=bewertung")?.let { f -> interleave(f, l("serien&sort=bewertung").orEmpty()) },
-            topFilme = l("filme&sort=bewertung")?.map { it.copy(art = "film") },
-            topSerien = l("serien&sort=bewertung")?.map { it.copy(art = "serie") },
+            topFilme = TOP_PAGES.mapNotNull { p -> l("filme&sort=bewertung$p") }.flatten().takeIf { it.isNotEmpty() }?.map { it.copy(art = "film") },
+            topSerien = TOP_PAGES.mapNotNull { p -> l("serien&sort=bewertung$p") }.flatten().takeIf { it.isNotEmpty() }?.map { it.copy(art = "serie") },
             me = rs.me.value,
             req = rs.peek<RsRequests>(REQ)?.first,
             trending = rs.peek<SeerrList>("/seerr/entdecken?liste=trending")?.first?.ergebnisse,
@@ -226,8 +226,12 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                         if (tr.isNotEmpty()) _state.value = _state.value.copy(rankFilme = rankOf(tr, parts[2].orEmpty(), "film"), rankSerien = rankOf(tr, parts[3].orEmpty(), "serie"))
                     })
                     add(async {
-                        val f = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=filme&sort=bewertung") }.getOrNull()?.ergebnisse }
-                        val se = async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=serien&sort=bewertung") }.getOrNull()?.ergebnisse }
+                        // vier Seiten je Art: oben stehen bei TMDB viele neue Titel mit wenigen Stimmen und Anime –
+                        // nach dem Aussieben (siehe classic) sollen noch gut zehn echte Bestenlisten-Titel bleiben
+                        suspend fun pages(k: String) = TOP_PAGES.map { p -> async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=$k&sort=bewertung$p") }.getOrNull()?.ergebnisse } }
+                            .awaitAll().filterNotNull().takeIf { it.isNotEmpty() }?.flatten()
+                        val f = async { pages("filme") }
+                        val se = async { pages("serien") }
                         val a = f.await(); val b = se.await()
                         if (a != null || b != null) _state.value = _state.value.copy(
                             top = interleave(a.orEmpty(), b.orEmpty()),
@@ -552,7 +556,14 @@ fun RequestsContent(
                 }
             }
             // Top bewertet: nur, was viele bewertet haben und noch nicht da oder angefragt ist
-            fun best(l: List<SeerrItem>?) = l?.filter { it.status.isEmpty() && it.jf == null && it.poster != null && it.stimmen >= 1000 }?.take(20)
+            // Bestenliste: echte Klassiker statt Neues mit wenigen Stimmen (Neues steht unter „Gerade angesagt“);
+            // kein Anime/Fernes, bereinigte Bewertung, sortiert danach. Reicht es nicht für zehn, etwas lockerer.
+            fun best(l: List<SeerrItem>?) = l?.let { all ->
+                val base = all.distinctBy { it.tmdb }.filter { it.status.isEmpty() && it.jf == null && it.poster != null && !ForYou.farAway(it) && !ForYou.isAnime(it) && it.genres.none { g -> g in ForYou.JUNK } }
+                fun pick(minVotes: Int, minAdj: Double) = base.filter { it.stimmen >= minVotes && ForYou.adj(it) >= minAdj }.sortedByDescending { ForYou.adj(it) }
+                val serie = all.firstOrNull()?.art == "serie"
+                pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)
+            }?.take(20)
             val bf = best(st.topFilme)
             val bs = best(st.topSerien)
             if ((bf?.size ?: 0) >= 4 || (bs?.size ?: 0) >= 4) item(key = "best") {
@@ -822,6 +833,9 @@ class MyRequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 }
+
+/** Seiten der Bestenliste (erste ohne Zusatz) */
+private val TOP_PAGES = listOf("", "&seite=2", "&seite=3", "&seite=4")
 
 private val REQ_FILTERS = listOf("alle" to "Alle", "wartet" to "Wartet", "verarbeitung" to "In Arbeit", "demnaechst" to "Demnächst", "verfuegbar" to "Verfügbar")
 

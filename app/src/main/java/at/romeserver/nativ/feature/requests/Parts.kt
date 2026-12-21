@@ -241,11 +241,20 @@ fun seasonsText(s: List<Int>): String = when {
 /** Genre: große ruhige Farbkachel nur mit dem Namen (wie Stöbern in der Suche) */
 @Composable
 fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () -> Unit) {
-    Box(
-        Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(Color(color)).rsPressable(onClick).padding(16.dp),
-        contentAlignment = Alignment.BottomStart,
-    ) {
-        RsText(g.name, Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 23.sp), Color.White, maxLines = 2)
+    val tint = Color(color)
+    val gray = androidx.compose.runtime.remember { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) }
+    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(tint).rsPressable(onClick)) {
+        // Szene aus dem Genre in Graustufen, darüber die Farbe – links kräftig (Schrift lesbar), rechts lässt sie das Bild durch
+        if (g.bild != null) coil3.compose.AsyncImage(
+            model = g.bild, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, colorFilter = gray,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f },
+        )
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to tint.copy(alpha = 0.96f), 0.55f to tint.copy(alpha = 0.78f), 1f to tint.copy(alpha = 0.42f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f))))
+        RsText(
+            g.name, Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 23.sp, letterSpacing = 0.2.sp), Color.White,
+            Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp), maxLines = 2,
+        )
     }
 }
 
