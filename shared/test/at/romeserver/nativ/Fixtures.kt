@@ -321,3 +321,144 @@ internal fun overSeries(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)))
     content()
 }
+
+// ---- Verwaltung (Admin) ---------------------------------------------------------------------------------------------
+private val adminNow = System.currentTimeMillis()
+private const val MIN = 60_000L
+
+internal val adminOverview = at.romeserver.nativ.data.AdminOverview(
+    info = at.romeserver.nativ.data.SrvInfo("Romeserver", "10.11.5", "Linux", pendingRestart = true),
+    playing = listOf(
+        at.romeserver.nativ.data.NowPlaying(
+            "s1", "Anna", "img://30", "Wohnzimmer-TV", "Jellyfin Android TV 0.18", "Severance", "S2:F4 · Woe's Hollow", "img://4",
+            23 * MIN + 12_000, 46 * MIN, false, "Direkt", null, false, false, true,
+        ),
+        at.romeserver.nativ.data.NowPlaying(
+            "s2", "Max", null, "Pixel 9", "Romeserver 2.0.80", "Dune: Part Two", "2024", "img://5",
+            71 * MIN, 166 * MIN, true, "Umwandlung", "H264 · 8,2 Mbit/s · Hardware QSV · wegen Bild", true, true, true,
+        ),
+    ),
+    connected = 5,
+    activity = listOf(
+        at.romeserver.nativ.data.ActivityUi(1, "Anna spielt Severance – Woe's Hollow auf Wohnzimmer-TV", null, adminNow - 3 * MIN, 0, "img://30"),
+        at.romeserver.nativ.data.ActivityUi(2, "Max hat sich angemeldet", "Pixel 9 · Romeserver", adminNow - 25 * MIN, 0, null),
+        at.romeserver.nativ.data.ActivityUi(3, "Anmeldung fehlgeschlagen: gast", "Falsches Passwort von 84.115.3.20", adminNow - 130 * MIN, 1, null),
+        at.romeserver.nativ.data.ActivityUi(4, "Dune: Part Two wurde hinzugefügt", "Filme", adminNow - 300 * MIN, 0, null),
+        at.romeserver.nativ.data.ActivityUi(5, "Trickplay-Bilder erstellen ist fehlgeschlagen", "ffmpeg mit Code 1 beendet", adminNow - 26 * 60 * MIN, 2, null),
+    ),
+    disks = listOf(
+        at.romeserver.nativ.data.DiskUi("Filme, Serien, Dokus", "/mnt/medien", 9_100_000_000_000, 2_900_000_000_000),
+        at.romeserver.nativ.data.DiskUi("Server", "/var/lib/jellyfin", 41_000_000_000, 190_000_000_000),
+    ),
+    counts = at.romeserver.nativ.data.Counts(1284, 96, 4211), users = 6, libraries = 4,
+    tasksRunning = listOf(at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", null, true, false, 42f, null, null, null)),
+    devices = 11,
+)
+
+internal val adminUsers = listOf(
+    at.romeserver.nativ.data.AdminUserCard("u1", "Romeo", "img://31", admin = true, disabled = false, hidden = false, hasPassword = true, lastActive = adminNow, me = true),
+    at.romeserver.nativ.data.AdminUserCard("u2", "Anna", "img://30", false, false, false, true, adminNow - 3 * MIN, false),
+    at.romeserver.nativ.data.AdminUserCard("u3", "Max", null, false, false, false, true, adminNow - 25 * MIN, false),
+    at.romeserver.nativ.data.AdminUserCard("u4", "Mama", null, false, false, true, false, adminNow - 2 * 24 * 60 * MIN, false),
+    at.romeserver.nativ.data.AdminUserCard("u5", "Kinder", "img://12", false, false, false, true, adminNow - 6 * 24 * 60 * MIN, false),
+    at.romeserver.nativ.data.AdminUserCard("u6", "gast", null, false, true, true, true, null, false),
+)
+
+internal val adminLibChoices = listOf(
+    at.romeserver.nativ.data.LibChoice("l1", "Filme"), at.romeserver.nativ.data.LibChoice("l2", "Serien"),
+    at.romeserver.nativ.data.LibChoice("l3", "Dokus"), at.romeserver.nativ.data.LibChoice("l4", "Kinder"),
+)
+
+internal val adminUser = at.romeserver.nativ.feature.admin.UserState(
+    "Max", null, true, adminNow - 25 * MIN, false,
+    at.romeserver.nativ.data.UserRights(allLibraries = false, libraries = setOf("l1", "l2", "l3"), remoteBitrate = 8_000_000, maxSessions = 2, transcodeAudio = true),
+    adminLibChoices,
+)
+
+internal val adminLibs = listOf(
+    at.romeserver.nativ.data.LibUi("l1", "Filme", "movies", listOf("/mnt/medien/Filme", "/mnt/usb/Filme-4K"), 42f),
+    at.romeserver.nativ.data.LibUi("l2", "Serien", "tvshows", listOf("/mnt/medien/Serien"), null),
+    at.romeserver.nativ.data.LibUi("l3", "Dokus", "mixed", listOf("/mnt/medien/Dokus"), null),
+    at.romeserver.nativ.data.LibUi("l4", "Kinder", "movies", listOf("/mnt/medien/Kinder"), null),
+)
+
+internal val adminFolders = at.romeserver.nativ.data.FolderListing(
+    "/mnt/medien", "/mnt",
+    listOf("Dokus", "Filme", "Hörbücher", "Kinder", "Konzerte", "Musik", "Serien").map { at.romeserver.nativ.data.FolderEntry(it, "/mnt/medien/$it") },
+)
+
+internal val adminTasks = listOf(
+    at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", "Neue Dateien suchen", true, false, 42f, null, null, null),
+    at.romeserver.nativ.data.TaskUi("t2", "Trickplay-Bilder erstellen", "Library", null, false, false, null, adminNow - 26 * 60 * MIN, false, "ffmpeg mit Code 1 beendet"),
+    at.romeserver.nativ.data.TaskUi("t3", "Kapitelbilder extrahieren", "Library", null, false, false, null, adminNow - 5 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t4", "Personen aktualisieren", "Library", null, false, false, null, adminNow - 3 * 24 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t5", "Protokolle aufräumen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t6", "Umwandlungs-Reste löschen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t7", "Datenbank optimieren", "Maintenance", null, false, false, null, null, null, null),
+    at.romeserver.nativ.data.TaskUi("t8", "Plugins aktualisieren", "Application", null, false, false, null, adminNow - 8 * 60 * MIN, true, null),
+)
+
+internal val adminActivity = adminOverview.activity + listOf(
+    at.romeserver.nativ.data.ActivityUi(6, "Anna hat Severance – Hello, Ms. Cobel fertig gesehen", null, adminNow - 27 * 60 * MIN, 0, "img://30"),
+    at.romeserver.nativ.data.ActivityUi(7, "Server wurde neu gestartet", null, adminNow - 29 * 60 * MIN, 0, null),
+    at.romeserver.nativ.data.ActivityUi(8, "Kinder hat sich angemeldet", "Wohnzimmer-TV", adminNow - 30 * 60 * MIN, 0, "img://12"),
+)
+
+internal val adminLogFiles = listOf(
+    at.romeserver.nativ.data.LogFileUi("log_20261221.log", 2_480_000, adminNow - 2 * MIN),
+    at.romeserver.nativ.data.LogFileUi("log_20261220.log", 6_120_000, adminNow - 24 * 60 * MIN),
+    at.romeserver.nativ.data.LogFileUi("log_20261219.log", 5_870_000, adminNow - 48 * 60 * MIN),
+    at.romeserver.nativ.data.LogFileUi("FFmpeg.Transcode-2026-12-21_20-41-07_5f2c.log", 412_000, adminNow - 40 * MIN),
+)
+
+internal val adminLogText = """
+[2026-12-21 20:12:03.114 +01:00] [INF] [41] Jellyfin.Api.Helpers.MediaInfoHelper: User policy for Max. EnablePlaybackRemuxing: True EnableVideoPlaybackTranscoding: True EnableAudioPlaybackTranscoding: True
+[2026-12-21 20:12:03.402 +01:00] [INF] [41] MediaBrowser.MediaEncoding.Transcoding.TranscodeManager: /usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -init_hw_device vaapi=va:/dev/dri/renderD128 -hwaccel qsv -i file:"/mnt/medien/Filme/Dune Part Two (2024)/Dune.Part.Two.2024.2160p.mkv"
+[2026-12-21 20:14:55.871 +01:00] [WRN] [12] Emby.Server.Implementations.Library.LibraryManager: Kein Bild für "Woe's Hollow" gefunden
+[2026-12-21 20:15:25.123 +01:00] [ERR] [33] Jellyfin.Server.Implementations.Trickplay.TrickplayManager: Trickplay für "Severance" fehlgeschlagen
+System.Exception: ffmpeg mit Code 1 beendet
+   at MediaBrowser.MediaEncoding.Encoder.MediaEncoder.ExtractVideoImagesOnIntervalAccelerated(...)
+[2026-12-21 20:16:01.004 +01:00] [INF] [7] Emby.Server.Implementations.ScheduledTasks.TaskManager: Medienbibliothek scannen Completed after 0 minute(s) and 36 seconds
+[2026-12-21 20:16:09.553 +01:00] [INF] [55] Emby.Server.Implementations.Session.SessionManager: Playback stopped reported by app "Romeserver" 2.0.80 playing "Dune: Part Two". Stopped at "4260000" ms
+""".trimIndent()
+
+internal val adminDevices = listOf(
+    at.romeserver.nativ.data.DeviceUi("d1", "Rechner von Romeo", "Romeserver 2.1.2", "Romeo", adminNow, true),
+    at.romeserver.nativ.data.DeviceUi("d2", "Wohnzimmer-TV", "Jellyfin Android TV 0.18.11", "Anna", adminNow - 3 * MIN, false),
+    at.romeserver.nativ.data.DeviceUi("d3", "Pixel 9", "Romeserver 2.0.80", "Max", adminNow - 25 * MIN, false),
+    at.romeserver.nativ.data.DeviceUi("d4", "Firefox", "Jellyfin Web 10.11.5", "Romeo", adminNow - 4 * 24 * 60 * MIN, false),
+    at.romeserver.nativ.data.DeviceUi("d5", "iPad von Mama", "Swiftfin 1.3", "Mama", adminNow - 9 * 24 * 60 * MIN, false),
+)
+
+internal val adminHits = listOf(
+    at.romeserver.nativ.data.RemoteHit("h1", "Dune: Part Two", 2024, "img://5", "Paul Atreides vereint sich mit Chani und den Fremen, während er Rache an den Verschwörern sucht, die seine Familie zerstört haben.", "TheMovieDb"),
+    at.romeserver.nativ.data.RemoteHit("h2", "Dune", 2021, "img://6", "Der junge Paul Atreides muss auf den gefährlichsten Planeten des Universums reisen.", "TheMovieDb"),
+    at.romeserver.nativ.data.RemoteHit("h3", "Dune", 1984, "img://7", "Im Jahr 10191 ist das Gewürz Melange die wertvollste Substanz des Universums.", "TheMovieDb"),
+)
+
+/** alle Verwaltungsseiten – für die Fotos am Handy und am Rechner */
+internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
+    "verwaltung" to @Composable { at.romeserver.nativ.feature.admin.AdminHomeContent(at.romeserver.nativ.feature.admin.AdminHomeState(adminOverview), {}) },
+    "verwaltung-unten" to @Composable {
+        val st = androidx.compose.foundation.lazy.rememberLazyListState()
+        androidx.compose.runtime.LaunchedEffect(Unit) { st.scrollToItem(7) }
+        at.romeserver.nativ.feature.admin.AdminHomeContent(at.romeserver.nativ.feature.admin.AdminHomeState(adminOverview.copy(playing = emptyList(), info = adminOverview.info?.copy(pendingRestart = false))), {}, listState = st)
+    },
+    "benutzer" to @Composable { at.romeserver.nativ.feature.admin.AdminUsersContent(at.romeserver.nativ.feature.admin.UsersState(adminUsers), {}) },
+    "benutzer-neu" to @Composable { at.romeserver.nativ.feature.admin.AdminUsersContent(at.romeserver.nativ.feature.admin.UsersState(adminUsers), {}, startCreate = true) },
+    "person" to @Composable { at.romeserver.nativ.feature.admin.AdminUserContent(adminUser, {}) },
+    "bibliotheken" to @Composable { at.romeserver.nativ.feature.admin.AdminLibrariesContent(at.romeserver.nativ.feature.admin.LibsState(adminLibs), {}) },
+    "bibliothek-ordner" to @Composable { at.romeserver.nativ.feature.admin.AdminLibrariesContent(at.romeserver.nativ.feature.admin.LibsState(adminLibs, folders = adminFolders), {}, startPicker = true) },
+    "bibliothek-neu" to @Composable { at.romeserver.nativ.feature.admin.AdminLibrariesContent(at.romeserver.nativ.feature.admin.LibsState(adminLibs), {}, startCreate = true) },
+    "aufgaben" to @Composable { at.romeserver.nativ.feature.admin.AdminTasksContent(at.romeserver.nativ.feature.admin.TasksState(adminTasks), {}) },
+    "protokolle" to @Composable { at.romeserver.nativ.feature.admin.AdminLogsContent(at.romeserver.nativ.feature.admin.LogsState(adminActivity, more = false), "aktivitaet", {}, {}) },
+    "protokoll-dateien" to @Composable { at.romeserver.nativ.feature.admin.AdminLogsContent(at.romeserver.nativ.feature.admin.LogsState(files = adminLogFiles), "dateien", {}, {}) },
+    "protokoll-datei" to @Composable { at.romeserver.nativ.feature.admin.AdminLogFileContent("log_20261221.log", at.romeserver.nativ.feature.admin.LogFileState(at.romeserver.nativ.feature.admin.parseLog(adminLogText)), {}) },
+    "geraete" to @Composable { at.romeserver.nativ.feature.admin.AdminDevicesContent(at.romeserver.nativ.feature.admin.DevicesState(adminDevices), {}) },
+    "neu-zuordnen" to @Composable {
+        Box(Modifier.fillMaxSize()) {
+            DetailContent(DetailState(detail = movie), "", null, {}, {}, {}, {}, {}, {}, {})
+            at.romeserver.nativ.feature.admin.IdentifyContent(at.romeserver.nativ.feature.admin.IdentifyState(adminHits), "Dune Part Two", "2024", false)
+        }
+    },
+)

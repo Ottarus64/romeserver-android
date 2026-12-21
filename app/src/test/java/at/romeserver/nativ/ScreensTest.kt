@@ -150,7 +150,7 @@ class ScreensTest {
 
 
     @Test fun settings() = shot("16-einstellungen") {
-        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {},
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {},
             conn = ConnUi(status = "Im Heimnetz · 12 ms", kind = 1),
             lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
     }
@@ -764,4 +764,21 @@ class ScreensTest {
     @Test fun loginError() = shot("06-anmelden-fehler") {
         LoginContent(LoginState(server = "192.168.1.5", user = "benutzer", password = "x", error = "Server nicht gefunden.\nhttp://192.168.1.5:8096: keine Antwort (Zeitüberschreitung)\nhttp://192.168.1.5: Verbindung abgelehnt / nicht erreichbar\nhttps://192.168.1.5: kein HTTPS"), {}, {}, {}, {})
     }
+
+    // ---- Verwaltung (Admin) ----
+    @Test fun admin() = adminShot(0)
+    @Test fun adminBottom() = adminShot(1)
+    @Test fun adminUsers() = adminShot(2)
+    @Test fun adminUserNew() = adminShot(3)
+    @Test fun adminUser() = adminShot(4)
+    @Test fun adminLibs() = adminShot(5)
+    @Test fun adminLibFolder() = adminShot(6)
+    @Test fun adminLibNew() = adminShot(7)
+    @Test fun adminTasks() = adminShot(8)
+    @Test fun adminLogs() = adminShot(9)
+    @Test fun adminLogFiles() = adminShot(10)
+    @Test fun adminLogFile() = adminShot(11)
+    @Test fun adminDevices() = adminShot(12)
+    @Test fun adminIdentify() = adminShot(13)
+    private fun adminShot(i: Int) = adminScreens[i].let { (n, c) -> shot("${88 + i}-$n") { c() } }
 }

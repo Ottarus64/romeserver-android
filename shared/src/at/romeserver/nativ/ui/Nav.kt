@@ -75,6 +75,18 @@ sealed interface Route {
     /** Sammlung bei Seerr (alle Teile, auf einmal anfragen) */
     data class SeerrCollection(val id: Int, val name: String = "", val poster: String? = null, val hinter: String? = null) : Route { override val key = "sc:$id" }
 
+    // ---- Server verwalten (nur Admins) ----
+    /** Überblick: wer schaut, Zahlen, Speicher, Zuletzt; von hier zu den Bereichen */
+    data object Admin : Route { override val key = "admin" }
+    data object AdminUsers : Route { override val key = "admin-users" }
+    data class AdminUser(val id: String, val name: String = "", val imageUrl: String? = null) : Route { override val key = "admin-user:$id" }
+    data object AdminLibraries : Route { override val key = "admin-libs" }
+    data object AdminTasks : Route { override val key = "admin-tasks" }
+    /** Aktivität und Server-Protokolle (page: "aktivitaet" | "dateien") */
+    data class AdminLogs(val page: String = "aktivitaet") : Route { override val key = "admin-logs" }
+    data class AdminLogFile(val name: String) : Route { override val key = "admin-log:$name" }
+    data object AdminDevices : Route { override val key = "admin-devices" }
+
     /** Person: Bild, Angaben und was es von ihr in der Bibliothek gibt */
     data class Person(val id: String, val name: String = "", val imageUrl: String? = null) : Route { override val key = "pe:$id" }
 }

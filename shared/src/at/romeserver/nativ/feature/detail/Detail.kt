@@ -117,6 +117,8 @@ data class DetailState(
     val shuffleUnseen: Boolean = false,
     /** „Radarr“/„Sonarr“, wenn man den Titel dort entfernen darf und er dort ist – sonst null (kein Menüpunkt) */
     val arrRemove: String? = null,
+    /** Admin am Server: „Angaben aktualisieren“ und „Neu zuordnen“ im ⋮-Menü */
+    val admin: Boolean = false,
 )
 
 
@@ -128,6 +130,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
 
     init {
         load()
+        viewModelScope.launch { graph.sessions.session.value?.let { s -> if (graph.repo.isAdmin(s)) _state.value = _state.value.copy(admin = true) } }
         val k = graph.prefs.getString("zufall-$id", null)
         _state.value = _state.value.copy(shuffleUnseen = if (k == null) graph.play.value.shuffleUnseen else k == "neu")
     }
@@ -156,6 +159,12 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
                 if (_state.value.detail == null) load() else { loadedAt = 1L; refreshIfOld() }
             }
         }
+    }
+
+    /** nach „Neu zuordnen“/„Angaben aktualisieren“: in ein paar Sekunden mit den neuen Angaben */
+    fun reloadSoon() {
+        graph.preload.forget(id)
+        viewModelScope.launch { repeat(2) { kotlinx.coroutines.delay(4_000); loadedAt = 1L; refreshIfOld() } }
     }
 
     /** beim Zurückkommen (z. B. aus dem Player): Fortschritt/Gesehen still auffrischen */
@@ -439,6 +448,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         ))
     }
     var askRemove by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var identify by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors, LocalEpisodeLong provides epLong) {
     DetailContent(
         st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
@@ -453,6 +463,14 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         onPlayed = { vm.togglePlayed(toast) },
         onSeasonPlayed = { vm.toggleSeasonPlayed(toast) },
         onRemoveArr = { askRemove = true },
+        onAdminRefresh = if (raw.admin) ({
+            scope.launch {
+                runCatching { graph.admin.refreshItem(route.id, replace = false) }
+                    .onSuccess { toast(at.romeserver.nativ.design.Toast("Angaben und Bilder werden ergänzt")); vm.reloadSoon() }
+                    .onFailure { e -> toast(at.romeserver.nativ.design.Toast(e.message ?: "Hat nicht geklappt")) }
+            }
+        }) else null,
+        onIdentify = if (raw.admin && (raw.detail?.kind == at.romeserver.nativ.data.Kind.MOVIE || raw.detail?.kind == at.romeserver.nativ.data.Kind.SERIES)) ({ identify = true }) else null,
         shuffleUnseen = raw.shuffleUnseen,
         onShuffleMode = { vm.setShuffleMode(it, toast) },
         onLiked = vm::toggleLiked,
@@ -480,6 +498,13 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         },
         onPerson = { p -> open(Route.Person(p.id, p.name, p.imageUrl)) },
     )
+    if (identify) raw.detail?.let { d ->
+        val year = d.meta.firstNotNullOfOrNull { (it as? at.romeserver.nativ.data.Meta.Text)?.text?.take(4)?.toIntOrNull()?.takeIf { y -> y in 1880..2100 } }
+        at.romeserver.nativ.feature.admin.IdentifySheet(
+            graph, d.id, d.kind == at.romeserver.nativ.data.Kind.SERIES, d.title, year,
+            onDone = { identify = false; vm.reloadSoon() }, onDismiss = { identify = false },
+        )
+    }
     if (askRemove) {
         val t = raw.detail?.title.orEmpty()
         val svc = raw.arrRemove ?: "Radarr"
@@ -516,6 +541,9 @@ fun DetailContent(
     onLink: (String) -> Unit = {},
     /** „Aus Radarr/Sonarr entfernen“ (nur wer darf und wenn er dort ist) */
     onRemoveArr: (() -> Unit)? = null,
+    /** Admin: fehlende Angaben/Bilder holen bzw. „Neu zuordnen“ öffnen */
+    onAdminRefresh: (() -> Unit)? = null,
+    onIdentify: (() -> Unit)? = null,
     onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
     /** Staffel als gesehen/ungesehen (Knopf am Staffelkopf) */
     onSeasonPlayed: () -> Unit = {},
@@ -552,7 +580,7 @@ fun DetailContent(
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Column(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr)
+                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify)
                     Column(Modifier.padding(horizontal = pad + 7.dp)) {
                         d.tagline?.let {
                             RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
@@ -816,6 +844,7 @@ private fun Actions(
     onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
     shuffleUnseen: Boolean = false, onShuffleMode: (Boolean) -> Unit = {},
     arrRemove: String? = null, onRemoveArr: (() -> Unit)? = null,
+    onAdminRefresh: (() -> Unit)? = null, onIdentify: (() -> Unit)? = null,
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var shuffleMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -840,7 +869,8 @@ private fun Actions(
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
         val removable = arrRemove != null && onRemoveArr != null
-        if ((series && season != null) || removable) Box {
+        val adminItems = onAdminRefresh != null || onIdentify != null
+        if ((series && season != null) || removable || adminItems) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
                 if (series && season != null) {
@@ -852,8 +882,13 @@ private fun Actions(
                     androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
                     ShuffleItems(shuffleUnseen) { more = false; onShuffleMode(it) }
                 }
-                if (removable) {
+                if (adminItems) {
                     if (series && season != null) androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    onAdminRefresh?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Angaben aktualisieren", Rs.type.body, Rs.colors.text) } }
+                    onIdentify?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Neu zuordnen …", Rs.type.body, Rs.colors.text) } }
+                }
+                if (removable) {
+                    if ((series && season != null) || adminItems) androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
                     androidx.compose.material.DropdownMenuItem(onClick = { more = false; onRemoveArr?.invoke() }) {
                         RsText("Aus $arrRemove entfernen", Rs.type.body, Color(0xFFE5484D))
                     }

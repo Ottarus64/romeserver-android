@@ -56,6 +56,7 @@ import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -125,7 +126,7 @@ object SettingsPage {
 }
 
 @Composable
-fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}, onDevice: () -> Unit = {}) {
+fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}, onDevice: () -> Unit = {}, onAdmin: () -> Unit = {}) {
     val offAll by graph.offline.all.collectAsStateWithLifecycle()
     val offMine = remember(offAll) { graph.offline.mine(offAll) }
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
@@ -166,6 +167,8 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     val session by graph.sessions.session.collectAsStateWithLifecycle()
     val all by graph.sessions.accounts.collectAsStateWithLifecycle()
     val avatar by produceState<String?>(null, session) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
+    // Server verwalten: fragt Jellyfin selbst (geht auch ohne rs-api)
+    val serverAdmin by produceState(false, session) { value = session?.let { graph.repo.isAdmin(it) } ?: false }
     val play by graph.play.state.collectAsStateWithLifecycle()
     val update by graph.updater.state.collectAsStateWithLifecycle()
     val lang by graph.lang.state.collectAsStateWithLifecycle()
@@ -201,6 +204,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         quickBusy = quickBusy,
         onDeviceSub = if (offMine.isEmpty()) null else "${offMine.size} auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${at.romeserver.nativ.feature.offline.bytesDe(graph.offline.usedBytes(offMine))}",
         onDevice = onDevice,
+        onAdmin = if (serverAdmin) onAdmin else null,
         onReport = {
             val s = graph.sessions.session.value
             // App-Version und Gerät ergänzt die Plattform
@@ -326,6 +330,8 @@ fun SettingsContent(
     /** Downloads auf dem Gerät: Kurzfassung und Seite öffnen */
     onDeviceSub: String? = null,
     onDevice: () -> Unit = {},
+    /** nur für Admins: Server verwalten */
+    onAdmin: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -347,7 +353,7 @@ fun SettingsContent(
                 RsText(if (p == null) "Einstellungen" else SettingsPage.title(p), Rs.type.pageTitle, c.text, maxLines = 1)
             }
             when (p) {
-                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice)
+                null -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin)
                 SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout, onQuick, quickMsg, onRights)
                 SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs)
                 SettingsPage.PLAY -> PlayPage(play, onPlay)
@@ -379,7 +385,7 @@ fun SettingsContent(
 private fun Overview(
     look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings,
     lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState, onPage: (String?) -> Unit,
-    devices: String? = null, onDevice: () -> Unit = {},
+    devices: String? = null, onDevice: () -> Unit = {}, onAdmin: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
@@ -410,6 +416,11 @@ private fun Overview(
         NavRow(Icons.Rounded.SystemUpdate, Color(0xFF7B4D8E), "App & Updates",
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${AppInfo.version}" },
             dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }
+    }
+
+    // Admins: eigener Block, damit das Verwalten nicht zwischen den eigenen Einstellungen untergeht
+    if (onAdmin != null) Card(Modifier.padding(top = 18.dp), pad = 6.dp) {
+        NavRow(Icons.Rounded.Dns, Color(0xFF2B6E8F), "Server verwalten", "Wer schaut, Benutzer, Bibliotheken, Aufgaben", last = true, onClick = onAdmin)
     }
 }
 

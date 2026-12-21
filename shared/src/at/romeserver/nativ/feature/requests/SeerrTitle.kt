@@ -976,7 +976,7 @@ private fun dayShort(iso: String): String = runCatching {
 fun ConfirmDialog(title: String, text: String, ok: String, danger: Boolean, onDismiss: () -> Unit, onOk: () -> Unit) {
     val c = Rs.colors
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
+        Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
             RsText(title, Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
             RsText(text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 5)
             Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
