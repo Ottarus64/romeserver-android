@@ -277,7 +277,7 @@ internal fun PlayingCard(p: NowPlaying, modifier: Modifier = Modifier, onStop: (
                 Spacer(Modifier.width(6.dp))
                 RsText("${p.user} · ${p.device}", Rs.type.cardSub.copy(fontSize = 13.sp), c.text.copy(alpha = 0.85f), Modifier.weight(1f), maxLines = 1)
             }
-            Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 p.method?.let { Tag(it, if (p.transcoding) Warn else Ok, filled = true) }
                 if (p.away) Tag("Unterwegs", Away, filled = true)
                 if (p.durMs > 0) RsText("${clock(p.posMs)} / ${clock(p.durMs)}", Rs.type.cardSub.copy(fontSize = 12.sp), c.textDim, maxLines = 1)

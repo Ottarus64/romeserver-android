@@ -110,18 +110,19 @@ private fun UserCard(u: AdminUserCard, modifier: Modifier, onClick: () -> Unit) 
     Row(modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).rsPressable(onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box { Face(u.name, u.image, 48.dp); if (u.disabled) Box(Modifier.matchParentSize().clip(androidx.compose.foundation.shape.CircleShape).background(c.surface.copy(alpha = 0.55f))) }
         Spacer(Modifier.width(14.dp))
+        // Marken unter dem Namen (rechts daneben drängten sie am Handy den Text zusammen)
         Column(Modifier.weight(1f)) {
             RsText(u.name, Rs.type.button.copy(fontSize = 16.5.sp), if (u.disabled) c.textDim else c.text, maxLines = 1)
             RsText(
                 if (u.me) "Du" else ago(u.lastActive)?.let { "Zuletzt aktiv $it" } ?: "Noch nie angemeldet",
                 Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1,
             )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (u.admin) Tag("Admin", c.accentText, filled = true)
-            if (u.disabled) Tag("Gesperrt", Bad, filled = true)
-            if (u.hidden && !u.disabled) Tag("Verborgen")
-            if (!u.hasPassword) Tag("Ohne Passwort", Warn, filled = true)
+            if (u.admin || u.disabled || u.hidden || !u.hasPassword) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (u.admin) Tag("Admin", c.accentText, filled = true)
+                if (u.disabled) Tag("Gesperrt", Bad, filled = true)
+                if (u.hidden && !u.disabled) Tag("Verborgen")
+                if (!u.hasPassword) Tag("Ohne Passwort", Warn, filled = true)
+            }
         }
     }
 }
@@ -261,7 +262,7 @@ fun AdminUserContent(
                             }
                         }
                     }
-                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SmallButton("Umbenennen") { dialog = "name" }
                         SmallButton(if (st.hasPassword) "Passwort ändern" else "Passwort setzen") { dialog = "pw" }
                         if (st.hasPassword && !st.me) SmallButton("Passwort entfernen") { dialog = "nopw" }
