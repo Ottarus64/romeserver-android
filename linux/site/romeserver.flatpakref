@@ -1,0 +1,11 @@
+[Flatpak Ref]
+Name=at.romeserver.Romeserver
+Branch=stable
+Title=Romeserver
+Url=https://ottarus64.github.io/romeserver-android/repo/
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+IsRuntime=false
+SuggestRemoteName=romeserver
+Comment=Filme und Serien vom Romeserver
+Description=Die Romeserver-App für Linux
+Icon=https://ottarus64.github.io/romeserver-android/icon.svg

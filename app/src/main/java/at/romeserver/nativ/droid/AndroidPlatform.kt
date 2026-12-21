@@ -72,9 +72,8 @@ class AndroidPlatform(private val app: Application) : Platform {
 
     override val mediaDir: File get() = app.getExternalFilesDir("Offline") ?: File(app.filesDir, "Offline")
 
-    override fun keepDownloading() {
-        runCatching { androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, at.romeserver.nativ.data.OfflineService::class.java)) }
-    }
+    override fun keepDownloading(): Boolean =
+        runCatching { androidx.core.content.ContextCompat.startForegroundService(app, Intent(app, at.romeserver.nativ.data.OfflineService::class.java)) }.isSuccess
 
     /** im WLAN (oder Ethernet)? – auch hinter Tailscale (VPN), dann zählt das Netz darunter */
     override fun unmetered(): Boolean {

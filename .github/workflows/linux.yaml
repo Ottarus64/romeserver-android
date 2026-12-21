@@ -1,0 +1,121 @@
+name: Linux
+
+# Linux-App als Flatpak: bei jeder Änderung an desktop/, shared/ oder linux/ wird gebaut und auf GitHub Pages
+# veröffentlicht (Flatpak-Repo + Installationsseite). Installierte Apps bekommen das Update über die
+# Softwareverwaltung bzw. den Knopf in der App. Android ist davon nicht berührt (eigener Ablauf „Bauen“).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'shared/**'
+      - 'linux/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - '.github/workflows/linux.yaml'
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version-file: .tools-versions
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # eigene Zählung für Linux (2.1.x), damit sie sich nie mit den Android-Versionen (2.0.x) mischt
+      - name: Version
+        run: |
+          echo "RS_VERSION=2.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "RS_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
+
+      - name: App bauen (mit eigener Java-Laufzeit)
+        run: |
+          ./gradlew --no-daemon :desktop:createDistributable
+          tar -C desktop/build/compose/binaries/main/app -czf linux/romeserver-dist.tar.gz romeserver
+          sed -i "s/@VERSION@/$RS_VERSION/g; s/@DATE@/$RS_DATE/g" linux/romeserver.sh linux/at.romeserver.Romeserver.metainfo.xml
+
+      - name: Flatpak-Werkzeuge
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak flatpak-builder ccache
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      # gebaute Bibliotheken (FFmpeg, libmpv …) aufheben – neu gebaut wird nur, was sich geändert hat
+      - uses: actions/cache@v4
+        with:
+          path: .flatpak-builder
+          key: flatpak-${{ hashFiles('linux/at.romeserver.Romeserver.yml') }}-${{ github.run_number }}
+          restore-keys: flatpak-${{ hashFiles('linux/at.romeserver.Romeserver.yml') }}-
+
+      # optional signieren: nur, wenn das Secret FLATPAK_GPG_KEY (privater Schlüssel, ASCII) hinterlegt ist
+      - name: Signierschlüssel
+        id: gpg
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          if [ -z "$FLATPAK_GPG_KEY" ]; then echo "ok=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
+          echo "$FLATPAK_GPG_KEY" | gpg --batch --import
+          ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/ {print $5; exit}')
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+          echo "home=$GNUPGHOME" >> "$GITHUB_OUTPUT"
+          gpg --export "$ID" | base64 -w0 > "$RUNNER_TEMP/pub.b64"
+          echo "ok=1" >> "$GITHUB_OUTPUT"
+
+      - name: Flatpak bauen
+        run: |
+          SIGN=""
+          if [ "${{ steps.gpg.outputs.ok }}" = "1" ]; then SIGN="--gpg-sign=${{ steps.gpg.outputs.id }} --gpg-homedir=${{ steps.gpg.outputs.home }}"; fi
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean --ccache $SIGN \
+            --repo=repo --default-branch=stable build-dir linux/at.romeserver.Romeserver.yml
+          flatpak build-update-repo --generate-static-deltas --prune $SIGN repo
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo romeserver.flatpak at.romeserver.Romeserver stable
+          ls -la romeserver.flatpak
+
+      - name: Seite zusammenstellen
+        run: |
+          mkdir -p site
+          cp -r repo site/repo
+          cp romeserver.flatpak site/
+          cp linux/at.romeserver.Romeserver.svg site/icon.svg
+          cp linux/site/romeserver.flatpakref linux/site/romeserver.flatpakrepo site/
+          sed "s/@VERSION@/$RS_VERSION/g" linux/site/index.html > site/index.html
+          if [ -f "$RUNNER_TEMP/pub.b64" ]; then
+            echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakref
+            echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakrepo
+          fi
+          # was die App für „Neue Version“ liest (Nummer, Größe, die letzten Änderungen)
+          NOTES=$(git log -1 --format=%B | grep -E '^\s*[-•]' | sed 's/^\s*[-•]\s*//' | head -8 | jq -R . | jq -s .)
+          [ -n "$NOTES" ] || NOTES="[$(git log -1 --format=%s | jq -R .)]"
+          jq -n --arg v "$RS_VERSION" --arg d "$RS_DATE" --argjson s "$(stat -c %s romeserver.flatpak)" --argjson n "$NOTES" \
+            '{version: $v, date: $d, size: $s, notes: $n}' > site/latest.json
+          touch site/.nojekyll
+          cat site/latest.json
+
+      - name: Auf GitHub Pages veröffentlichen
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: site
+          publish_branch: gh-pages
+          force_orphan: true
+          user_name: romeserver-ci
+          user_email: ci@romeserver.invalid
+          commit_message: Romeserver Linux ${{ env.RS_VERSION }}
+
+      - name: Schlüssel entfernen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gnupg" "$RUNNER_TEMP/pub.b64"

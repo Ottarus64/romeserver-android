@@ -25,4 +25,6 @@ object AppInfo {
     @Volatile var version: String = "0.0.1"
     @Volatile var code: Int = 0
     @Volatile var desktop: Boolean = false
+    /** wie das eigene Gerät heißt („auf dem Gerät“ am Handy, „auf dem Rechner“ unter Linux) */
+    val device: String get() = if (desktop) "Rechner" else "Gerät"
 }

@@ -115,7 +115,7 @@ fun DownloadButton(e: OfflineEntry?, size: Dp = 48.dp, onClick: () -> Unit) {
             Icon(Icons.Rounded.Download, "Lädt", tint = c.text, modifier = Modifier.size(size * 0.28f))
         } else Icon(
             when { done -> Icons.Rounded.DownloadDone; e?.state == "fehler" -> Icons.Rounded.ErrorOutline; else -> Icons.Rounded.Download },
-            if (done) "Auf dem Gerät" else "Herunterladen", tint = if (done) c.accentText else c.text, modifier = Modifier.size(size * 0.48f),
+            if (done) "Auf dem ${at.romeserver.nativ.platform.AppInfo.device}" else "Herunterladen", tint = if (done) c.accentText else c.text, modifier = Modifier.size(size * 0.48f),
         )
     }
 }
@@ -172,11 +172,11 @@ fun DownloadSheet(
                     Icon(Icons.Rounded.DownloadDone, null, tint = c.accentText, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        RsText("Auf dem Gerät", Rs.type.button.copy(fontSize = 16.sp), c.text)
+                        RsText("Auf dem ${at.romeserver.nativ.platform.AppInfo.device}", Rs.type.button.copy(fontSize = 16.sp), c.text)
                         RsText("${current.shown} · ${bytesDe(current.total)}", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1)
                     }
                     Box(Modifier.size(42.dp).clip(CircleShape).rsPressable(onDelete), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Delete, "Vom Gerät löschen", tint = c.textDim, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Delete, "Vom ${at.romeserver.nativ.platform.AppInfo.device} löschen", tint = c.textDim, modifier = Modifier.size(22.dp))
                     }
                 }
             }
@@ -189,7 +189,7 @@ fun DownloadSheet(
                 if (offer == null) repeat(3) { Option(" ", " ", " ", false) {} }
             }
             RsText(
-                "Frei auf dem Gerät: ${bytesDe(free)}" + if (wifiOnly) " · lädt nur im WLAN" else "",
+                "Frei auf dem ${at.romeserver.nativ.platform.AppInfo.device}: ${bytesDe(free)}" + if (wifiOnly && !at.romeserver.nativ.platform.AppInfo.desktop) " · lädt nur im WLAN" else "",
                 Rs.type.cardSub.copy(fontSize = 13.sp), if (est > free) c.danger else c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 10.dp),
             )
             val same = current != null && current.state != "fehler" && chosen != null && (current.spec ?: OfflineSpec.ORIGINAL) == chosen.first
@@ -273,7 +273,7 @@ fun DownloadsContent(
     val shows = list.filter { it.done && it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
         item(key = "kopf") {
-            at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem Gerät · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp)) {
+            at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem ${at.romeserver.nativ.platform.AppInfo.device} · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp)) {
                 Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface).rsPressable(onSettings), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Tune, "Download-Einstellungen", tint = c.text, modifier = Modifier.size(21.dp))
                 }
@@ -330,7 +330,7 @@ private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, o
             Column(Modifier.weight(1f)) {
                 RsText(if (used > 0) bytesDe(used) else "0 MB", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), c.text)
                 RsText(
-                    (if (count == 1) "1 Titel" else "$count Titel") + " auf dem Gerät · ${bytesDe(free)} frei",
+                    (if (count == 1) "1 Titel" else "$count Titel") + " auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${bytesDe(free)} frei",
                     Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1,
                 )
             }
@@ -339,6 +339,8 @@ private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, o
         Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0.012f, 1f)).background(c.accentFill))
         }
+        // am Rechner gibt es kein mobiles Datenvolumen – dort kein Schalter, nur ein ruhiger Abschluss
+        if (at.romeserver.nativ.platform.AppInfo.desktop) { Spacer(Modifier.height(14.dp)); return@Column }
         Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(1.dp).background(c.border))
         Row(Modifier.fillMaxWidth().rsPressable(onWifi).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

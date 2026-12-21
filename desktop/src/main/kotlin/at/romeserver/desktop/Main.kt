@@ -43,8 +43,32 @@ import java.awt.Dimension
 import java.awt.GraphicsEnvironment
 import java.io.File
 
+/**
+ * Skalierung für große Bildschirme: Java kennt unter Linux nur GDK_SCALE. Ist nichts gesetzt, nach der Auflösung des
+ * Bildschirms (aus /sys, ohne AWT – das muss vor dem ersten Fenster feststehen): 4K → 2×, 1440p → 1,25×.
+ */
+private fun uiScale() {
+    if (System.getProperty("sun.java2d.uiScale") != null || System.getenv("GDK_SCALE") != null) return
+    val h = runCatching {
+        java.io.File("/sys/class/drm").listFiles().orEmpty()
+            .filter { java.io.File(it, "status").takeIf { f -> f.exists() }?.readText()?.trim() == "connected" }
+            .mapNotNull { java.io.File(it, "modes").takeIf { f -> f.exists() }?.readLines()?.firstOrNull()?.substringAfter('x')?.toIntOrNull() }
+            .maxOrNull()
+    }.getOrNull() ?: return
+    val scale = when { h >= 2000 -> "2"; h >= 1400 -> "1.25"; else -> return }
+    System.setProperty("sun.java2d.uiScale", scale)
+}
+
+/** Fensterklasse wie die .desktop-Datei – so zeigen Dock und Alt+Tab das richtige Symbol */
+private fun wmClass() = runCatching {
+    val tk = java.awt.Toolkit.getDefaultToolkit()
+    tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "at.romeserver.Romeserver")
+}
+
 @OptIn(ExperimentalComposeUiApi::class, kotlinx.coroutines.FlowPreview::class)
 fun main(args: Array<String>) {
+    uiScale()
+    wmClass()
     val version = System.getProperty("romeserver.version") ?: "0.0.1"
     val debug = "--debug" in args
     DesktopLog.echo = debug

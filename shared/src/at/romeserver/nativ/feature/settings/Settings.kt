@@ -199,7 +199,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         onRights = if (admin) onRights else null,
         quickUsers = quickUsers?.map { (id, name, img) -> QuickUser(id, name, img, all.any { it.userId == id && it.server == graph.sessions.session.value?.server }) },
         quickBusy = quickBusy,
-        onDeviceSub = if (offMine.isEmpty()) null else "${offMine.size} auf dem Gerät · ${at.romeserver.nativ.feature.offline.bytesDe(graph.offline.usedBytes(offMine))}",
+        onDeviceSub = if (offMine.isEmpty()) null else "${offMine.size} auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${at.romeserver.nativ.feature.offline.bytesDe(graph.offline.usedBytes(offMine))}",
         onDevice = onDevice,
         onReport = {
             val s = graph.sessions.session.value
@@ -959,8 +959,8 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
                     UpdateState.UpToDate -> "Du hast die neueste Version" to Color(0xFF2FBF71)
                     is UpdateState.Available -> "Version ${u.rel.version} ist da · ${u.rel.size / 1_048_576} MB" to c.accentText
                     is UpdateState.Downloading -> "Lädt … ${(u.progress * 100).toInt()} %" to c.accentText
-                    is UpdateState.Ready -> (if (u.needsPermission) "Bitte „Unbekannte Apps installieren“ erlauben" else "Bereit zum Installieren") to c.accentText
-                    is UpdateState.Installing -> "Wird installiert …" to c.accentText
+                    is UpdateState.Ready -> (if (u.needsPermission) "Bitte „Unbekannte Apps installieren“ erlauben" else if (at.romeserver.nativ.platform.AppInfo.desktop) "Fertig – neu starten, dann ist sie aktiv" else "Bereit zum Installieren") to c.accentText
+                    is UpdateState.Installing -> (if (at.romeserver.nativ.platform.AppInfo.desktop) "Startet neu …" else "Wird installiert …") to c.accentText
                     is UpdateState.Failed -> u.msg to Color(0xFFE5484D)
                     is UpdateState.Updated -> "Gerade aktualisiert" to Color(0xFF2FBF71)
                 }
@@ -982,7 +982,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
             }
         }
         when (u) {
-            is UpdateState.Available, is UpdateState.Ready -> RsButton("Aktualisieren", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onStart)
+            is UpdateState.Available, is UpdateState.Ready -> RsButton(if (u is UpdateState.Ready && at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Aktualisieren", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onStart)
             is UpdateState.Downloading -> RsButton("Abbrechen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCancel)
             is UpdateState.Failed -> RsButton(if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
             UpdateState.Checking, is UpdateState.Installing -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = false, onClick = {})

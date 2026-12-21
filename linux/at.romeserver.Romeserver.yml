@@ -1,0 +1,124 @@
+# Romeserver für Linux als Flatpak: läuft auf jedem Linux mit Flatpak (Nobara, Zorin, Fedora, Ubuntu …).
+# Die App bringt ihre eigene Java-Laufzeit mit (aus dem Gradle-Bau), dazu libmpv samt FFmpeg für den Player.
+# Bau in CI (.github/workflows/linux.yaml); Updates kommen über das Flatpak-Repo auf GitHub Pages.
+app-id: at.romeserver.Romeserver
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: romeserver
+finish-args:
+  - --share=ipc
+  - --share=network
+  # Java zeichnet über X11 (unter Wayland über XWayland)
+  - --socket=x11
+  - --socket=pulseaudio
+  # Grafikkarte: Hardware-Dekodierung (VA-API, NVDEC) und OpenGL für das Videobild
+  - --device=dri
+  # Fehlerbericht landet in „Downloads“
+  - --filesystem=xdg-download
+  # Bildschirmschoner aus, solange ein Video läuft (falls das Portal fehlt)
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --env=LC_NUMERIC=C
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /share/man
+  - /share/doc
+  - '*.a'
+  - '*.la'
+modules:
+  # NVIDIA-Dekodierung (NVDEC) braucht beim Bau nur diese Kopfdateien
+  - name: nv-codec-headers
+    cleanup: ['*']
+    no-autogen: true
+    make-install-args:
+      - PREFIX=/app
+    sources:
+      - type: git
+        url: https://github.com/FFmpeg/nv-codec-headers.git
+        tag: n13.0.19.0
+
+  - name: ffmpeg
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --enable-gnutls
+      - --enable-gpl
+      - --enable-version3
+      - --disable-doc
+      - --disable-programs
+      - --disable-encoders
+      - --disable-muxers
+      - --enable-encoder=png
+      - --enable-libdav1d
+      - --enable-vaapi
+      - --enable-libdrm
+      - --enable-nvdec
+      - --enable-ffnvcodec
+    sources:
+      - type: archive
+        url: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+        sha256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+  - name: libass
+    config-opts:
+      - --disable-static
+    sources:
+      - type: archive
+        url: https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+        sha256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+  - name: libplacebo
+    buildsystem: meson
+    config-opts:
+      - -Dvulkan=disabled
+      - -Dd3d11=disabled
+      - -Ddemos=false
+      - -Dtests=false
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+  # nur die Bibliothek (kein mpv-Programm): der Player der App spricht sie direkt an
+  - name: libmpv
+    buildsystem: meson
+    config-opts:
+      - -Dlibmpv=true
+      - -Dcplayer=false
+      - -Dbuild-date=false
+      - -Dlua=disabled
+      - -Djavascript=disabled
+      - -Dmanpage-build=disabled
+      - -Dalsa=disabled
+      - -Dlibbluray=disabled
+      - -Ddvdnav=disabled
+      - -Dcdda=disabled
+    sources:
+      - type: archive
+        url: https://github.com/mpv-player/mpv/archive/v0.42.0.tar.gz
+        sha256: bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd
+
+  - name: romeserver
+    buildsystem: simple
+    build-commands:
+      # App samt eigener Java-Laufzeit (createDistributable)
+      - mkdir -p /app/lib/romeserver
+      - cp -a romeserver/. /app/lib/romeserver/
+      - install -Dm755 romeserver.sh /app/bin/romeserver
+      - install -Dm644 at.romeserver.Romeserver.desktop /app/share/applications/at.romeserver.Romeserver.desktop
+      - install -Dm644 at.romeserver.Romeserver.svg /app/share/icons/hicolor/scalable/apps/at.romeserver.Romeserver.svg
+      - install -Dm644 at.romeserver.Romeserver.metainfo.xml /app/share/metainfo/at.romeserver.Romeserver.metainfo.xml
+    sources:
+      - type: archive
+        path: romeserver-dist.tar.gz
+        strip-components: 0
+      - type: file
+        path: romeserver.sh
+      - type: file
+        path: at.romeserver.Romeserver.desktop
+      - type: file
+        path: at.romeserver.Romeserver.svg
+      - type: file
+        path: at.romeserver.Romeserver.metainfo.xml

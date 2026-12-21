@@ -49,8 +49,11 @@ interface Platform {
     // ---- Downloads aufs Gerät ----
     /** Ordner für heruntergeladene Videos */
     val mediaDir: File
-    /** Downloads laufen lassen, auch wenn die App im Hintergrund ist (Android: Vordergrund-Dienst) */
-    fun keepDownloading() {}
+    /**
+     * Downloads laufen lassen, auch wenn die App im Hintergrund ist (Android: Vordergrund-Dienst).
+     * true = der Dienst übernimmt die Warteschlange; false = die App lädt selbst (Linux: läuft ohnehin weiter)
+     */
+    fun keepDownloading(): Boolean = false
     /** Netz ohne Volumen-Grenze (WLAN/LAN)? – für „Nur über WLAN“ */
     fun unmetered(): Boolean = true
     /** alter Android-Download (DownloadManager) entfernen */

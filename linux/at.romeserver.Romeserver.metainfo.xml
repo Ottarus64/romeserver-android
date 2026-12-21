@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>at.romeserver.Romeserver</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Romeserver</name>
+  <summary>Filme und Serien vom Romeserver</summary>
+  <description>
+    <p>Die Romeserver-App für Linux: Bibliothek, Empfehlungen, Anfragen, Downloads und ein schneller Player (mpv) – wie am Handy, für große Bildschirme gemacht.</p>
+  </description>
+  <launchable type="desktop-id">at.romeserver.Romeserver.desktop</launchable>
+  <developer id="at.romeserver"><name>Romeserver</name></developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

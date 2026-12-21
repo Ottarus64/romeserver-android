@@ -64,8 +64,8 @@ fun UpdatePromptContent(u: UpdateState, onStart: () -> Unit, onCancel: () -> Uni
                     }
                 }
                 is UpdateState.Ready, is UpdateState.Installing -> {
-                    RsText(if (u is UpdateState.Ready && u.needsPermission) "Bitte „Unbekannte Apps installieren“ erlauben" else "Wird installiert …", Rs.type.cardSub.copy(fontSize = 14.sp), c.accentText, Modifier.padding(top = 18.dp))
-                    RsButton(if (u is UpdateState.Ready) "Installieren" else "Schließen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = u is UpdateState.Ready, onClick = if (u is UpdateState.Ready) onStart else onClose)
+                    RsText(if (u is UpdateState.Ready && u.needsPermission) "Bitte „Unbekannte Apps installieren“ erlauben" else if (at.romeserver.nativ.platform.AppInfo.desktop) (if (u is UpdateState.Ready) "Fertig geladen" else "Startet neu …") else "Wird installiert …", Rs.type.cardSub.copy(fontSize = 14.sp), c.accentText, Modifier.padding(top = 18.dp))
+                    RsButton(if (u is UpdateState.Ready) (if (at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Installieren") else "Schließen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = u is UpdateState.Ready, onClick = if (u is UpdateState.Ready) onStart else onClose)
                 }
                 is UpdateState.Failed -> {
                     RsText(u.msg, Rs.type.cardSub.copy(fontSize = 14.sp), Color(0xFFE5484D), Modifier.padding(top = 18.dp), maxLines = 3)

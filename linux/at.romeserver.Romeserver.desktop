@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Romeserver
+GenericName=Filme und Serien
+Comment=Filme und Serien vom Romeserver ansehen, anfragen und herunterladen
+Exec=romeserver
+Icon=at.romeserver.Romeserver
+Terminal=false
+Categories=AudioVideo;Video;Player;
+Keywords=Jellyfin;Film;Serie;Video;Stream;
+StartupWMClass=at-romeserver-desktop-MainKt
+SingleMainWindow=true

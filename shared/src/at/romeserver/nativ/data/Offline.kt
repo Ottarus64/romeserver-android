@@ -397,9 +397,7 @@ class OfflineStore(private val platform: at.romeserver.nativ.platform.Platform, 
     /** Warteschlange anstoßen: Dienst starten (hält die App am Leben) – geht das nicht (App im Hintergrund), gleich hier */
     fun watch() {
         if (_all.value.none { it.state == "laedt" }) return
-        val started = runCatching {
-            platform.keepDownloading()
-        }.isSuccess
+        val started = runCatching { platform.keepDownloading() }.getOrDefault(false)
         if (!started) runQueue()
     }
 

@@ -56,14 +56,18 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "at.romeserver.desktop.MainKt"
-        jvmArgs += listOf("-Dsun.java2d.uiScale.enabled=true", "-Dskiko.renderApi=OPENGL", "-Dromeserver.version=$rsVersion")
+        jvmArgs += listOf(
+            "-Dsun.java2d.uiScale.enabled=true", "-Dskiko.renderApi=OPENGL", "-Dromeserver.version=$rsVersion",
+            // Fensterklasse setzen (Symbol im Dock), sonst hieße das Fenster nach der Hauptklasse
+            "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.AppImage)
             packageName = "romeserver"
             packageVersion = rsVersion.replace(Regex("[^0-9.]"), "").ifEmpty { "1.0.0" }
             description = "Romeserver"
             vendor = "Romeserver"
-            modules("java.net.http", "jdk.unsupported", "java.sql", "jdk.crypto.ec")
+            modules("java.net.http", "jdk.unsupported", "java.sql", "jdk.crypto.ec", "java.instrument")
         }
     }
 }

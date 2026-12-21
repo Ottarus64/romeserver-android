@@ -8,3 +8,6 @@ build
 /captures
 *.jks
 *.keystore
+
+# Linux: im CI gebaut
+linux/romeserver-dist.tar.gz

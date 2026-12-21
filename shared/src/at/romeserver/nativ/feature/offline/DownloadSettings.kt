@@ -129,7 +129,7 @@ fun DownloadSettingsContent(
                 )
                 RsText(
                     when (from) {
-                        LadderFrom.EIGEN -> "Sie gelten nur für dich auf diesem Gerät."
+                        LadderFrom.EIGEN -> "Sie gelten nur für dich auf diesem ${at.romeserver.nativ.platform.AppInfo.device}."
                         LadderFrom.ADMIN -> "Ändern legt eigene Stufen für dich an."
                         LadderFrom.STANDARD -> "Hoch und Mittel in 1080p, Sparsam in 720p. Ändern legt eigene Stufen an."
                     },
@@ -148,8 +148,10 @@ fun DownloadSettingsContent(
         item(key = "allg") {
             Card(Modifier.padding(top = 14.dp)) {
                 Toggle("Untertitel mitladen", "Text-Untertitel als eigene Dateien (klein)", ladder.subs) { onChange(ladder.copy(subs = !ladder.subs)) }
-                Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.border))
-                Toggle("Nur im WLAN laden", "Schont das mobile Datenvolumen", wifiOnly, onWifi)
+                if (!at.romeserver.nativ.platform.AppInfo.desktop) {
+                    Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(c.border))
+                    Toggle("Nur im WLAN laden", "Schont das mobile Datenvolumen", wifiOnly, onWifi)
+                }
             }
         }
         if (admin) item(key = "admin") {
