@@ -89,7 +89,6 @@ jobs:
         run: |
           mkdir -p site
           cp -r repo site/repo
-          cp romeserver.flatpak site/
           cp linux/at.romeserver.Romeserver.svg site/icon.svg
           cp linux/site/romeserver.flatpakref linux/site/romeserver.flatpakrepo site/
           sed "s/@VERSION@/$RS_VERSION/g" linux/site/index.html > site/index.html
@@ -115,6 +114,16 @@ jobs:
           user_name: romeserver-ci
           user_email: ci@romeserver.invalid
           commit_message: Romeserver Linux ${{ env.RS_VERSION }}
+
+      # die einzelne Flatpak-Datei ist größer als die 100 MB, die GitHub Pages je Datei erlaubt → als Release „linux“
+      # (immer dieselbe, Vorabversion; die Android-App beachtet nur Releases mit „n-“)
+      - name: Flatpak-Datei als Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view linux >/dev/null 2>&1 || gh release create linux --prerelease --title "Romeserver für Linux" --notes "Flatpak-Datei zum Installieren ohne Softwareverwaltung. Besser: https://ottarus64.github.io/romeserver-android/"
+          gh release upload linux romeserver.flatpak --clobber
+          gh release edit linux --notes "Version $RS_VERSION · Flatpak-Datei zum Installieren ohne Softwareverwaltung. Besser mit Updates: https://ottarus64.github.io/romeserver-android/"
 
       - name: Schlüssel entfernen
         if: always()

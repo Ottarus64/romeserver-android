@@ -93,33 +93,12 @@ class MpvRenderer(private val mpv: Mpv) {
     }
 
     private fun loop() {
-        // ---- EGL ohne Fenster: Mesa „surfaceless“, sonst die Standardanzeige (NVIDIA) ----
+        // ---- EGL ohne Fenster: eine echte Grafikkarte suchen (NVIDIA, AMD, Intel), Software nur als letzte Wahl ----
         Configuration.OPENGL_CONTEXT_API.set("EGL")
-        val dpy = display()
-        check(dpy != 0L) { "Keine EGL-Anzeige" }
-        MemoryStack.stackPush().use { st ->
-            val major = st.mallocInt(1); val minor = st.mallocInt(1)
-            check(EGL14.eglInitialize(dpy, major, minor)) { "eglInitialize fehlgeschlagen" }
-            Timber.i("EGL %d.%d · %s", major[0], minor[0], EGL14.eglQueryString(dpy, EGL14.EGL_VENDOR))
-        }
-        check(EGL14.eglBindAPI(EGL14.EGL_OPENGL_API)) { "OpenGL über EGL nicht verfügbar" }
-        val cfg = MemoryStack.stackPush().use { st ->
-            val attrs = st.ints(
-                // ohne Fenster: Puffer-Konfiguration (Standard wäre „Fenster“ – die gibt es ohne Anzeige nicht)
-                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_BIT,
-                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
-                EGL_NONE,
-            )
-            val out = st.mallocPointer(1); val n = st.mallocInt(1)
-            check(EGL14.eglChooseConfig(dpy, attrs, out, n) && n[0] > 0) { "Keine passende EGL-Konfiguration" }
-            out[0]
-        }
-        val glCtx = MemoryStack.stackPush().use { st -> EGL14.eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, st.ints(EGL_NONE)) }
-        check(glCtx != 0L) { "EGL-Kontext fehlgeschlagen" }
-        check(EGL14.eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, glCtx)) { "EGL-Kontext nicht aktivierbar (surfaceless)" }
-        GL.createCapabilities()
-        Timber.i("OpenGL: %s · %s", GL30.glGetString(GL30.GL_RENDERER), GL30.glGetString(GL30.GL_VERSION))
+        val gl = openGl()
+        val dpy = gl.dpy
+        val glCtx = gl.ctx
+        val pbuf = gl.surface
 
         // ---- mpv-Zeichenkontext ----
         val init = Memory(16).apply { setPointer(0, com.sun.jna.CallbackReference.getFunctionPointer(procs)); setPointer(8, null) }
@@ -186,26 +165,88 @@ class MpvRenderer(private val mpv: Mpv) {
         pending.getAndSet(null)?.close()
         GL.setCapabilities(null)
         EGL14.eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
+        if (pbuf != EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, pbuf)
         EGL14.eglDestroyContext(dpy, glCtx)
         EGL14.eglTerminate(dpy)
     }
 
-    /** EGL-Anzeige ohne Fenster: zuerst Mesas „surfaceless“, dann die Standardanzeige */
-    private fun display(): Long {
+    private class GlSetup(val dpy: Long, val ctx: Long, val surface: Long, val renderer: String)
+
+    /**
+     * Anzeigen der Reihe nach probieren: zuerst echte Grafikkarten einzeln (EGL_EXT_platform_device – NVIDIA und neuere
+     * Mesa), dann die Standardanzeige, zuletzt Mesas „surfaceless“. Die erste, die aufgeht, gilt. Ob ein Gerät nur
+     * Software ist, sagt EGL schon vorher – so bleibt nie mehr als eine Anzeige offen (sonst malte mpv nur Schwarz).
+     * RS_EGL=standard|surfaceless|gerät0… erzwingt eine bestimmte (Hilfe bei seltsamen Treibern).
+     */
+    private fun openGl(): GlSetup {
         val client = runCatching { EGL14.eglQueryString(EGL14.EGL_NO_DISPLAY, EGL14.EGL_EXTENSIONS) }.getOrNull().orEmpty()
-        if ("EGL_MESA_platform_surfaceless" in client) {
-            // über JNA: LWJGL lädt die Funktion nicht immer mit (Client-Erweiterung)
-            val d = runCatching {
-                val egl = com.sun.jna.NativeLibrary.getInstance("EGL")
-                val addr = egl.getFunction("eglGetProcAddress").invokePointer(arrayOf("eglGetPlatformDisplayEXT"))
-                com.sun.jna.Function.getFunction(addr).invokeLong(arrayOf(0x31DD, Pointer.NULL, Pointer.NULL))
+        val all = buildList<Pair<String, () -> Long>> {
+            if ("EGL_EXT_platform_device" in client) devices().forEachIndexed { i, d ->
+                val ext = deviceString(d).split(' ').toSet()
+                Timber.i("EGL Gerät %d: %s", i, ext.filter { "drm" in it || "software" in it || "cuda" in it }.joinToString(" "))
+                if (("EGL_EXT_device_drm" in ext || "EGL_NV_device_cuda" in ext) && "EGL_MESA_device_software" !in ext) add("gerät$i" to { platformDisplay(0x313F, d) })
             }
-                .onFailure { Timber.w(it, "EGL surfaceless") }.getOrDefault(0L)
-            Timber.i("EGL surfaceless: %s", d)
-            if (d != 0L) return d
-        } else Timber.i("EGL-Erweiterungen: %s", client)
-        return EGL14.eglGetDisplay(0L)
+            add("standard" to { EGL14.eglGetDisplay(0L) })
+            if ("EGL_MESA_platform_surfaceless" in client) add("surfaceless" to { platformDisplay(0x31DD, Pointer.NULL) })
+        }
+        val want = System.getenv("RS_EGL")?.lowercase()?.replace("geraet", "gerät")
+        val candidates = all.filter { want == null || it.first == want }.ifEmpty { all }
+        for ((name, make) in candidates) {
+            val g = runCatching { tryDisplay(make()) }.onFailure { Timber.d("EGL %s: %s", name, it.message) }.getOrNull() ?: continue
+            Timber.i("EGL %s: %s", name, g.renderer)
+            return g
+        }
+        error("Keine OpenGL-Anzeige (EGL)")
     }
+
+    private fun tryDisplay(dpy: Long): GlSetup? {
+        if (dpy == 0L) return null
+        MemoryStack.stackPush().use { st -> if (!EGL14.eglInitialize(dpy, st.mallocInt(1), st.mallocInt(1))) return null }
+        if (!EGL14.eglBindAPI(EGL14.EGL_OPENGL_API)) { EGL14.eglTerminate(dpy); return null }
+        val cfg = MemoryStack.stackPush().use { st ->
+            // ohne Fenster: Puffer-Konfiguration (Standard wäre „Fenster“ – die gibt es ohne Anzeige nicht)
+            val attrs = st.ints(
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_BIT,
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL_NONE,
+            )
+            val out = st.mallocPointer(1); val n = st.mallocInt(1)
+            if (!EGL14.eglChooseConfig(dpy, attrs, out, n) || n[0] == 0) null else out[0]
+        } ?: run { EGL14.eglTerminate(dpy); return null }
+        val ctx = MemoryStack.stackPush().use { st -> EGL14.eglCreateContext(dpy, cfg, EGL_NO_CONTEXT, st.ints(EGL_NONE)) }
+        if (ctx == 0L) { EGL14.eglTerminate(dpy); return null }
+        // kleine Puffer-Fläche statt „ohne Fläche“ – geht auf allen Treibern
+        val surf = MemoryStack.stackPush().use { st -> EGL14.eglCreatePbufferSurface(dpy, cfg, st.ints(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL_NONE)) }
+        val made = EGL14.eglMakeCurrent(dpy, surf, surf, ctx) || EGL14.eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)
+        if (!made) { if (surf != EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, surf); EGL14.eglDestroyContext(dpy, ctx); EGL14.eglTerminate(dpy); return null }
+        GL.createCapabilities()
+        val renderer = (GL30.glGetString(GL30.GL_RENDERER) ?: "?") + " · " + (GL30.glGetString(GL30.GL_VERSION) ?: "?")
+        return GlSetup(dpy, ctx, surf, renderer)
+    }
+
+    private val egl by lazy { com.sun.jna.NativeLibrary.getInstance("EGL") }
+    // Client-Erweiterungen über JNA: LWJGL lädt sie nicht immer mit
+    private fun proc(name: String): com.sun.jna.Function? =
+        egl.getFunction("eglGetProcAddress").invokePointer(arrayOf(name))?.let { com.sun.jna.Function.getFunction(it) }
+
+    private fun platformDisplay(platform: Int, native: Pointer?): Long =
+        proc("eglGetPlatformDisplayEXT")?.invokeLong(arrayOf(platform, native, Pointer.NULL)) ?: 0L
+
+    /** Erweiterungen eines Geräts (verrät „nur Software“, ohne es zu öffnen) */
+    private fun deviceString(d: Pointer): String = runCatching {
+        proc("eglQueryDeviceStringEXT")?.invokePointer(arrayOf(d, EGL14.EGL_EXTENSIONS))?.getString(0).orEmpty()
+    }.getOrDefault("")
+
+    /** alle Grafikgeräte (EGL_EXT_device_enumeration) */
+    private fun devices(): List<Pointer> = runCatching {
+        val q = proc("eglQueryDevicesEXT") ?: return emptyList()
+        val n = Memory(4)
+        q.invokeInt(arrayOf(0, Pointer.NULL, n))
+        val count = n.getInt(0).coerceIn(0, 8)
+        if (count == 0) return emptyList()
+        val arr = Memory(8L * count)
+        q.invokeInt(arrayOf(count, arr, n))
+        (0 until n.getInt(0)).map { arr.getPointer(8L * it) }
+    }.getOrDefault(emptyList())
 
     /** mpv_render_param[] mit Abschluss (type 0) */
     private fun renderParams(list: List<Pair<Int, Pointer?>>): Memory {

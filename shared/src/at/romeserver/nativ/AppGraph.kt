@@ -23,6 +23,8 @@ class AppGraph(
     val serverDown = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Wiedergabe hat begonnen/geendet (Zeitpunkt): die Startseite holt „Weiter ansehen“/„Als Nächstes“ schon im Hintergrund */
     val playChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Tastenkürzel vom Fenster (Linux: Strg+F → Suche); Android schickt nichts */
+    val shortcuts = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** „Was gefällt dir?“ gespeichert und „Für dich“ neu gerechnet (Zeitpunkt) */
     val tasteChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
     /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */

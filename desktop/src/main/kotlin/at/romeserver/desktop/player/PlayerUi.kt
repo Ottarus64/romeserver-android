@@ -383,19 +383,22 @@ internal fun PlayerScreen(
 private fun VideoSurface(ctl: PlayerModel, modifier: Modifier) {
     var frame by remember { mutableStateOf<org.jetbrains.skia.Image?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    // abgelöste Bilder erst ein paar Bilder später freigeben: Skia zeichnet je nach Ausgabe (Software) verzögert –
+    // sofort freigegeben bliebe die Fläche schwarz
+    val retired = remember { ArrayDeque<org.jetbrains.skia.Image>() }
     // nur zeichnen, wenn mpv ein neues Bild hat (angehalten ruht alles)
     LaunchedEffect(ctl) {
         while (true) {
             ctl.awaitFrame()
             ctl.takeFrame()?.let { img ->
-                val old = frame
+                frame?.let(retired::addLast)
                 frame = img
                 tick++
-                old?.close()
+                while (retired.size > 3) retired.removeFirst().close()
             }
         }
     }
-    DisposableEffect(Unit) { onDispose { frame?.close(); frame = null } }
+    DisposableEffect(Unit) { onDispose { frame?.close(); frame = null; retired.forEach { it.close() }; retired.clear() } }
     Canvas(modifier.onSizeChanged { ctl.resize(it.width, it.height) }) {
         if (tick < 0) return@Canvas
         val img = frame ?: return@Canvas

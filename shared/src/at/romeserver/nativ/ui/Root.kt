@@ -321,6 +321,11 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
         at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
     ) {
+    // Tastenkürzel (Linux): Strg+F bzw. „/“ öffnet die Suche
+    val nowScreen by androidx.compose.runtime.rememberUpdatedState(screen)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        graph.shortcuts.collect { k -> if (k == "suche" && nowScreen.route !is Route.Player) nav.select(Tab.SUCHE) }
+    }
     // breit (Linux): Leiste links statt unten; der Player bekommt das ganze Fenster
     val wide = Rs.layout.wide
     val railOn = wide && screen.route !is Route.Player

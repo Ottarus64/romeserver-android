@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerButton
@@ -123,6 +124,9 @@ fun main(args: Array<String>) {
                     // Esc: erst wer „Zurück“ übernimmt (Menü, Player, Seite); sonst Vollbild beenden
                     e.key == Key.Escape -> DesktopBack.dispatch() || (state.placement == WindowPlacement.Fullscreen).also { if (it) DesktopWindow.fullscreen(false) }
                     e.key == Key.DirectionLeft && e.isAltPressed -> DesktopBack.dispatch()
+                    // Strg+F: Suche; Strg+Q: beenden
+                    e.key == Key.F && e.isCtrlPressed -> { graph.shortcuts.tryEmit("suche"); true }
+                    e.key == Key.Q && e.isCtrlPressed -> { exitApplication(); true }
                     e.key == Key.F11 -> {
                         state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
                         true

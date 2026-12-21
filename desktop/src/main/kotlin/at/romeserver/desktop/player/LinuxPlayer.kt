@@ -316,7 +316,10 @@ class LinuxPlayer(
             val info = playbackInfo(id, null, null, null, false) ?: return@coroutineScope nextIntroOrMain()
             source = info.first; playMethod = PlayMethod.DIRECT_PLAY; playSessionId = info.second
             startReported = false
-            mpv.command("loadfile", streamUrl(id, info.first))
+            mpv.commandSync("change-list", "http-header-fields", "clr", "")
+            mpv.commandSync("change-list", "http-header-fields", "append", "Authorization: ${graph.repo.authHeader(session)}")
+            mpv.set("start", "none")
+            mpv.command("loadfile", streamUrl(id, info.first), "replace")
             mpv.set("pause", "no")
             return@coroutineScope
         }
@@ -354,10 +357,13 @@ class LinuxPlayer(
             PlayMethod.TRANSCODE -> api.createUrl(requireNotNull(src.transcodingUrl))
             else -> streamUrl(id, src)
         }
-        // an der richtigen Stelle öffnen (nicht vorn laden und dann springen); Umwandlung beginnt schon dort
-        val startOpt = if (playMethod == PlayMethod.TRANSCODE) "" else "start=${start / 1000.0}"
-        mpv.set("http-header-fields", "Authorization: ${graph.repo.authHeader(session)}")
-        if (startOpt.isEmpty()) mpv.command("loadfile", url) else mpv.command("loadfile", url, "replace", "-1", startOpt)
+        // Anmeldung als Kopfzeile für alle Abrufe (Video, Untertitel-Dateien). Nicht als Liste setzen: der Wert enthält
+        // Kommas, die mpv sonst als Trenner nähme – „append“ übernimmt ihn als Ganzes
+        mpv.commandSync("change-list", "http-header-fields", "clr", "")
+        mpv.commandSync("change-list", "http-header-fields", "append", "Authorization: ${graph.repo.authHeader(session)}")
+        // an der richtigen Stelle öffnen (nicht vorn laden und dann springen); umgewandelt beginnt der Server schon dort
+        mpv.set("start", if (playMethod == PlayMethod.TRANSCODE || start <= 0) "none" else "%.3f".format(java.util.Locale.US, start / 1000.0))
+        mpv.command("loadfile", url, "replace")
         mpv.set("pause", "no")
         Timber.i("Wiedergabe %s über %s", id, playMethod)
         scope.launch(Dispatchers.IO) { loadSegments(id) }
@@ -460,7 +466,8 @@ class LinuxPlayer(
         knownDurationMs = (item.runTimeTicks ?: 0L) / 10_000L
         startReported = false
         pendingStartMs = start
-        mpv.command("loadfile", e.file, "replace", "-1", "start=${start / 1000.0}")
+        mpv.set("start", if (start <= 0) "none" else "%.3f".format(java.util.Locale.US, start / 1000.0))
+        mpv.command("loadfile", e.file, "replace")
         mpv.set("pause", "no")
         scope.launch(Dispatchers.IO) { loadSegments(item.id) }
         scope.launch(Dispatchers.IO) { loadEpisodes(item) }

@@ -5,6 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.hoverable
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,10 +78,16 @@ fun Modifier.rsPressable(onPress: (() -> Unit)?, onLong: (() -> Unit)?, onClick:
     val pressed by src.collectIsPressedAsState()
     // schon beim Aufsetzen des Fingers (vor dem Loslassen) etwas anstoßen – z. B. die Detailseite vorbereiten
     if (onPress != null) androidx.compose.runtime.LaunchedEffect(pressed) { if (pressed) onPress() }
-    val s by animateFloatAsState(if (pressed) 0.965f else 1f, tween(if (pressed) 90 else 180, easing = RsMotion.standard), label = "press")
+    // am Rechner: Maus darüber hebt die Karte ganz leicht an und bereitet die Seite schon vor (Klick öffnet sie dann sofort)
+    val wide = Rs.layout.wide
+    val hovered by src.collectIsHoveredAsState()
+    if (wide && onPress != null) androidx.compose.runtime.LaunchedEffect(hovered) { if (hovered) { kotlinx.coroutines.delay(160); onPress() } }
+    val target = when { pressed -> 0.965f; wide && hovered -> 1.025f; else -> 1f }
+    val s by animateFloatAsState(target, tween(if (pressed) 90 else 200, easing = RsMotion.standard), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return this
         .graphicsLayer { scaleX = s; scaleY = s }
+        .then(if (wide) Modifier.hoverable(src).pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand) else Modifier)
         .then(
             if (onLong == null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick)
             else Modifier.combinedClickable(
