@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -109,8 +110,8 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
     val list = st.items?.let { l -> st.picked + l.filter { it.art + it.tmdb !in keys } }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(104.dp), modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = top + 16.dp, bottom = bottom + 110.dp),
+            columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(104.dp)), modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 110.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
@@ -139,7 +140,9 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
             val n = st.picked.size
             PlayButton(
                 if (n == 0) "Fertig" else if (n == 1) "Fertig · 1 ausgewählt" else "Fertig · $n ausgewählt", Icons.Rounded.Check,
-                Modifier.fillMaxWidth().height(52.dp).graphicsLayer { alpha = if (n == 0) 0.6f else 1f }, onClick = onDone,
+                // breit: Knopf in der Mitte statt über die ganze Breite
+                Modifier.align(Alignment.Center).widthIn(max = if (at.romeserver.nativ.design.Rs.layout.wide) 420.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().height(52.dp)
+                    .graphicsLayer { alpha = if (n == 0) 0.6f else 1f }, onClick = onDone,
             )
         }
     }

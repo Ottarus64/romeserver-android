@@ -536,7 +536,7 @@ fun DetailContent(
     val density = LocalDensity.current
     val wide = Rs.layout.wide
     // breit: Bild höher hinauf, Poster und Titel größer; darunter eine ruhige Spalte statt über die ganze Breite
-    val posterTop = if (wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val posterTop = detailPosterTop(screenH)
     val pad = Rs.layout.pad
     val textW = if (wide) 940.dp else Dp.Infinity
 
@@ -619,12 +619,17 @@ fun DetailContent(
     }
 }
 
+/** Wo das Poster der Detailseiten beginnt: Handy ab der Bildschirmmitte, breit höher (das Bild ist breiter als hoch) */
+@Composable
+fun detailPosterTop(screenH: Dp): Dp =
+    if (Rs.layout.wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+
 /** Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter */
 @Composable
 fun DetailTopBar(
     list: androidx.compose.foundation.lazy.LazyListState, posterTop: Dp, onBack: () -> Unit, onHome: () -> Unit, avatarUrl: String?, userInitial: String, onAvatar: () -> Unit,
     /** breit: nur Zurück – Zeichen und Profil sitzen in der Leiste links */
-    minimal: Boolean = false,
+    minimal: Boolean = Rs.layout.wide,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

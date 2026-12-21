@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -131,15 +132,15 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
     val died = p?.died ?: sp?.gestorben?.let(::dayDe)
     val place = p?.place ?: sp?.ort
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(108.dp), modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = top + 16.dp, bottom = bottom + 24.dp),
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(112.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(if (at.romeserver.nativ.design.Rs.layout.wide) 168.dp else 112.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                         if (img != null) RsImage(img, Modifier.fillMaxSize()) else Icon(Icons.Rounded.Person, null, tint = c.textDim, modifier = Modifier.size(48.dp))
                     }
                     Spacer(Modifier.width(18.dp))
@@ -151,7 +152,7 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
                         place?.let { RsText(it, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
                     }
                 }
-                bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp), lines = 5) }
+                bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp).widthIn(max = 900.dp), lines = 5) }
                 if (p != null && p.items.isNotEmpty()) Head("In der Bibliothek", if (p.items.size == 1) "1 Titel" else "${p.items.size} Titel")
             }
         }

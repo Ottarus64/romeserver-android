@@ -116,3 +116,11 @@ fun Modifier.sheetBox(max: Dp = 680.dp): Modifier =
 fun sheetShape(corner: Dp = 24.dp): androidx.compose.ui.graphics.Shape =
     if (Rs.layout.wide) androidx.compose.foundation.shape.RoundedCornerShape(corner)
     else androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, topEnd = corner)
+
+/** Raster (Bibliothek, Merkliste, Person …): breit größere Zellen – rund acht bis elf Poster nebeneinander */
+@Composable
+fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * 1.42f else phone
+
+/** Rand der Raster: Handy wie bisher, breit wie die Reihen */
+@Composable
+fun gridPad(phone: Dp): Dp = if (Rs.layout.wide) Rs.layout.pad else phone

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -461,7 +462,7 @@ fun SeerrPageContent(
     val d = ui.d
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = at.romeserver.nativ.platform.screenDp().height
-    val posterTop = (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    val posterTop = at.romeserver.nativ.feature.detail.detailPosterTop(screenH)
     val list = rememberLazyListState()
     val serie = r.art == "serie"
     val st = d?.status ?: r.status
@@ -491,9 +492,10 @@ fun SeerrPageContent(
             }
             item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                Column(Modifier.fillMaxWidth()) {
-                    SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = 15.dp, end = 15.dp, top = 17.dp))
-                    Column(Modifier.padding(horizontal = 22.dp)) {
+                // breit: Text in einer ruhigen Spalte (wie die Detailseite)
+                Column(Modifier.widthIn(max = if (Rs.layout.wide) 940.dp + Rs.layout.pad * 2 else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
+                    SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = if (Rs.layout.wide) 24.dp else 17.dp))
+                    Column(Modifier.padding(horizontal = Rs.layout.pad + 7.dp)) {
                         ui.msg?.let { m ->
                             LaunchedEffect(m) { delay(4_000); onMsgShown() }
                             RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
@@ -576,12 +578,12 @@ fun SeerrPageContent(
                     CastRow(if (d.regiePersonen.isEmpty()) "Besetzung" else "Besetzung & Mitwirkende", cast.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
                 }
             }
-            d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 34.dp)) { onCollection(s) } } }
+            d.sammlung?.let { s -> item(key = "coll") { CollectionCard(s, Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 34.dp).widthIn(max = if (Rs.layout.wide) 720.dp else androidx.compose.ui.unit.Dp.Infinity)) { onCollection(s) } } }
             // Empfehlungen und Ähnliches in einer Reihe (Empfehlungen zuerst)
             val more = (ui.similar + ui.alike).distinctBy { it.art + it.tmdb }.take(20)
             if (more.isNotEmpty()) item(key = "similar") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                Shelf("Ähnliches", more, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp) { onItem(x) } }
+                Shelf("Ähnliches", more, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } }
                             }
 }
         }

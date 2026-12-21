@@ -102,10 +102,10 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
     val haptic = LocalHapticFeedback.current
     val shown = st.shown
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(108.dp),
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = top + 8.dp, bottom = bottom + BarSpace + 16.dp),
+        contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(16.dp), end = at.romeserver.nativ.design.gridPad(16.dp), top = top + 8.dp, bottom = bottom + BarSpace + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

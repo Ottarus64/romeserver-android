@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -279,8 +280,11 @@ fun <T> Shelf(title: String, list: List<T>, key: (T) -> Any, caption: String? = 
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
-        LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            items(list, key = key) { item(it) }
+        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        at.romeserver.nativ.design.HoverRow(row) {
+            LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                items(list, key = key) { item(it) }
+            }
         }
     }
 }
@@ -393,7 +397,7 @@ fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
 @Composable
 fun ChapterHeader(eyebrow: String, title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", end: @Composable () -> Unit = {}) {
     val c = Rs.colors
-    Row(modifier.fillMaxWidth().padding(start = 15.dp, end = 15.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
+    Row(modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
             RsText(eyebrow.uppercase(), Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold), c.accentText)
             RsText(title, Rs.type.sectionTitle, c.text, Modifier.padding(top = 3.dp), maxLines = 1)
@@ -413,8 +417,11 @@ fun <T> Chapter(eyebrow: String, title: String, list: List<T>, key: (T) -> Any, 
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
         ChapterHeader(eyebrow, title, caption = caption, onAll = onAll, allLabel = allLabel)
-        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            items(list, key = key) { item(it) }
+        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        at.romeserver.nativ.design.HoverRow(row) {
+            androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                items(list, key = key) { item(it) }
+            }
         }
     }
 }
@@ -487,7 +494,8 @@ fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Lo
 fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val c = Rs.colors
     val green = Color(0xFF4CC38A)
-    Box(modifier.fillMaxWidth().padding(horizontal = 15.dp).aspectRatio(16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
+    // breit: Rand wie die Reihen, flacher und höchstens so breit wie eine Lese-Spalte
+    Box(modifier.padding(horizontal = Rs.layout.pad).widthIn(max = if (Rs.layout.wide) 760.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(if (Rs.layout.wide) 16f / 5.6f else 16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
         RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.82f), 0.65f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent)))
         Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp, end = 90.dp)) {

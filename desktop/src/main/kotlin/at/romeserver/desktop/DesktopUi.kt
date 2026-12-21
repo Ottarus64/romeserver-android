@@ -28,9 +28,14 @@ object DesktopUi : PlatformUi {
 
     @Composable
     override fun Player(graph: AppGraph, r: Route.Player, back: () -> Unit) {
-        BackHandler { back() }
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            Text("Player", color = Color.White)
+        // ohne libmpv (sollte im Flatpak nie vorkommen): ruhiger Hinweis statt Absturz
+        if (at.romeserver.desktop.player.LibMpv.lib == null) {
+            BackHandler { back() }
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Text("Zum Abspielen fehlt mpv (libmpv) auf diesem Rechner.", color = Color.White)
+            }
+            return
         }
+        at.romeserver.desktop.player.LinuxPlayerRoute(graph, r, back)
     }
 }

@@ -413,11 +413,13 @@ fun SearchContent(
     // neuer Filter: wieder oben anfangen
     LaunchedEffect(st.filter) { list.scrollToItem(0) }
     val has = SearchText.norm(st.query).isNotEmpty()
+    // breit: alles in einer ruhigen Spalte in der Mitte (Treffer lesen sich wie eine Liste)
+    val side = at.romeserver.nativ.design.readSide()
     Column(Modifier.fillMaxSize()) {
-        RsText("Suche", Rs.type.pageTitle, c.text, Modifier.padding(top = top + 16.dp, start = 15.dp, end = 15.dp))
+        RsText("Suche", Rs.type.pageTitle, c.text, Modifier.padding(top = top + 16.dp, start = 15.dp + side, end = 15.dp + side))
         // Suchfeld
         Row(
-            Modifier.padding(top = 14.dp, start = 15.dp, end = 15.dp).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(c.surface)
+            Modifier.padding(top = 14.dp, start = 15.dp + side, end = 15.dp + side).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(c.surface)
                 .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(25.dp)).padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -444,7 +446,7 @@ fun SearchContent(
         }
         LazyColumn(
             state = list, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = if (has) 8.dp else 14.dp, bottom = bottom + BarSpace + 16.dp),
+            contentPadding = PaddingValues(top = if (has) 8.dp else 14.dp, bottom = bottom + BarSpace + 16.dp, start = side, end = side),
         ) {
             if (!has) {
                 if (st.recent.isNotEmpty()) item(key = "rh") {
@@ -517,7 +519,7 @@ fun SearchContent(
 private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Modifier) {
     val c = Rs.colors
     val warm = at.romeserver.nativ.feature.requests.LocalSeerrWarm.current
-    Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick)) {
+    Box(modifier.fillMaxWidth().aspectRatio(if (Rs.layout.wide) 2.3f else 16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick)) {
         RsImage(r.backdrop, Modifier.fillMaxSize(), ground = false)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {

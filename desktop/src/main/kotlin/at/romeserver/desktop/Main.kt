@@ -87,6 +87,7 @@ fun main(args: Array<String>) {
             position = if (win.contains("x")) WindowPosition(win.getFloat("x", 0f).dp, win.getFloat("y", 0f).dp) else WindowPosition.PlatformDefault,
             size = DpSize(win.getFloat("w", defW).dp, win.getFloat("h", defW * 9f / 16f).dp),
         )
+        DesktopWindow.state = state
         Window(
             onCloseRequest = ::exitApplication,
             state = state,
@@ -95,8 +96,8 @@ fun main(args: Array<String>) {
             onPreviewKeyEvent = { e ->
                 if (e.type != KeyEventType.KeyDown) false
                 else when {
-                    e.key == Key.Escape && state.placement == WindowPlacement.Fullscreen && !DesktopBack.dispatch() -> { state.placement = WindowPlacement.Floating; true }
-                    e.key == Key.Escape -> DesktopBack.dispatch()
+                    // Esc: erst wer „Zurück“ übernimmt (Menü, Player, Seite); sonst Vollbild beenden
+                    e.key == Key.Escape -> DesktopBack.dispatch() || (state.placement == WindowPlacement.Fullscreen).also { if (it) DesktopWindow.fullscreen(false) }
                     e.key == Key.DirectionLeft && e.isAltPressed -> DesktopBack.dispatch()
                     e.key == Key.F11 -> {
                         state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
@@ -131,7 +132,11 @@ fun main(args: Array<String>) {
                     if (ev.button == PointerButton.Back) DesktopBack.dispatch()
                 },
             ) {
-                AppShell(graph, coldStart = true, ui = DesktopUi, back = DesktopBack.handler)
+                // Prüfen ohne Server: --play datei.mkv spielt nur die Datei (Bild, Bedienung, Tasten)
+                val testFile = args.indexOf("--play").takeIf { it >= 0 }?.let { args.getOrNull(it + 1) }?.let(::File)
+                if (testFile != null) {
+                    at.romeserver.desktop.player.TestPlayer(testFile) { exitApplication() }
+                } else AppShell(graph, coldStart = true, ui = DesktopUi, back = DesktopBack.handler)
             }
         }
     }
