@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -105,26 +107,62 @@ fun readSide(): Dp {
 }
 
 /**
- * Blätter von unten: am Handy randlos; breit als schwebende Karte unten in der Mitte (alle Ecken rund, Abstand zum
- * Rand) – so bleibt das Hereingleiten gleich, aber nichts zieht sich über 1900 Bildpunkte.
+ * Blätter: am Handy randlos von unten; breit als Fenster in der Mitte (alle Ecken rund) – am Rechner schaut man in die
+ * Bildmitte, nicht an den unteren Rand.
  */
 @Composable
 fun Modifier.sheetBox(max: Dp = 680.dp): Modifier =
-    if (Rs.layout.wide) this.padding(bottom = 28.dp).widthIn(max = max) else this
+    if (Rs.layout.wide) this.fillMaxHeight().wrapContentHeight(Alignment.CenterVertically).padding(vertical = 28.dp).widthIn(max = max) else this
 
 @Composable
 fun sheetShape(corner: Dp = 24.dp): androidx.compose.ui.graphics.Shape =
     if (Rs.layout.wide) androidx.compose.foundation.shape.RoundedCornerShape(corner)
     else androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, topEnd = corner)
 
-/** Raster (Bibliothek, Merkliste, Person …): breit größere Zellen – rund acht bis elf Poster nebeneinander */
+/** Raster (Bibliothek, Merkliste, Person …): breit etwas größer als in den Reihen, hier sind die Poster das Thema */
 @Composable
-fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * 1.42f else phone
+fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * (if (Rs.layout.railWide) 1.59f else 1.42f) else phone
+
+/** Abstände im Raster: breit luftiger, passend zu den größeren Postern */
+@Composable
+fun gridGap(phone: Dp): Dp = if (Rs.layout.wide) phone + 8.dp else phone
 
 /** Poster je Zeile in Sammlungen: so groß wie in den Reihen der Detailseiten („Ähnliches“, 160 dp) – am Handy zwei */
 @Composable
-fun setCols(content: Dp): Int = ((content + 12.dp) / (cardDp(160.dp) + 12.dp)).toInt().coerceAtLeast(2)
+fun setCols(content: Dp): Int =
+    if (Rs.layout.wide) gridCols(content)
+    else ((content + 12.dp) / (cardDp(160.dp) + 12.dp)).toInt().coerceAtLeast(2)
+
+/** Querkarten: Handy das übergebene Maß, breit so viele, dass die Reihe voll ist */
+@Composable
+fun tileDp(phone: Dp, part: Float = 1f): Dp = if (Rs.layout.wide) Rs.layout.tile * part else phone
+
+/** Spalten der Poster-Raster am Rechner bei [width] nutzbarer Breite – gleich viele wie in der Bibliothek */
+@Composable
+fun gridCols(width: Dp): Int = ((width + gridGap(12.dp)) / (gridCell(108.dp) + gridGap(12.dp))).toInt().coerceAtLeast(3)
+
+/** Griff der Blätter: am Rechner zieht niemand daran – dort unsichtbar */
+@Composable
+fun gripTint(alpha: Float): androidx.compose.ui.graphics.Color = if (Rs.layout.wide) androidx.compose.ui.graphics.Color.Transparent else androidx.compose.ui.graphics.Color.White.copy(alpha = alpha)
 
 /** Rand der Raster: Handy wie bisher, breit wie die Reihen */
 @Composable
 fun gridPad(phone: Dp): Dp = if (Rs.layout.wide) Rs.layout.pad else phone
+
+/**
+ * Rahmen der Rechner-App: misst das Fenster, vergrößert die ganze Oberfläche passend und rechnet daraus das Layout.
+ * [percent]: eigene Größe aus den Einstellungen (Strg + Plus/Minus). App und Fototests nutzen denselben Rahmen.
+ */
+@Composable
+fun WideFrame(percent: Int = 100, content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    // ganz am Anfang kennt das Fenster seine Größe noch nicht
+    val raw = at.romeserver.nativ.platform.screenDp().width.let { if (it < 480.dp) 1366.dp else it }
+    val z = RsLayout.zoom(raw, percent)
+    val layout = remember(raw, z) { RsLayout.wide(raw / z) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * z, d.fontScale),
+        LocalLayout provides layout,
+        content = content,
+    )
+}

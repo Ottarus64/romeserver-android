@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
@@ -134,14 +135,12 @@ fun SeerrCollectionContent(
         val cols = at.romeserver.nativ.design.setCols(maxWidth - pad * 2)
         androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             item(key = "hero") {
-                Column {
-                    DetailHero(
-                        backdrop = d?.hinter ?: hintBackdrop, hintBackdrop = hintBackdrop, poster = d?.poster ?: hintPoster, logo = null,
-                        title = d?.name?.ifBlank { null } ?: hintName, label = "Sammlung",
-                        meta = listOfNotNull(if (parts.isNotEmpty()) Meta.Text("${parts.size} Filme") else null, if (have > 0) Meta.Text("$have davon da") else null),
-                        posterTop = posterTop,
-                    )
-                    Row(Modifier.padding(start = pad, end = pad, top = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Knopf und Beschreibung: breit im Kopf, am Handy darunter
+                val wide = Rs.layout.wide
+                val ip = if (wide) 0.dp else pad
+                val body: @Composable () -> Unit = {
+                    Column {
+                    Row(Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp), verticalAlignment = Alignment.CenterVertically) {
                         when {
                             d == null -> Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(c.surface))
                             ui.run -> StandPill(Icons.Rounded.Schedule, "Wird angefragt …")
@@ -152,23 +151,33 @@ fun SeerrCollectionContent(
                             else -> StandPill(Icons.Rounded.Check, if (have == parts.size) "Alle da" else "Alle angefragt")
                         }
                     }
-                    Column(Modifier.padding(horizontal = pad + 7.dp)) {
+                    Column(Modifier.padding(horizontal = if (wide) 0.dp else pad + 7.dp)) {
                         ui.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3) }
                         ui.err?.takeIf { d == null }?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 20.dp), maxLines = 3) }
                         d?.text?.takeIf { it.isNotBlank() }?.let {
                             ExpandableText(
-                                it, Modifier.padding(top = 30.dp), lines = 4,
+                                it, Modifier.padding(top = 30.dp).widthIn(max = if (wide) 1000.dp else androidx.compose.ui.unit.Dp.Infinity), lines = 4,
                                 style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
                                 linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
                     }
-                    if (parts.isNotEmpty()) RsText("Filme", Rs.type.sectionTitle, c.text, Modifier.padding(start = pad, top = 30.dp))
+                    }
+                }
+                Column {
+                    DetailHero(
+                        backdrop = d?.hinter ?: hintBackdrop, hintBackdrop = hintBackdrop, poster = d?.poster ?: hintPoster, logo = null,
+                        title = d?.name?.ifBlank { null } ?: hintName, label = "Sammlung",
+                        meta = listOfNotNull(if (parts.isNotEmpty()) Meta.Text("${parts.size} Filme") else null, if (have > 0) Meta.Text("$have davon da") else null),
+                        posterTop = posterTop, side = body, full = false,
+                    )
+                    if (!wide) body()
+                    if (parts.isNotEmpty()) RsText("Filme", Rs.type.sectionTitle, c.text, Modifier.padding(start = pad, top = if (wide) 0.dp else 30.dp))
                 }
             }
             parts.chunked(cols).forEachIndexed { i, row ->
                 item(key = "r$i") {
-                    Row(Modifier.padding(start = pad, end = pad, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(start = pad, end = pad, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp))) {
                         row.forEach { x -> BoxWithConstraints(Modifier.weight(1f)) { SeerrCard(x, maxWidth, showKind = false) { onItem(x) } } }
                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }

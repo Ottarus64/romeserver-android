@@ -61,12 +61,13 @@ fun AppShell(graph: AppGraph, coldStart: Boolean, ui: PlatformUi, back: @Composa
                 },
             ) {
                 CompositionLocalProvider(
-                    // Linux: breites Layout (Leiste links, größere Karten); Handy wie bisher
-                    at.romeserver.nativ.design.LocalLayout provides if (graph.platform.isDesktop) at.romeserver.nativ.design.RsLayout.Wide else at.romeserver.nativ.design.RsLayout.Phone,
                     LocalPlatform provides graph.platform,
                     LocalPlatformUi provides ui,
                     LocalBack provides back,
-                ) { RomeserverRoot(graph) }
+                ) {
+                    // Linux: Layout und Größe folgen dem Fenster; Handy wie bisher (LocalLayout = Phone)
+                    if (graph.platform.isDesktop) at.romeserver.nativ.design.WideFrame(look.zoom) { RomeserverRoot(graph) } else RomeserverRoot(graph)
+                }
             }
             if (splash) {
                 // Abgang ohne Flug ins Kopf-Zeichen: das Logo tritt leicht nach vorn und blendet aus

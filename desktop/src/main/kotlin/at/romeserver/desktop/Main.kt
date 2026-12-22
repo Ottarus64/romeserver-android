@@ -92,7 +92,7 @@ fun main(args: Array<String>) {
         ImageLoader.Builder(ctx)
             .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, 0.3).build() }
             .diskCache { DiskCache.Builder().directory(File(platform.cacheDir, "bilder").toOkioPath()).maxSizeBytes(768L * 1024 * 1024).build() }
-            .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { graph.conn.http().build() })) }
+            .components { add(SharpDecoder.Factory()); add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { graph.conn.http().build() })) }
             .crossfade(180)
             .build()
     }
@@ -126,6 +126,10 @@ fun main(args: Array<String>) {
                     e.key == Key.DirectionLeft && e.isAltPressed -> DesktopBack.dispatch()
                     // Strg+F: Suche; Strg+Q: beenden
                     e.key == Key.F && e.isCtrlPressed -> { graph.shortcuts.tryEmit("suche"); true }
+                    // Strg + Plus/Minus/0: Größe der Oberfläche, wie im Browser (auch auf dem Ziffernblock)
+                    e.isCtrlPressed && (e.key == Key.Plus || e.key == Key.Equals || e.key == Key.NumPadAdd) -> { graph.look.zoomStep(1); true }
+                    e.isCtrlPressed && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { graph.look.zoomStep(-1); true }
+                    e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> { graph.look.zoomStep(0); true }
                     e.key == Key.Q && e.isCtrlPressed -> { exitApplication(); true }
                     e.key == Key.F11 -> {
                         state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen

@@ -81,9 +81,10 @@ abstract class DesktopShots {
         val scene = ImageComposeScene(w, h, Density(scale), coroutineContext = here) {
             CompositionLocalProvider(
                 at.romeserver.nativ.design.LocalAutoPlay provides false,
-                at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Wide,
             ) {
-                RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } }
+                val page = @Composable { RsTheme(colors) { Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { content() } } }
+                // schmale Fotos sind Handy-Ansichten: dort nichts vergrößern
+                if (w / scale >= 900) at.romeserver.nativ.design.WideFrame { page() } else page()
             }
         }
         try {

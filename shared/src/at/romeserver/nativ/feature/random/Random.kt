@@ -280,7 +280,7 @@ fun RandomContent(
                 },
         ) {
             Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
             }
             Box(Modifier.verticalScroll(scroll).padding(bottom = bottom + 20.dp)) {
                 // Auswahl ↔ Ergebnis gleiten seitlich (wie Bereiche der Einstellungen); die Höhe gleitet mit

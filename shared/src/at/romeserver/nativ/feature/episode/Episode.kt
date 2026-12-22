@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
@@ -45,6 +46,8 @@ import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -291,6 +294,10 @@ fun EpisodeContent(
     userInitial: String = "",
     onAvatar: () -> Unit = {},
 ) {
+    if (Rs.layout.wide) {
+        WideEpisode(st, hintTitle, hintImage, onBack, onPlay, onLiked, onFromStart, onPlayed, onSeries, onEpisode, onEpisodePlay, hasPrev, hasNext, onSwipe)
+        return
+    }
     val c = Rs.colors
     val d = st.detail
     val ep = d?.ep
@@ -465,6 +472,92 @@ fun EpisodeContent(
                     } else {
                         // Platzhalter in Knopfhöhe, damit das Blatt beim Laden nicht wächst und springt
                         Spacer(Modifier.height(22.dp + 54.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Folgenseite am Rechner: eine ganze Seite wie die Detailseiten statt eines Blatts – Bild der Serie über das ganze Fenster,
+ * davor das Standbild der Folge, darunter Knöpfe, Technik und Beschreibung. Weiter unten alle Folgen der Staffel, oben
+ * rechts blättern Pfeile zur Nachbarfolge.
+ */
+@Composable
+private fun WideEpisode(
+    st: EpisodeState, hintTitle: String, hintImage: String?, onBack: () -> Unit, onPlay: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onPlayed: () -> Unit,
+    onSeries: (() -> Unit)?, onEpisode: (EpisodeCard) -> Unit, onEpisodePlay: (EpisodeCard) -> Unit, hasPrev: Boolean, hasNext: Boolean, onSwipe: (Int) -> Unit,
+) {
+    val c = Rs.colors
+    val d = st.detail
+    val ep = d?.ep
+    val screenH = at.romeserver.nativ.platform.screenDp().height
+    val posterTop = at.romeserver.nativ.feature.detail.detailPosterTop(screenH)
+    val list = rememberLazyListState()
+    val me = remember(st.all, d?.id) { st.all?.firstOrNull { it.id == d?.id } }
+    val season = remember(st.all, me) { if (me == null) emptyList() else st.all.orEmpty().filter { it.season == me.season } }
+    val meta = remember(d) {
+        if (ep == null) emptyList() else listOfNotNull(
+            ep.minutes?.let { m -> at.romeserver.nativ.data.Meta.Text(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.") },
+            ep.rating?.let { at.romeserver.nativ.data.Meta.Stars(it) },
+            ep.date?.let { at.romeserver.nativ.data.Meta.Text(it) },
+        ).ifEmpty { listOf(at.romeserver.nativ.data.Meta.Text(ep.code)) }
+    }
+    // deckt die Seite darunter ganz ab (auch für Klicks)
+    Box(Modifier.fillMaxSize().background(c.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+            item(key = "kopf") {
+                at.romeserver.nativ.feature.detail.WideHero(
+                    backdrop = d?.backdropUrl ?: if (d != null) ep?.still else null, hintBackdrop = null, poster = ep?.still ?: hintImage, logo = null, title = d?.title ?: hintTitle,
+                    label = ep?.let { listOfNotNull(it.seriesName?.ifBlank { null }, it.code.ifBlank { null }).joinToString("  ·  ") } ?: " ",
+                    meta = meta, posterTop = posterTop, labelColor = c.accentText, full = true,
+                    side = {
+                        if (d != null) {
+                            Spacer(Modifier.height(26.dp))
+                            EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
+                            d.overview?.let {
+                                ExpandableText(
+                                    it, Modifier.padding(top = 26.dp).widthIn(max = 1000.dp), lines = 4,
+                                    style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                                )
+                            }
+                            d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
+                                MediaTiles(t.map { it.second }, Modifier.padding(top = 26.dp))
+                            }
+                        }
+                    },
+                    ratio = 16f / 9f, onImage = if (d != null) onPlay else null,
+                    over = {
+                        ep?.clock?.let {
+                            Box(Modifier.align(Alignment.BottomEnd).padding(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xB80A0B0E)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                                BasicText(it, style = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White))
+                            }
+                        }
+                        d?.progress?.takeIf { !d.played }?.let { p ->
+                            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(5.dp).background(Color.Black.copy(alpha = 0.5f))) {
+                                Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(c.accentFill))
+                            }
+                        }
+                    },
+                )
+                if (d == null && st.error != null) RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(horizontal = Rs.layout.pad), maxLines = 3)
+            }
+            if (season.size > 1) {
+                item(key = "staffel") { SectionHeader(me?.season?.let { if (it == 0) "Specials" else "Staffel $it" } ?: "Folgen", caption = "${season.size} Folgen") }
+                items(season, key = { it.id }) { e -> at.romeserver.nativ.feature.detail.EpisodeListRow(e, e.id == d?.id, { onEpisode(e) }, { onEpisodePlay(e) }) }
+            }
+        }
+        at.romeserver.nativ.feature.detail.DetailTopBar(list, posterTop, onBack, {}, null, "", {})
+        if (hasPrev || hasNext) Row(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(-1 to hasPrev, 1 to hasNext).forEach { (dir, on) ->
+                Box(Modifier.graphicsLayer { alpha = if (on) 1f else 0.35f }) {
+                    HeaderCircle({ if (on) onSwipe(dir) }) {
+                        Icon(
+                            if (dir < 0) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            if (dir < 0) "Vorige Folge" else "Nächste Folge", tint = Color.White, modifier = Modifier.size(28.dp),
+                        )
                     }
                 }
             }

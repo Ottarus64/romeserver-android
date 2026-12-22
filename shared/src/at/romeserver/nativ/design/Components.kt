@@ -64,6 +64,8 @@ import coil3.compose.asPainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 
 /** Druck-Feedback wie im Web: Karte gibt beim Antippen leicht nach (kein Ripple-Fleck) */
 @Composable
@@ -92,7 +94,17 @@ fun Modifier.rsPressable(onPress: (() -> Unit)?, onLong: (() -> Unit)?, onClick:
     val s by animateFloatAsState(target, tween(if (pressed) 90 else 200, easing = RsMotion.standard), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return this
-        .graphicsLayer { scaleX = s; scaleY = s }
+        // große Flächen (Zeilen, Titelbilder) nicht vergrößern – das würde beim Drüberfahren alles verrücken
+        .graphicsLayer { val z = if (s > 1f && size.width > 470.dp.toPx()) 1f else s; scaleX = z; scaleY = z }
+        // Menü einer Karte: am Rechner auch mit der rechten Maustaste
+        .then(if (!wide || onLong == null) Modifier else Modifier.pointerInput(onLong) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press && e.buttons.isSecondaryPressed) { e.changes.forEach { it.consume() }; onLong() }
+                }
+            }
+        })
         .then(if (!ring) Modifier else Modifier.drawWithContent {
             drawContent()
             val line = 2.5.dp.toPx(); val short = size.minDimension
@@ -160,10 +172,21 @@ fun RsText(
     )
 }
 
+/** TMDB-Bilder für den Rechner eine Stufe größer (Server liefert Handygrößen) */
+fun sharpUrl(u: String?): String? = u?.replace(SMALL_POSTER, "/w500/")?.replace("/w780/", "/w1280/")
+private val SMALL_POSTER = Regex("/w(92|154|185|342)/")
+
+/** Rechner: beim Zeichnen mitteln statt Bildpunkte auszulassen – sonst wirken verkleinerte Bilder und Schriftzüge zackig */
+@Composable
+fun imageQuality(): androidx.compose.ui.graphics.FilterQuality =
+    if (Rs.layout.wide) androidx.compose.ui.graphics.FilterQuality.Medium else androidx.compose.ui.graphics.FilterQuality.Low
+
 /** Bild mit ruhigem Platzhalter (Fläche in Kartenfarbe), weich eingeblendet */
 @Composable
 fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true) {
     val c = Rs.colors
+    @Suppress("NAME_SHADOWING") val url = if (Rs.layout.wide) sharpUrl(url) else url
+    val quality = imageQuality()
     val ctx = LocalPlatformContext.current
     // Offline gescheiterte Bilder nach dem Wiederverbinden still neu laden (die anderen bleiben unberührt)
     val epoch = LocalNetEpoch.current
@@ -174,7 +197,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true)
     // AsyncImage kennt seine Größe erst nach dem Layout und zeigt ein Bild lang nur den grauen Grund – das blitzte
     // beim Öffnen jeder Seite kurz auf. Darüber liegt trotzdem AsyncImage (falls das gemerkte Bild zu klein ist).
     val cached = remember(url) {
-        url?.let { u -> runCatching { coil3.SingletonImageLoader.get(ctx).memoryCache?.get(coil3.memory.MemoryCache.Key(u))?.image?.asPainter(ctx) }.getOrNull() }
+        url?.let { u -> runCatching { coil3.SingletonImageLoader.get(ctx).memoryCache?.get(coil3.memory.MemoryCache.Key(u))?.image?.asPainter(ctx, quality) }.getOrNull() }
     }
     Box(if (ground && cached == null) modifier.background(c.surface2) else modifier) {
         if (cached != null) androidx.compose.foundation.Image(cached, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -184,6 +207,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true)
                 model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).apply { if (retry > 0) extras[RETRY] = retry }.build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                filterQuality = quality,
                 modifier = Modifier.fillMaxSize(),
                 onError = { failedAt = nowEpoch },
                 onSuccess = { failedAt = -1 },
@@ -361,9 +385,10 @@ fun MediaRow(
         if (first != seenFirst) { seenFirst = first; rowState.scrollToItem(0) }
     }
     // breit: alle Karten etwas größer (Poster der Detailseiten wie bisher etwas größer als auf Start)
-    val cw = cardWidth * Rs.layout.cards
+    // breit überall gleich große Poster
+    val cw = (if (Rs.layout.wide) POSTER_W.dp else cardWidth) * Rs.layout.cards
     val pw = POSTER_W.dp * Rs.layout.cards
-    val ww = WIDE_W.dp * Rs.layout.cards
+    val ww = tileDp(WIDE_W.dp)
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
         // Pfeile (nur am Rechner) auf Höhe der Bildmitte
@@ -398,7 +423,7 @@ fun SkeletonRow(style: RowStyle) {
         Box(Modifier.padding(start = Rs.layout.pad, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
         Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             repeat(if (Rs.layout.wide) 8 else 4) {
-                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp * Rs.layout.cards).aspectRatio(2f / 3f) else Modifier.width(WIDE_W.dp * Rs.layout.cards).aspectRatio(16f / 9f)
+                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp * Rs.layout.cards).aspectRatio(2f / 3f) else Modifier.width(tileDp(WIDE_W.dp)).aspectRatio(16f / 9f)
                 Box(m.clip(RsShapes.card).background(c.surface))
             }
         }

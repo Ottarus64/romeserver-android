@@ -50,7 +50,7 @@ fun HomeEditSheet(rows: List<String>, onRows: (List<String>) -> Unit, onDone: ()
                 .rsPressable {},
         ) {
             Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
             }
             RsText("Startseite anpassen", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 27.sp), c.text, Modifier.padding(horizontal = 22.dp))
             RsText(

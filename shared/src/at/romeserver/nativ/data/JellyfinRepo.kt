@@ -1323,7 +1323,10 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     }
 
     private fun img(api: ApiClient, id: UUID, type: ImageType, tag: String, w: Int): String =
-        api.imageApi.getItemImageUrl(itemId = id, imageType = type, tag = tag, maxWidth = w, quality = 90)
+        api.imageApi.getItemImageUrl(itemId = id, imageType = type, tag = tag, maxWidth = sharp(w), quality = 90)
+
+    /** Rechner: Karten und Titelbilder sind dort viel größer als am Handy – entsprechend größere Bilder holen */
+    private fun sharp(w: Int): Int = if (!platform.isDesktop) w else when { w >= 1280 -> 2560; w >= 640 -> 1080; w >= 420 -> 720; else -> w * 2 }
 
     /** Bild für Querformat-Karten wie im Web: bei Folgen (own) das eigene Thumb/Standbild, sonst Thumb → Hintergrund → Poster */
     private fun wideImage(api: ApiClient, i: BaseItemDto, own: Boolean = false): String? {

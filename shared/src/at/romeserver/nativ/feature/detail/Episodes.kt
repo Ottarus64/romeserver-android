@@ -36,6 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -201,11 +204,45 @@ fun EpisodeShelfCard(e: EpisodeCard, width: Dp, current: Boolean, onClick: () ->
     }
 }
 
+/** Bildbreite der Folgenliste am Rechner */
+@Composable
+fun episodeImageWidth(): Dp = (Rs.layout.inner * 0.185f).coerceIn(200.dp, 280.dp)
+
 /** Zeile in der Liste: Bild links, Titel und Infos daneben, Beschreibung über die volle Breite darunter */
 @Composable
-fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay: () -> Unit) {
+fun EpisodeListRow(e: EpisodeCard, current: Boolean, onClick: () -> Unit, onPlay: () -> Unit, next: Boolean = false) {
     val c = Rs.colors
     val long = LocalEpisodeLong.current
+    if (Rs.layout.wide) {
+        // Rechner: großes Bild links, Text daneben mit Luft; die Zeile unter der Maus ist leicht hinterlegt
+        val hover = remember { MutableInteractionSource() }
+        val hovered = hover.collectIsHoveredAsState().value
+        val bg = androidx.compose.animation.animateColorAsState(if (hovered) Color.White.copy(alpha = 0.055f) else if (next || current) c.accent.copy(alpha = 0.09f) else Color.Transparent, tween(160), label = "zeile").value
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad - 14.dp).hoverable(hover).clip(RoundedCornerShape(18.dp)).background(bg)
+                .rsPressable(null, long?.let { { it(e) } }, onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EpisodeImage(e, 11.dp, 36.dp, onPlay, Modifier.width(episodeImageWidth()))
+            Spacer(Modifier.width(28.dp))
+            Column(Modifier.weight(1f)) {
+                if (next) RsText(if (e.progress != null) "Weiter ansehen" else "Als Nächstes", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(bottom = 4.dp))
+                BasicText(
+                    e.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text),
+                )
+                BasicText(epMeta(e, current), maxLines = 1, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim), modifier = Modifier.padding(top = 4.dp))
+                e.overview?.let {
+                    BasicText(
+                        it, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 21.5.sp, color = c.text.copy(alpha = 0.78f)), modifier = Modifier.padding(top = 7.dp).widthIn(max = 860.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(20.dp))
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(12.dp))
             .background(if (current) c.accent.copy(alpha = 0.10f) else Color.Transparent).rsPressable(null, long?.let { { it(e) } }, onClick).padding(8.dp),
@@ -288,9 +325,10 @@ fun SeasonHead(
     onShuffleMode: ((Boolean) -> Unit)? = null,
 ) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad + 7.dp)) {
+    val wide = Rs.layout.wide
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) Rs.layout.pad else Rs.layout.pad + 7.dp)) {
         Box(
-            Modifier.width(108.dp).aspectRatio(2f / 3f).shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            Modifier.width(if (wide) 140.dp else 108.dp).aspectRatio(2f / 3f).shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(RoundedCornerShape(10.dp)).background(c.surface2),
         ) {
             RsImage(season.posterUrl, Modifier.fillMaxSize())
@@ -306,8 +344,8 @@ fun SeasonHead(
                 ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Rs.colors.onAccent)) }
             }
         }
-        Spacer(Modifier.width(15.dp))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(if (wide) 28.dp else 15.dp))
+        Column(Modifier.weight(1f).padding(top = if (wide) 8.dp else 0.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Titel nimmt den Platz, Ansicht und Zufall sitzen am rechten Rand (wie bisher Zufall/Anfragen)
                 Row(
@@ -316,14 +354,16 @@ fun SeasonHead(
                 ) {
                     BasicText(
                         season.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = RsFont.family, fontSize = 20.5.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = c.text),
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 26.sp else 20.5.sp, lineHeight = if (wide) 32.sp else 26.sp, fontWeight = FontWeight.Bold, color = c.text),
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (many) Icon(Icons.Rounded.KeyboardArrowDown, "Staffel wählen", tint = c.accentText, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
-                Spacer(Modifier.width(8.dp))
+                if (!wide) {
+                    SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Box {
                     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                     SmallRound(Icons.Rounded.Shuffle, if (shuffleUnseen) "Zufällige ungesehene Folge der Staffel" else "Zufällige Folge der Staffel", onShuffle, dot = shuffleUnseen,
@@ -335,7 +375,7 @@ fun SeasonHead(
                     // Staffel gesehen: grüner Haken auf grüner Fläche; sonst wie die anderen Knöpfe
                     val done = season.played || season.unplayed == 0
                     val bg = androidx.compose.animation.animateColorAsState(if (done) Played.copy(alpha = 0.24f) else c.button, androidx.compose.animation.core.tween(200), label = "staffel").value
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(if (Rs.layout.wide) 44.dp else 34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Check, if (done) "Staffel ungesehen machen" else "Staffel als gesehen markieren", tint = if (done) at.romeserver.nativ.design.WatchedTint else c.accentText, modifier = Modifier.size(19.dp))
                     }
                 }
@@ -360,7 +400,7 @@ fun SeasonHead(
             }
             season.overview?.let {
                 ExpandableText(
-                    it, Modifier.padding(top = 6.dp), lines = 3,
+                    it, Modifier.padding(top = 6.dp).widthIn(max = if (wide) 900.dp else Dp.Infinity), lines = 3,
                     style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
                     linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                 )
@@ -374,8 +414,8 @@ private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit, do
     val c = Rs.colors
     val bg = androidx.compose.animation.animateColorAsState(if (dot) at.romeserver.nativ.design.ShuffleUnseenTint.copy(alpha = 0.16f) else c.button, androidx.compose.animation.core.tween(200), label = "fläche").value
     val fg = androidx.compose.animation.animateColorAsState(if (dot) at.romeserver.nativ.design.ShuffleUnseenTint else c.accentText, androidx.compose.animation.core.tween(200), label = "zeichen").value
-    Box(Modifier.size(34.dp).clip(CircleShape).background(bg).rsPressable(null, onLong, onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = fg, modifier = Modifier.size(18.dp))
+    Box(Modifier.size(if (Rs.layout.wide) 44.dp else 34.dp).clip(CircleShape).background(bg).rsPressable(null, onLong, onClick), contentAlignment = Alignment.Center) {
+        Icon(icon, label, tint = fg, modifier = Modifier.size(if (Rs.layout.wide) 23.dp else 18.dp))
         at.romeserver.nativ.design.ShuffleDot(dot, Modifier.offset(x = 9.dp, y = (-9).dp), 14.dp)
     }
 }
@@ -400,7 +440,7 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
                     .clickable(remember { MutableInteractionSource() }, null) {},
             ) {
                 Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.28f)))
+                    Box(Modifier.width(38.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.28f)))
                 }
                 RsText("Staffel wählen", TextStyle(fontFamily = RsFont.family, fontSize = 18.sp, fontWeight = FontWeight.Bold), c.text, Modifier.padding(start = 20.dp, bottom = 8.dp))
                 LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 10.dp)) {
@@ -474,13 +514,14 @@ private fun BrandMark(name: String) {
 fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> Unit) {
     if (people.isEmpty()) return
     val c = Rs.colors
+    val w = if (Rs.layout.wide) 190.dp else 160.dp
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title)
         val castState = androidx.compose.foundation.lazy.rememberLazyListState()
-        at.romeserver.nativ.design.HoverRow(castState, arrowY = 120.dp) {
+        at.romeserver.nativ.design.HoverRow(castState, arrowY = w * 0.75f) {
         LazyRow(state = castState, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             items(people, key = { it.id + (it.role ?: "") }) { p ->
-                Column(Modifier.width(160.dp).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.width(w).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                         if (p.imageUrl != null) RsImage(p.imageUrl, Modifier.fillMaxSize())
                         else Icon(Icons.Rounded.Person, null, tint = c.textDim, modifier = Modifier.size(56.dp))

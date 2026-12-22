@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.URI
@@ -84,45 +85,23 @@ class DesktopUpdater(override val current: String, private val platform: Desktop
         job?.cancel()
         _state.value = UpdateState.Downloading(rel, 0f)
         job = scope.launch {
-            val ok = runCatching { portalUpdate(rel) }.onFailure { Timber.w(it, "Flatpak-Update") }.getOrDefault(false)
-            if (!ok && _state.value is UpdateState.Downloading) _state.value = UpdateState.Failed("Aktualisieren ging nicht – bitte in der Softwareverwaltung aktualisieren", rel)
+            val ok = runCatching { portalUpdate(rel) { !isActive } }.onFailure { Timber.w(it, "Flatpak-Update") }.getOrDefault(false)
+            if (!ok && isActive && _state.value is UpdateState.Downloading) _state.value = UpdateState.Failed("Aktualisieren ging nicht – bitte in der Softwareverwaltung aktualisieren", rel)
         }
     }
 
-    /**
-     * Flatpak-Portal: Überwachung anlegen, „Update“ aufrufen und den Fortschritt mitlesen (Signal „Progress“:
-     * status 0 läuft, 1 nichts zu tun, 2 fertig, 3 Fehler; progress 0–100).
-     */
-    private fun portalUpdate(rel: Release): Boolean {
-        val mon = ProcessBuilder("gdbus", "monitor", "--session", "--dest", "org.freedesktop.portal.Flatpak").redirectErrorStream(true).start()
-        try {
-            Thread.sleep(150)
-            val created = gdbus("--dest", "org.freedesktop.portal.Flatpak", "--object-path", "/org/freedesktop/portal/Flatpak",
-                "--method", "org.freedesktop.portal.Flatpak.CreateUpdateMonitor", "{}") ?: return false
-            val path = Regex("objectpath '([^']+)'").find(created)?.groupValues?.get(1) ?: return false
-            gdbus("--dest", "org.freedesktop.portal.Flatpak", "--object-path", path,
-                "--method", "org.freedesktop.portal.Flatpak.UpdateMonitor.Update", "", "{}") ?: return false
-            val reader = mon.inputStream.bufferedReader()
-            val deadline = System.currentTimeMillis() + 30 * 60_000L
-            while (System.currentTimeMillis() < deadline) {
-                val line = reader.readLine() ?: return false
-                if (!line.contains(path) || !line.contains("Progress")) continue
-                val status = Regex("'status': <uint32 (\\d+)>").find(line)?.groupValues?.get(1)?.toIntOrNull()
-                val p = Regex("'progress': <uint32 (\\d+)>").find(line)?.groupValues?.get(1)?.toIntOrNull()
-                when (status) {
-                    0 -> _state.value = UpdateState.Downloading(rel, (p ?: 0) / 100f)
-                    1, 2 -> { _state.value = UpdateState.Ready(rel); return true }
-                    3 -> {
-                        val err = Regex("'error_message': <'([^']*)'>").find(line)?.groupValues?.get(1)
-                        _state.value = UpdateState.Failed(err?.ifBlank { null } ?: "Aktualisieren fehlgeschlagen", rel)
-                        return true
-                    }
-                }
+    /** lädt über das Portal; `false`, wenn abgebrochen wurde */
+    private fun portalUpdate(rel: Release, stop: () -> Boolean): Boolean {
+        var done = false
+        FlatpakPortal.update(stop) { p ->
+            when (p.status) {
+                0 -> if (!stop()) _state.value = UpdateState.Downloading(rel, p.percent / 100f)
+                // 1 = schon geladen (z. B. von der Softwareverwaltung): dann fehlt nur der Neustart
+                1, 2 -> { _state.value = UpdateState.Ready(rel); done = true }
+                else -> { Timber.w("Flatpak-Update: %s", p.error ?: "ohne Angabe"); _state.value = UpdateState.Failed(p.error ?: "Aktualisieren fehlgeschlagen", rel); done = true }
             }
-            return false
-        } finally {
-            mon.destroy()
         }
+        return done
     }
 
     /** neue Version starten (Portal „Spawn“ mit „neueste Version“) und diese beenden */

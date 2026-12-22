@@ -19,7 +19,7 @@ enum class MoodMode(val label: String, val hint: String) {
     UEBERALL("Überall", "Die ganze App in der Farbe des zuletzt besuchten Titels"),
 }
 
-data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true)
+data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100)
 
 /** Aussehen: gewählte Akzentfarbe, Hintergrund, Farbstimmung – und die Stimmungsfarben der Titel (gemerkt im Gerät) */
 class Look(private val platform: Platform) {
@@ -33,6 +33,7 @@ class Look(private val platform: Platform) {
             ground = prefs.getString("ground", null) ?: "grau",
             mood = runCatching { MoodMode.valueOf(prefs.getString("mood", null) ?: "ADAPTIV") }.getOrDefault(MoodMode.ADAPTIV),
             spotAuto = prefs.getBoolean("spot-auto", true),
+            zoom = prefs.getInt("zoom", 100),
         ),
     )
     val look: StateFlow<LookPrefs> = _prefs
@@ -44,9 +45,16 @@ class Look(private val platform: Platform) {
     fun set(p: LookPrefs) {
         val old = _prefs.value
         _prefs.value = p
-        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto) }
+        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom) }
         // neue Akzentfarbe gewählt: die gemerkte Titelfarbe weicht (wie im Web – erst der nächste Titel färbt wieder um)
         if (p.accent != old.accent || p.mood != MoodMode.UEBERALL) setGlobal(null)
+    }
+
+    /** Strg + Plus/Minus: eine Stufe größer (1) oder kleiner (-1), Strg + 0: zurück auf 100 % (0) */
+    fun zoomStep(dir: Int) {
+        val all = at.romeserver.nativ.design.RsLayout.ZOOMS
+        val i = all.indexOf(_prefs.value.zoom).let { if (it < 0) all.indexOf(100) else it }
+        set(_prefs.value.copy(zoom = if (dir == 0) 100 else all[(i + dir).coerceIn(0, all.lastIndex)]))
     }
 
     fun visited(m: MoodColors?) { if (_prefs.value.mood == MoodMode.UEBERALL && m != null) setGlobal(m) }

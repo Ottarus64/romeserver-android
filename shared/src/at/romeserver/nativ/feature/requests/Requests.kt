@@ -443,6 +443,7 @@ fun RequestsContent(
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
     val list = rememberLazyListState()
+    val wideList = Rs.layout.wide
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
             // 1) Empfehlung der Woche – fester Platz, auch solange sie noch lädt (nichts springt)
@@ -477,7 +478,12 @@ fun RequestsContent(
                 }
             }
             // angekommen: die Belohnung zuerst
-            items(st.arrived, key = { "da" + it.id }) { r ->
+            if (wideList) items(st.arrived.chunked(2), key = { "da" + it.first().id }) { l ->
+                Row(Modifier.padding(horizontal = Rs.layout.pad).padding(bottom = 19.dp).animateItem(), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
+                    l.forEach { r -> ArrivedCard(r, onPlay = { onArrived(r) }, onDismiss = { onDismiss(r) }, modifier = Modifier.weight(1f)) }
+                    if (l.size == 1) Spacer(Modifier.weight(1f))
+                }
+            } else items(st.arrived, key = { "da" + it.id }) { r ->
                 ArrivedCard(r, onPlay = { onArrived(r) }, onDismiss = { onDismiss(r) }, modifier = Modifier.padding(bottom = 14.dp).animateItem())
             }
             if (st.arrived.isNotEmpty()) item(key = "da-gap") { Spacer(Modifier.height(20.dp)) }
@@ -491,7 +497,7 @@ fun RequestsContent(
                         val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
                         val pct = mine.takeIf { it.isNotEmpty() }?.map { it.prozent }?.average()
                         val eta = mine.mapNotNull { it.eta }.maxOrNull()
-                        JourneyCard(r, 264.dp * Rs.layout.cards, showWho = rq.alle, pct = pct, eta = eta) { onRequest(r) }
+                        JourneyCard(r, at.romeserver.nativ.design.tileDp(264.dp), showWho = rq.alle, pct = pct, eta = eta) { onRequest(r) }
                     }
                 }
             } else if (seerrOn) item(key = "sk0") { ShelfSkeleton(wide = true) }
@@ -514,7 +520,7 @@ fun RequestsContent(
             // Filmreihen: je Reihe eine Karte (da / fehlt), zwischen den „Weil du …“-Reihen – lockert die Poster-Reihen auf
             var rhDone = rh.isEmpty()
             val reihen: () -> Unit = {
-                if (!rhDone) { rhDone = true; item(key = "reihen") { Shelf("Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, 300.dp * Rs.layout.cards) { onReihe(r) } } } }
+                if (!rhDone) { rhDone = true; item(key = "reihen") { Shelf("Filmreihen vervollständigen", rh, key = { "rh" + it.id }, gap = 12.dp) { r -> SeriesGapCard(r, at.romeserver.nativ.design.tileDp(300.dp)) { onReihe(r) } } } }
             }
             var weilN = 0
             fy?.weil?.forEachIndexed { i, w ->
@@ -598,12 +604,12 @@ fun RequestsContent(
             g?.film?.takeIf { it.isNotEmpty() }?.let { l ->
                 item(key = "gf") {
                     val cols = remember(l) { at.romeserver.nativ.data.genreColors(l.map { it.name }) }
-                    Chapter("Stöbern", "Film-Genres", l.withIndex().toList(), key = { it.value.id }, gap = 12.dp) { (i, x) -> GenreTile(x, 240.dp * Rs.layout.cards, cols[i]) { onList("gf-${x.id}", x.name) } }
+                    Chapter("Stöbern", "Film-Genres", l.withIndex().toList(), key = { it.value.id }, gap = 12.dp) { (i, x) -> GenreTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f), cols[i]) { onList("gf-${x.id}", x.name) } }
                 }
             }
             g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
-            snd?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp * Rs.layout.cards) { onList("st-${x.id}", x.name) } } } }
-            snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, 240.dp * Rs.layout.cards) { onList("nw-${x.id}", x.name) } } } }
+            snd?.studios?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "stu") { Shelf("Studios", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f)) { onList("st-${x.id}", x.name) } } } }
+            snd?.sender?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "nw") { Shelf("Sender", l, key = { it.id }, gap = 12.dp) { x -> LogoTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f)) { onList("nw-${x.id}", x.name) } } } }
         }
         // Kopf wie auf der Startseite: Zeichen links, rechts Kalender und Downloads; weggescrollt liegt ein ruhiger Verlauf dahinter
         // der Kopf liegt oben auf dem Seitengrund; sobald etwas darunter rutscht, kommt der Verlauf
@@ -663,7 +669,7 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
 
 /** Seitenverhältnis der Top-Empfehlung: Handy fast quadratisch, breit wie ein Kinobild */
 @Composable
-private fun heroRatio(): Float = if (Rs.layout.wide) 2.7f else 0.92f
+private fun heroRatio(): Float = if (Rs.layout.wide) 2.85f else 0.92f
 
 /**
  * „Top Empfehlung“ als eigene Karte (nicht noch ein Startbild wie auf der Startseite): abgerundet, etwas Rand, das Bild
@@ -717,7 +723,7 @@ fun WeekHero(x: SeerrItem, modifier: Modifier = Modifier, onOpen: () -> Unit, on
 private fun GenreShelf(title: String, list: List<SeerrGenre>, onGenre: (SeerrGenre) -> Unit) {
     val cols = remember(list) { at.romeserver.nativ.data.genreColors(list.map { it.name }) }
     val idx = remember(list) { list.withIndex().associate { it.value.id to it.index } }
-    Shelf(title, list, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, 240.dp * Rs.layout.cards, cols[idx[x.id] ?: 0]) { onGenre(x) } }
+    Shelf(title, list, key = { it.id }, gap = 12.dp) { x -> GenreTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f), cols[idx[x.id] ?: 0]) { onGenre(x) } }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -779,7 +785,7 @@ fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit
     LazyVerticalGrid(
         columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), state = grid, modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column {
@@ -787,7 +793,7 @@ fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit
                     // Studio/Sender: das Logo statt der Überschrift – mittig, immer gleich viel Platz (nichts springt, wenn es lädt)
                     at.romeserver.nativ.design.HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(24.dp)) }
                     Box(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 40.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        coil3.compose.AsyncImage(model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        coil3.compose.AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(), model = logo, contentDescription = title, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     }
                 } else PageHead(title, null, back)
                 if (st.sortable) {
@@ -877,7 +883,8 @@ fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: (
     LaunchedEffect(nearEnd, st.items.size) { if (nearEnd) onMore() }
     val r = st.res
     val manage = r?.entscheiden == true
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
+    val wideList = Rs.layout.wide
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = Rs.layout.pad - 15.dp, end = Rs.layout.pad - 15.dp)) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
                 PageHead(if (r?.alle == true) "Alle Anfragen" else "Deine Anfragen", r?.let { "${it.gesamt} insgesamt" }, back)
@@ -889,7 +896,13 @@ fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: (
                 }
             }
         }
-        items(st.items, key = { it.id }) { q -> RequestRow(q, showWho = r?.alle == true, manage = manage, busy = q.id in st.busy, onOpen = { onOpen(q) }, onAct = { onAct(q.id, it) }) }
+        // breit: zwei Karten nebeneinander
+        if (wideList) items(st.items.chunked(2), key = { it.first().id }) { l ->
+            Row(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                l.forEach { q -> Box(Modifier.weight(1f)) { RequestRow(q, showWho = r?.alle == true, manage = manage, busy = q.id in st.busy, onOpen = { onOpen(q) }, onAct = { onAct(q.id, it) }) } }
+                if (l.size == 1) Spacer(Modifier.weight(1f))
+            }
+        } else items(st.items, key = { it.id }) { q -> RequestRow(q, showWho = r?.alle == true, manage = manage, busy = q.id in st.busy, onOpen = { onOpen(q) }, onAct = { onAct(q.id, it) }) }
         if (st.loading && st.items.isEmpty()) items(6, key = { "sk$it" }) {
             Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(96.dp).clip(RsShapes.card).background(c.surface))
         }
@@ -903,28 +916,34 @@ fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: (
 @Composable
 private fun RequestRow(q: RsRequest, showWho: Boolean, manage: Boolean, busy: Boolean, onOpen: () -> Unit, onAct: (String) -> Unit) {
     val c = Rs.colors
-    Column(Modifier.fillMaxWidth().rsPressable(onOpen).padding(horizontal = 15.dp, vertical = 9.dp)) {
+    val wide = Rs.layout.wide
+    val canDecide = manage && q.status == "wartet"
+    val canRetry = manage && q.status == "fehler"
+    val canDelete = manage || (q.eigen && q.status == "wartet")
+    // Verwalter: Wartendes genehmigen/ablehnen, Fehlgeschlagenes wiederholen; löschen (auch die eigene, solange sie wartet)
+    val buttons: @Composable (Modifier) -> Unit = { m ->
+        if (canDecide || canRetry || canDelete) Row(m.graphicsLayer { alpha = if (busy) 0.5f else 1f }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (canDecide) { SmallButton("Genehmigen", primary = true) { if (!busy) onAct("genehmigen") }; SmallButton("Ablehnen") { if (!busy) onAct("ablehnen") } }
+            if (canRetry) SmallButton("Wiederholen") { if (!busy) onAct("wiederholen") }
+            if (canDelete) SmallButton(if (!manage) "Zurückziehen" else "Löschen") { if (!busy) onAct("loeschen") }
+        }
+    }
+    Column(
+        if (wide) Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).rsPressable(onOpen).padding(16.dp)
+        else Modifier.fillMaxWidth().rsPressable(onOpen).padding(horizontal = 15.dp, vertical = 9.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(58.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { at.romeserver.nativ.design.RsImage(q.poster, Modifier.fillMaxSize()) }
-            Spacer(Modifier.width(14.dp))
+            Box(Modifier.width(if (wide) 112.dp else 58.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { at.romeserver.nativ.design.RsImage(q.poster, Modifier.fillMaxSize()) }
+            Spacer(Modifier.width(if (wide) 22.dp else 14.dp))
             Column(Modifier.weight(1f)) {
-                RsText(q.titel, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
+                RsText(q.titel, Rs.type.button.copy(fontSize = if (wide) 19.sp else 16.sp), c.text, maxLines = 2)
                 RsText(listOfNotNull(if (q.art == "serie") "Serie" else "Film", q.jahr, q.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
                 RsText(listOfNotNull(if (showWho) q.von.name.ifBlank { null } else null, ago(q.wann)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                StatusPill(q.status, Modifier.padding(top = 6.dp), text = statusLine(q))
+                StatusPill(q.status, Modifier.padding(top = if (wide) 9.dp else 6.dp), text = statusLine(q))
+                if (wide) buttons(Modifier.padding(top = 12.dp))
             }
         }
-        // Verwalter: Wartendes genehmigen/ablehnen, Fehlgeschlagenes wiederholen; löschen (auch die eigene, solange sie wartet)
-        val canDecide = manage && q.status == "wartet"
-        val canRetry = manage && q.status == "fehler"
-        val canDelete = manage || (q.eigen && q.status == "wartet")
-        if (canDecide || canRetry || canDelete) {
-            Row(Modifier.padding(start = 72.dp, top = 8.dp).graphicsLayer { alpha = if (busy) 0.5f else 1f }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canDecide) { SmallButton("Genehmigen", primary = true) { if (!busy) onAct("genehmigen") }; SmallButton("Ablehnen") { if (!busy) onAct("ablehnen") } }
-                if (canRetry) SmallButton("Wiederholen") { if (!busy) onAct("wiederholen") }
-                if (canDelete) SmallButton(if (!manage) "Zurückziehen" else "Löschen") { if (!busy) onAct("loeschen") }
-            }
-        }
+        if (!wide) buttons(Modifier.padding(start = 72.dp, top = 8.dp))
     }
 }
 

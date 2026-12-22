@@ -112,7 +112,7 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
         LazyVerticalGrid(
             columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(104.dp)), modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 110.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(16.dp)),
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(bottom = 4.dp)) {

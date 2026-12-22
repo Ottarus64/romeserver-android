@@ -106,8 +106,8 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
         state = rememberLazyGridState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(16.dp), end = at.romeserver.nativ.design.gridPad(16.dp), top = top + 8.dp, bottom = bottom + BarSpace + 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(10.dp)),
+        verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(16.dp)),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column {

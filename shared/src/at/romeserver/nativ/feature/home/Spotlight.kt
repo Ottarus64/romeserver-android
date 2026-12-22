@@ -154,7 +154,7 @@ fun Spotlight(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (cur.logoUrl != null) {
-                AsyncImage(
+                AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                     model = cur.logoUrl,
                     contentDescription = cur.title,
                     contentScale = ContentScale.Fit,
@@ -211,7 +211,7 @@ private fun androidx.compose.foundation.layout.BoxScope.WideOverlay(
             .graphicsLayer { alpha = max(0f, 1f - abs(off) * 2.2f) },
     ) {
         if (cur.logoUrl != null) {
-            AsyncImage(
+            AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                 model = cur.logoUrl, contentDescription = cur.title, contentScale = ContentScale.Fit,
                 alignment = Alignment.BottomStart,
                 modifier = Modifier.widthIn(max = 460.dp).heightIn(max = 160.dp),

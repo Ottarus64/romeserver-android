@@ -248,7 +248,7 @@ fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () ->
     val gray = androidx.compose.runtime.remember { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) }
     Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(tint).rsPressable(onClick)) {
         // Szene aus dem Genre in Graustufen, darüber die Farbe – links kräftig (Schrift lesbar), rechts lässt sie das Bild durch
-        if (g.bild != null) coil3.compose.AsyncImage(
+        if (g.bild != null) coil3.compose.AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
             model = g.bild, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, colorFilter = gray,
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f },
         )
@@ -267,7 +267,7 @@ fun LogoTile(l: SeerrLogo, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface).rsPressable(onClick), contentAlignment = Alignment.Center) {
         if (l.logo != null) {
-            coil3.compose.AsyncImage(
+            coil3.compose.AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                 model = l.logo, contentDescription = l.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 34.dp, vertical = 30.dp),
             )
@@ -496,7 +496,7 @@ fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifie
     val c = Rs.colors
     val green = Status.good
     // breit: Rand wie die Reihen, flacher und höchstens so breit wie eine Lese-Spalte
-    Box(modifier.padding(horizontal = Rs.layout.pad).widthIn(max = if (Rs.layout.wide) 760.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(if (Rs.layout.wide) 16f / 5.6f else 16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
+    Box(modifier.padding(horizontal = if (Rs.layout.wide) 0.dp else Rs.layout.pad).widthIn(max = if (Rs.layout.wide) 900.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(if (Rs.layout.wide) 16f / 5.6f else 16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
         RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.82f), 0.65f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent)))
         Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp, end = 90.dp)) {
@@ -569,7 +569,7 @@ fun SeriesGapCard(r: LibraryGaps.Reihe, width: Dp, onClick: () -> Unit) {
 fun TastePrompt(posters: List<String>, onPick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Rs.colors
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 15.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPick).padding(16.dp),
+        modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(92.dp).height(92.dp)) {

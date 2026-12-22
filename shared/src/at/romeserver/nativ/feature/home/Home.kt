@@ -371,7 +371,7 @@ fun HomeContent(
     val screenH = at.romeserver.nativ.platform.screenDp().height
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val wide = Rs.layout.wide
-    val spotH = if (wide) (screenH * 0.74f).coerceIn(440.dp, 820.dp) else (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
+    val spotH = if (wide) (screenH * 0.66f).coerceIn(480.dp, 880.dp) else (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
     // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
     val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)

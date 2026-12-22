@@ -635,23 +635,25 @@ fun DetailContent(
     // breit: Bild höher hinauf, Poster und Titel größer; darunter eine ruhige Spalte statt über die ganze Breite
     val posterTop = detailPosterTop(screenH)
     val pad = Rs.layout.pad
-    val textW = if (wide) 940.dp else Dp.Infinity
+    // breit gehören die Angaben zum Kopf (dort ohne eigenen Rand)
+    val ip = if (wide) 0.dp else pad
+    val tp = if (wide) 0.dp else pad + 7.dp
 
     val long = if (wide) false else rememberLong(d?.overview)
     val cols = at.romeserver.nativ.design.setCols(at.romeserver.nativ.platform.screenDp().width - (if (wide) Rs.layout.rail else 0.dp) - pad * 2)
     val fit = remember { FitState() }
     // Knöpfe, Fortschritt, Spruch, Beschreibung
     val meta: @Composable () -> Unit = {
-        if (d != null) Column(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) {
-            Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify)
-            Column(Modifier.padding(horizontal = pad + 7.dp)) {
+        if (d != null) Column(Modifier.widthIn(max = if (wide) 1000.dp else Dp.Infinity).fillMaxWidth()) {
+            Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify, inset = ip)
+            Column(Modifier.padding(horizontal = tp)) {
                 d.tagline?.let {
-                    RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                    RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = if (wide) 24.dp else 30.dp), maxLines = 3)
                 }
                 // Beschreibung wie bisher: 4 Zeilen, „Mehr anzeigen“ klein in der Akzentfarbe (abgemessen: 17,75 sp / 27 sp)
                 d.overview?.let {
                     ExpandableText(
-                        it, Modifier.padding(top = if (d.tagline != null) 10.dp else 54.dp), lines = 4,
+                        it, Modifier.padding(top = if (d.tagline != null) 10.dp else if (wide) 24.dp else 54.dp), lines = 4,
                         style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
                         linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                         long = long,
@@ -661,13 +663,13 @@ fun DetailContent(
                 d.airTime?.let { RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
                 LinkChips(d.links, onLink, Modifier.padding(top = if (d.airTime != null) 6.dp else 20.dp))
             }
-            Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
+            if (!wide) Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
         }
     }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
-            if (wide) item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop) }
+            if (wide) item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop, meta) }
             else item(key = "hero") { FitHero(fit, d?.id, meta) { top -> Hero(d, hintTitle, hintImage, hintBackdrop, screenH, top) } }
             if (d == null) {
                 if (st.error != null) item(key = "err") {
@@ -675,18 +677,13 @@ fun DetailContent(
                 }
                 return@LazyColumn
             }
-            if (wide) item(key = "meta") {
-                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                    meta()
-                            }
-}
             if (d.kind == Kind.SERIES && d.seasons.isNotEmpty()) {
                 val season = d.seasons.getOrNull(st.season) ?: d.seasons.first()
                 val eps = st.episodes[season.id]
                 item(key = "seasonhead") {
                     Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                     Column {
-                        Box(Modifier.padding(horizontal = pad + 7.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                        Box(Modifier.padding(horizontal = if (wide) pad else pad + 7.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         Spacer(Modifier.height(22.dp))
                         SeasonHead(
                             season, many = d.seasons.size > 1, episodes = eps?.size, view = st.view,
@@ -698,14 +695,16 @@ fun DetailContent(
                     }
                                     }
 }
-                if (st.view == EpView.REIHE) {
+                // am Rechner immer als Liste: untereinander, mit großem Bild und Beschreibung
+                if (st.view == EpView.REIHE && !wide) {
                     item(key = "shelf:${season.id}") {
                         if (eps == null) EpisodeShelfSkeleton() else EpisodeShelf(eps, startIndex(eps), null, onEpisode, onEpisodePlay)
                     }
                 } else if (eps == null) {
                     items(3, key = { "eps$it" }) { EpisodeSkeleton() }
                 } else {
-                    items(eps, key = { it.id }) { e -> Box(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) { EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }) } }
+                    val next = if (wide && eps.any { it.played || it.progress != null }) eps.getOrNull(startIndex(eps))?.takeIf { !it.played }?.id else null
+                    items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }, next = e.id == next) }
                 }
                 item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
@@ -747,7 +746,7 @@ fun DetailContent(
 /** Wo das Poster der Detailseiten beginnt: Handy ab der Bildschirmmitte, breit höher (das Bild ist breiter als hoch) */
 @Composable
 fun detailPosterTop(screenH: Dp): Dp =
-    if (Rs.layout.wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+    if (Rs.layout.wide) (screenH - widePosterH(screenH) - 390.dp).coerceIn(96.dp, 460.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
 
 /** Poster-Raster als Zeilen einer Liste, mit Überschrift und (wahlweise) Knopf rechts */
 private fun <T> androidx.compose.foundation.lazy.LazyListScope.gridRows(
@@ -763,7 +762,7 @@ private fun <T> androidx.compose.foundation.lazy.LazyListScope.gridRows(
     }
     all.chunked(cols).forEachIndexed { i, row ->
         item(key = "$key-$i") {
-            Row(Modifier.padding(start = pad, end = pad, top = if (i == 0 && title == null) 0.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.padding(start = pad, end = pad, top = if (i == 0 && title == null) 0.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp))) {
                 row.forEach { x -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) { card(x, maxWidth) } }
                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -869,7 +868,7 @@ private fun TopRound(onClick: () -> Unit, content: @Composable () -> Unit) {
 
 /** Kopf: Bild randlos von oben, läuft unten in den Hintergrund aus; Poster ab der Bildschirmmitte, daneben Logo und Infozeile */
 @Composable
-private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop: String?, screenH: Dp, posterTop: Dp) {
+private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop: String?, screenH: Dp, posterTop: Dp, side: (@Composable () -> Unit)? = null) {
     // Nur ein echter Hintergrund kommt hierher – nie das Poster (das sah aufgeblasen aus und wurde dann ersetzt).
     // Die Karte kennt meist schon dieselbe Adresse; das Bild lädt so ab dem Antippen und bleibt einfach stehen.
     DetailHero(
@@ -877,7 +876,7 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop
         // dieselbe Adresse wie die Karte (420 px) → das Bild bleibt einfach stehen; sonst ist es vorgeladen (prewarm)
         poster = if (d == null) hintImage else d.posterUrl ?: hintImage,
         logo = d?.logoUrl?.takeIf { d.kind != Kind.EPISODE }, title = d?.title ?: hintTitle, label = d?.episodeLabel,
-        meta = d?.meta.orEmpty(), posterTop = posterTop,
+        meta = d?.meta.orEmpty(), posterTop = posterTop, side = side,
     )
 }
 
@@ -890,14 +889,19 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop
 fun DetailHero(
     backdrop: String?, hintBackdrop: String?, poster: String?, logo: String?, title: String, label: String?, meta: List<Meta>, posterTop: Dp,
     labelColor: Color = Color.Unspecified, metaSlot: (@Composable () -> Unit)? = null,
+    /** breit: Knöpfe, Beschreibung … unter dem Poster */
+    side: (@Composable () -> Unit)? = null,
+    /** breit: der Kopf füllt das ganze Fenster (Sammlungen nicht – dort sind die Filme die Hauptsache) */
+    full: Boolean = true,
 ) {
+    if (Rs.layout.wide) { WideHero(backdrop, hintBackdrop, poster, logo, title, label, meta, posterTop, labelColor, full, side); return }
     val c = Rs.colors
     val bd = backdrop
-    // etwas größer als bisher (134 × 201); breit deutlich größer
-    val wide = Rs.layout.wide
-    val posterW = if (wide) 200.dp else 146.dp
-    val posterH = if (wide) 300.dp else POSTER_H
-    val imgH = posterTop + if (wide) 210.dp else 150.dp
+    // etwas größer als bisher (134 × 201)
+    val wide = false
+    val posterW = 146.dp
+    val posterH = POSTER_H
+    val imgH = posterTop + 150.dp
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {
             Box(Modifier.fillMaxSize().background(c.surface))
@@ -927,7 +931,7 @@ fun DetailHero(
                     Column {
                         label?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 4.dp)) }
                         if (logo != null) {
-                            AsyncImage(
+                            AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                                 model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
                                 modifier = if (wide) Modifier.widthIn(max = 480.dp).heightIn(max = 140.dp) else Modifier.fillMaxWidth().heightIn(max = 96.dp),
                             )
@@ -952,11 +956,76 @@ fun DetailHero(
     }
 }
 
+/** Höhe des Posters im Kopf am Rechner */
+private fun widePosterH(screenH: Dp): Dp = (screenH * 0.36f).coerceIn(250.dp, 420.dp)
+
+/**
+ * Kopf der Detailseiten am Rechner: Das Bild füllt das ganze Fenster und läuft nach unten in den Grund aus. Unten links
+ * das Poster, daneben Titel und Angaben, darunter in Ruhe Knöpfe und Beschreibung. Alles Weitere (Besetzung, Staffeln …)
+ * beginnt erst unter dem Rand ([full]). Die Lage hängt nur vom Fenster ab – nichts rückt nach, wenn die Angaben kommen.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun WideHero(
+    backdrop: String?, hintBackdrop: String?, poster: String?, logo: String?, title: String, label: String?, meta: List<Meta>, posterTop: Dp,
+    labelColor: Color, full: Boolean, side: (@Composable () -> Unit)?,
+    /** Folgenseite: Standbild 16:9 statt Poster; [onImage]: Klick darauf, [over]: was auf dem Bild liegt */
+    ratio: Float = 2f / 3f, onImage: (() -> Unit)? = null, over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+) {
+    val c = Rs.colors
+    val screenH = at.romeserver.nativ.platform.screenDp().height
+    val posterH = widePosterH(screenH)
+    // Angaben kamen erst nach dem Öffnen: weich einblenden
+    val ready = meta.isNotEmpty()
+    val f = remember { androidx.compose.animation.core.Animatable(if (ready) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(ready) { if (ready) f.animateTo(1f, tween(260, easing = at.romeserver.nativ.design.RsMotion.standard)) }
+    Box(Modifier.fillMaxWidth().heightIn(min = if (full) screenH else 0.dp)) {
+        Box(Modifier.fillMaxWidth().height(screenH * 0.86f)) {
+            Box(Modifier.fillMaxSize().background(c.surface))
+            hintBackdrop?.takeIf { it != backdrop }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
+            backdrop?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.32f to Color.Transparent, 0.60f to c.bg.copy(alpha = 0.55f), 0.82f to c.bg.copy(alpha = 0.92f), 1f to c.bg)))
+            // links abgedunkelt, damit Titel und Text auf jedem Bild ruhig lesbar sind
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to c.bg.copy(alpha = 0.72f), 0.35f to c.bg.copy(alpha = 0.34f), 0.65f to Color.Transparent)))
+        }
+        Column(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = posterTop, bottom = 44.dp).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().height(posterH)) {
+                Box(
+                    Modifier.fillMaxHeight().aspectRatio(ratio).then(if (onImage != null) Modifier.rsPressable(onImage) else Modifier).shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                        .clip(RoundedCornerShape(14.dp)).background(c.surface2),
+                ) {
+                    RsImage(poster, Modifier.fillMaxSize())
+                    over?.invoke(this)
+                }
+                Spacer(Modifier.width(38.dp))
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        Column {
+                            label?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 6.dp)) }
+                            if (logo != null) AsyncImage(
+                                filterQuality = at.romeserver.nativ.design.imageQuality(), model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
+                                modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth().height(150.dp),
+                            ) else RsText(
+                                title, TextStyle(fontFamily = RsFont.family, fontSize = 50.sp, lineHeight = 56.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.9).sp),
+                                c.text, Modifier.widthIn(max = 900.dp), maxLines = 2,
+                            )
+                        }
+                    }
+                    if (meta.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp).graphicsLayer { alpha = f.value }) {
+                        meta.forEach { m -> DetailMetaItem(m) }
+                    }
+                }
+            }
+            Box(Modifier.graphicsLayer { alpha = f.value }) { Column { side?.invoke() } }
+        }
+    }
+}
+
 /** Infozeile wie bisher: schlichte Schrift, ★ 9.0 und Tomate 100 (ohne Freigabe „NR“) */
 @Composable
 fun DetailMetaItem(m: Meta) {
     // abgemessen an der bisherigen App: etwas kleiner und minimal gedämpft, goldener runder Stern
-    val st = TextStyle(fontFamily = RsFont.family, fontSize = 14.6.sp, lineHeight = 20.sp, color = Color(0xFFE8E9EC))
+    val st = TextStyle(fontFamily = RsFont.family, fontSize = if (Rs.layout.wide) 16.sp else 14.6.sp, lineHeight = 21.sp, color = Color(0xFFE8E9EC))
     when (m) {
         is Meta.Text -> BasicText(m.text, style = st, maxLines = 1)
         is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1025,7 +1094,7 @@ private fun Actions(
     onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
     shuffleUnseen: Boolean = false, onShuffleMode: (Boolean) -> Unit = {},
     arrRemove: String? = null, onRemoveArr: (() -> Unit)? = null,
-    onAdminRefresh: (() -> Unit)? = null, onIdentify: (() -> Unit)? = null,
+    onAdminRefresh: (() -> Unit)? = null, onIdentify: (() -> Unit)? = null, inset: Dp = Rs.layout.pad,
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var shuffleMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -1081,7 +1150,7 @@ private fun Actions(
     // Leiste = wie viel von diesem Titel gesehen ist (wie auf den Postern): Film/Folge die Stelle, Serie die Folgen.
     // Darunter steht, was sie misst – und bei Serien, womit es weitergeht.
     val (left, right) = progressCaption(d)
-    if (d.progress != null || left != null) Column(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = 14.dp).fillMaxWidth()) {
+    if (d.progress != null || left != null) Column(Modifier.padding(start = inset, end = inset, top = if (Rs.layout.wide) 20.dp else 14.dp).widthIn(max = if (Rs.layout.wide) 1000.dp else Dp.Infinity).fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
             val p = d.progress ?: if ((series || d.members != null) && d.total != null && d.seen != null) d.seen.toFloat() / d.total else 0f
             if (p > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
@@ -1134,6 +1203,18 @@ private fun EpisodeRow(e: EpisodeCard, onClick: () -> Unit) {
 @Composable
 private fun EpisodeSkeleton() {
     val c = Rs.colors
+    if (Rs.layout.wide) {
+        // gleiche Maße wie die Zeile, nichts springt
+        Row(Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad, vertical = 9.dp)) {
+            Box(Modifier.width(episodeImageWidth()).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(c.surface))
+            Column(Modifier.padding(start = 28.dp, top = 22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.width(300.dp).height(18.dp).clip(RsShapes.small).background(c.surface))
+                Box(Modifier.width(160.dp).height(13.dp).clip(RsShapes.small).background(c.surface))
+                Box(Modifier.width(560.dp).height(13.dp).clip(RsShapes.small).background(c.surface))
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
         Box(Modifier.width(148.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface))
         Spacer(Modifier.width(12.dp))

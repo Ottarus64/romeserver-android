@@ -106,7 +106,6 @@ fun TestPlayer(file: File, close: () -> Unit) {
     at.romeserver.nativ.design.RsTheme(at.romeserver.nativ.design.RsColors.of(at.romeserver.nativ.design.Palette.accent("Stahlblau"), at.romeserver.nativ.design.Palette.ground("grau"))) {
         androidx.compose.runtime.CompositionLocalProvider(
             at.romeserver.nativ.platform.LocalBack provides at.romeserver.desktop.DesktopBack.handler,
-            at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Wide,
-        ) { PlayerScreen(null, p, close) }
+        ) { at.romeserver.nativ.design.WideFrame { PlayerScreen(null, p, close) } }
     }
 }

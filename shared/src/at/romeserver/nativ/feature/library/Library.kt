@@ -110,10 +110,18 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
         columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)),
+        verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
+            // was man wählt, steht im Knopf – so passt alles in eine Zeile, ohne dass etwas aus dem Bild läuft
+            val filters: @Composable (Modifier) -> Unit = { m ->
+                Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PickPill(if (st.sort == "neu") "Neu" else SORTS.firstOrNull { it.first == st.sort }?.second ?: "A–Z", false, SORTS, st.sort) { onSort(it) }
+                    if (genres.size > 1) PickPill(genre ?: "Genre", genre != null, listOf("" to "Alle Genres") + genres.map { it to it }, genre.orEmpty(), Modifier.weight(1f, fill = false)) { genre = it.ifEmpty { null } }
+                    if (unseen || st.items.any { it.played }) Chip("Ungesehen", unseen) { unseen = !unseen }
+                }
+            }
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
@@ -122,13 +130,10 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
                         RsText(title, Rs.type.pageTitle, c.text)
                         if (!st.loading) RsText(if (shown.size != st.items.size) "${shown.size} von ${st.items.size} Titeln" else "${st.items.size} Titel", Rs.type.cardSub, c.textDim)
                     }
+                    // Rechner: Filter rechts neben dem Titel – spart eine Zeile, die Poster beginnen weiter oben
+                    if (Rs.layout.wide) { Spacer(Modifier.weight(1f)); filters(Modifier) }
                 }
-                // was man wählt, steht im Knopf – so passt alles in eine Zeile, ohne dass etwas aus dem Bild läuft
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PickPill(if (st.sort == "neu") "Neu" else SORTS.firstOrNull { it.first == st.sort }?.second ?: "A–Z", false, SORTS, st.sort) { onSort(it) }
-                    if (genres.size > 1) PickPill(genre ?: "Genre", genre != null, listOf("" to "Alle Genres") + genres.map { it to it }, genre.orEmpty(), Modifier.weight(1f, fill = false)) { genre = it.ifEmpty { null } }
-                    if (unseen || st.items.any { it.played }) Chip("Ungesehen", unseen) { unseen = !unseen }
-                }
+                if (!Rs.layout.wide) filters(Modifier.padding(top = 16.dp))
             }
         }
         if (st.loading) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }

@@ -382,13 +382,13 @@ fun SettingsContent(
         // Rechner: links die Bereiche, rechts der gewählte – ein Klick statt hin und zurück
         val shown = page ?: SettingsPage.LOOK
         Row(Modifier.fillMaxSize().background(c.bg).padding(horizontal = Rs.layout.pad - 14.dp), horizontalArrangement = Arrangement.Center) {
-            Column(Modifier.width(400.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
+            Column(Modifier.width(if (Rs.layout.railWide) 410.dp else 360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
                 Head("Einstellungen", back)
                 overview(shown)
             }
             Spacer(Modifier.width(20.dp))
             androidx.compose.animation.AnimatedContent(
-                shown, Modifier.widthIn(max = 860.dp).weight(1f, fill = false).fillMaxHeight(), label = "bereich",
+                shown, Modifier.widthIn(max = 1080.dp).weight(1f, fill = false).fillMaxHeight(), label = "bereich",
                 transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
             ) { p ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
@@ -626,9 +626,9 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
         Divider()
         Pick("Abspann", "Mit „Automatisch“ startet gleich die nächste Folge", modes, play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
         Divider()
-        Pick("Doppeltippen links", null, listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
+        Pick(if (Rs.layout.wide) "Zurückspringen" else "Doppeltippen links", if (Rs.layout.wide) "Pfeiltaste links im Player" else null, listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
         Divider()
-        Pick("Doppeltippen rechts", null, listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
+        Pick(if (Rs.layout.wide) "Vorspringen" else "Doppeltippen rechts", if (Rs.layout.wide) "Pfeiltaste rechts im Player" else null, listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
     }
     Section("Qualität")
     Card {
@@ -645,12 +645,15 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
     )
     Section("Im Player")
     Card {
+        // Wischgesten gibt es nur am Handy
+        if (!Rs.layout.wide) {
         ToggleRow("Helligkeit und Lautstärke wischen", "Links auf und ab: Helligkeit · rechts: Lautstärke", play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
         Divider()
         ToggleRow("Seitlich wischen zum Spulen", "Nach links oder rechts ziehen springt im Film", play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
         Divider()
         ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
         Divider()
+        }
         ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
 
     }
@@ -775,11 +778,19 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     val c = Rs.colors
     Spacer(Modifier.height(22.dp))
     LookPreview()
+    if (Rs.layout.wide) {
+        Section("Größe")
+        Card(pad = 6.dp) {
+            Box(Modifier.padding(horizontal = 10.dp)) {
+                Pick("Größe der Oberfläche", "Schrift, Knöpfe und Poster. Geht auch mit Strg und Plus, Minus oder 0.", at.romeserver.nativ.design.RsLayout.ZOOMS.map { it to "$it %" }, look.zoom) { onLook(look.copy(zoom = it)) }
+            }
+        }
+    }
     Section("Akzentfarbe")
     Card(pad = 10.dp) {
         // drei je Reihe, jede mit Namen – so weiß man vor dem Antippen, was man wählt
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Palette.accents.chunked(3).forEach { row ->
+            Palette.accents.chunked(if (Rs.layout.wide) 5 else 3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { a ->
                         val sel = a.name == look.accent
@@ -796,6 +807,8 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
                             RsText(a.name, Rs.type.cardTitle.copy(fontSize = 14.sp), if (sel) a.text else c.text)
                         }
                     }
+                    // letzte Reihe auffüllen, damit alle Felder gleich breit sind
+                    if (Rs.layout.wide) repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1002,6 +1015,19 @@ private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> U
 @Composable
 private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
     val c = Rs.colors
+    // Rechner: Auswahl rechts neben dem Titel, wie bei den Schaltern – ruhige Zeilen statt Stapel
+    if (Rs.layout.wide) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 24.dp)) {
+                RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+                sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3) }
+            }
+            FlowRow(Modifier.weight(1.35f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                options.forEach { (v, label) -> at.romeserver.nativ.design.Chip(label, v == current, onCard = true) { onPick(v) } }
+            }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 13.dp)) {
         RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
         sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }

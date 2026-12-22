@@ -134,25 +134,26 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
     LazyVerticalGrid(
         columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 HeaderCircle(back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
                 Row(Modifier.padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(if (at.romeserver.nativ.design.Rs.layout.wide) 168.dp else 112.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(if (at.romeserver.nativ.design.Rs.layout.wide) 220.dp else 112.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                         if (img != null) RsImage(img, Modifier.fillMaxSize()) else Icon(Icons.Rounded.Person, null, tint = c.textDim, modifier = Modifier.size(48.dp))
                     }
-                    Spacer(Modifier.width(18.dp))
+                    Spacer(Modifier.width(if (Rs.layout.wide) 34.dp else 18.dp))
                     Column(Modifier.weight(1f)) {
-                        RsText(p?.name?.ifBlank { null } ?: sp?.name?.ifBlank { null } ?: hintName, Rs.type.pageTitle.copy(fontSize = 26.sp, lineHeight = 31.sp), c.text, maxLines = 3)
+                        RsText(p?.name?.ifBlank { null } ?: sp?.name?.ifBlank { null } ?: hintName, Rs.type.pageTitle.copy(fontSize = if (Rs.layout.wide) 38.sp else 26.sp, lineHeight = if (Rs.layout.wide) 44.sp else 31.sp), c.text, maxLines = 3)
                         sp?.bereich?.let { RsText(department(it), Rs.type.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 4.dp)) }
                         val life = listOfNotNull(born?.let { "* $it" }, died?.let { "† $it" }).joinToString("   ")
                         if (life.isNotEmpty()) RsText(life, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 2)
                         place?.let { RsText(it, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+                        if (Rs.layout.wide) bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp).widthIn(max = 860.dp), lines = 6) }
                     }
                 }
-                bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp).widthIn(max = 900.dp), lines = 5) }
+                if (!Rs.layout.wide) bio?.let { ExpandableText(it, Modifier.padding(top = 18.dp), lines = 5) }
                 if (p != null && p.items.isNotEmpty()) Head("In der Bibliothek", if (p.items.size == 1) "1 Titel" else "${p.items.size} Titel")
             }
         }

@@ -323,7 +323,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
-        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
+        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> if (graph.platform.isDesktop) graph.seerrWarm.start(art, tmdb, at.romeserver.nativ.design.sharpUrl(hinter), at.romeserver.nativ.design.sharpUrl(poster)) else graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
     ) {
     // Tastenkürzel (Linux): Strg+F bzw. „/“ öffnet die Suche
     val nowScreen by androidx.compose.runtime.rememberUpdatedState(screen)
@@ -437,7 +437,7 @@ fun MainScaffold(graph: AppGraph) {
         var lastSheet by remember { mutableStateOf<Route.Episode?>(null) }
         if (sheet != null) lastSheet = sheet
         androidx.compose.animation.AnimatedVisibility(
-            sheet != null, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
+            sheet != null && !wide, enter = androidx.compose.animation.fadeIn(tween(300)), exit = androidx.compose.animation.fadeOut(tween(250)),
         ) {
             Box(
                 Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f))
@@ -446,8 +446,10 @@ fun MainScaffold(graph: AppGraph) {
         }
         androidx.compose.animation.AnimatedVisibility(
             sheet != null,
-            enter = slideInVertically(tween(360, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))) { it },
-            exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+            // Rechner: eine Seite neben der Leiste, blendet wie die anderen Seiten ein statt von unten zu kommen
+            Modifier.padding(start = railW),
+            enter = if (wide) androidx.compose.animation.fadeIn(tween(220)) else slideInVertically(tween(360, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))) { it },
+            exit = if (wide) androidx.compose.animation.fadeOut(tween(180)) else slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
         ) {
             val r0 = lastSheet ?: return@AnimatedVisibility
             // Seite unter dem Blatt: ist es die Serie selbst, braucht die Folge keinen Weg „Zur Serie“

@@ -470,6 +470,46 @@ fun SeerrPageContent(
     val wide = Rs.layout.wide
     val fit = remember { at.romeserver.nativ.feature.detail.FitState() }
     val long = if (wide) false else at.romeserver.nativ.feature.detail.rememberLong(d?.text)
+    // Knöpfe, Spruch, Beschreibung, Fakten
+    val info: @Composable () -> Unit = {
+        // breit: gehört zum Kopf (wie die Detailseite), dort ohne eigenen Rand
+        val ip = if (wide) 0.dp else Rs.layout.pad
+        if (d != null) Column(Modifier.widthIn(max = if (wide) 1400.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
+            SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp))
+            val words: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
+                ui.msg?.let { m ->
+                    LaunchedEffect(m) { delay(4_000); onMsgShown() }
+                    RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
+                }
+                if (d.tagline.isNotBlank()) {
+                    RsText(d.tagline, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = if (wide) 24.dp else 30.dp), maxLines = 3)
+                }
+                if (d.text.isNotBlank()) ExpandableText(
+                    d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                    long = long,
+                )
+                if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
+                if (!wide) Facts(d, serie, Modifier.padding(top = 18.dp))
+                val links = buildList {
+                    d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
+                    add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
+                    d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
+                }
+                LinkChips(links, onLink, Modifier.padding(top = 20.dp))
+            }
+            }
+            // breit: Eckdaten rechts neben dem Text – der Platz ist da, und der Kopf bleibt auf einen Blick
+            if (wide) Row(Modifier.fillMaxWidth()) {
+                words(Modifier.weight(1f))
+                Spacer(Modifier.width(70.dp))
+                Facts(d, serie, Modifier.width(330.dp).padding(top = 26.dp))
+            } else words(Modifier.padding(horizontal = ip + 7.dp))
+            if (!wide) Spacer(Modifier.height(30.dp))
+        }
+    }
     val head: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { posterTop ->
         val meta = seerrMeta(d, serie)
         val label = when {
@@ -479,39 +519,8 @@ fun SeerrPageContent(
         DetailHero(
             backdrop = d?.hinterGross ?: d?.hinter ?: r.hinter, hintBackdrop = r.hinter, poster = d?.poster ?: r.poster, logo = null,
             title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
-            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText),
+            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info,
         )
-    }
-    // Knöpfe, Spruch, Beschreibung, Fakten
-    val info: @Composable () -> Unit = {
-        // breit: Text in einer ruhigen Spalte (wie die Detailseite)
-        if (d != null) Column(Modifier.widthIn(max = if (Rs.layout.wide) 940.dp + Rs.layout.pad * 2 else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
-            SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = if (Rs.layout.wide) 24.dp else 17.dp))
-            Column(Modifier.padding(horizontal = Rs.layout.pad + 7.dp)) {
-                ui.msg?.let { m ->
-                    LaunchedEffect(m) { delay(4_000); onMsgShown() }
-                    RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
-                }
-                if (d.tagline.isNotBlank()) {
-                    RsText(d.tagline, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
-                }
-                if (d.text.isNotBlank()) ExpandableText(
-                    d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
-                    style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
-                    long = long,
-                )
-                if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
-                Facts(d, serie, Modifier.padding(top = 18.dp))
-                val links = buildList {
-                    d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
-                    add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
-                    d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
-                }
-                LinkChips(links, onLink, Modifier.padding(top = 20.dp))
-            }
-            Spacer(Modifier.height(30.dp))
-        }
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
@@ -520,24 +529,19 @@ fun SeerrPageContent(
             if (d == null) {
                 item(key = "wait") {
                     if (ui.err != null) RsText(ui.err, Rs.type.body, c.textDim, Modifier.padding(horizontal = 22.dp, vertical = 24.dp), maxLines = 4)
-                    else Column(Modifier.padding(horizontal = 15.dp, vertical = 17.dp)) {
+                    else if (!wide) Column(Modifier.padding(horizontal = 15.dp, vertical = 17.dp)) {
                         // Platz der Knöpfe – nichts springt, wenn die Angaben kommen
                         Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(c.surface))
                     }
                 }
                 return@LazyColumn
             }
-            if (wide) item(key = "meta") {
-                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                    info()
-                            }
-}
             // Anfragen zu diesem Titel (wer, wann, welche Staffeln – Verwalter: genehmigen, ablehnen, löschen)
             if (d.anfragen.isNotEmpty()) item(key = "req") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                 Section("Anfragen") {
                     d.anfragen.forEachIndexed { i, q ->
-                        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                        Column(Modifier.widthIn(max = if (wide) 860.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().padding(vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     RsText(if (q.eigen) "Deine Anfrage" else q.von.ifBlank { "Anfrage" }, Rs.type.button.copy(fontSize = 15.sp), c.text)
@@ -567,7 +571,7 @@ fun SeerrPageContent(
                 item(key = "seasons") {
                     Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
                     Section("Staffeln") {
-                        ss.forEachIndexed { i, s ->
+                        if (wide) SeasonGrid(ss, d.poster, onSeason) else ss.forEachIndexed { i, s ->
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2)) { RsImage(s.poster ?: d.poster, Modifier.fillMaxSize()) }
                                 Spacer(Modifier.width(14.dp))
@@ -615,13 +619,40 @@ fun seerrMeta(d: SeerrTitle?, serie: Boolean): List<Meta> {
     return out
 }
 
+/** Staffeln am Rechner: als Poster nebeneinander, so groß wie in der Bibliothek – ein Klick zeigt die Folgen */
+@Composable
+private fun SeasonGrid(all: List<at.romeserver.nativ.data.SeerrSeason>, fallback: String?, onSeason: (Int) -> Unit) {
+    val c = Rs.colors
+    val gap = 20.dp
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = at.romeserver.nativ.design.gridCols(maxWidth)
+        val one = (maxWidth - gap * (cols - 1)) / cols
+        Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
+            all.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { s ->
+                        Column(Modifier.width(one).rsPressable { onSeason(s.nr) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(at.romeserver.nativ.design.RsShapes.card).background(c.surface2)) {
+                                RsImage(s.poster ?: fallback, Modifier.fillMaxSize())
+                                if (s.st.isNotEmpty()) StatusMark(s.st, Modifier.align(Alignment.TopStart).padding(8.dp))
+                            }
+                            RsText(s.name, Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp), c.text.copy(alpha = 0.9f), Modifier.padding(top = 10.dp))
+                            RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Abschnitt: Überschrift wie die Reihen, Inhalt auf einer ruhigen Fläche */
 @Composable
 private fun Section(title: String, caption: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val c = Rs.colors
     Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
         at.romeserver.nativ.design.SectionHeader(title, caption = caption)
-        Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth(), content = content)
+        Column(Modifier.padding(horizontal = Rs.layout.pad).fillMaxWidth(), content = content)
     }
 }
 
@@ -752,13 +783,13 @@ fun SeerrOverlays(
         exit = slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
     ) {
         val s = ui.season ?: last.season
-        if (s != null) BottomSheet(onCloseSeason) { scroll -> SeasonSheetBody(s, scroll) }
+        if (s != null) BottomSheet(onCloseSeason, 1040.dp) { scroll -> SeasonSheetBody(s, scroll) }
     }
 }
 
 /** Blatt von unten: Griff, nach unten ziehen schließt (nur, wenn oben angekommen) */
 @Composable
-private fun BottomSheet(onClose: () -> Unit, content: @Composable ColumnScope.(androidx.compose.foundation.ScrollState) -> Unit) {
+private fun BottomSheet(onClose: () -> Unit, max: androidx.compose.ui.unit.Dp = 720.dp, content: @Composable ColumnScope.(androidx.compose.foundation.ScrollState) -> Unit) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val scroll = rememberScrollState()
@@ -768,7 +799,7 @@ private fun BottomSheet(onClose: () -> Unit, content: @Composable ColumnScope.(a
     val shape = at.romeserver.nativ.design.sheetShape()
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Column(
-            Modifier.sheetBox(720.dp).fillMaxWidth()
+            Modifier.sheetBox(max).fillMaxWidth()
                 .heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 40.dp - if (at.romeserver.nativ.design.Rs.layout.wide) 60.dp else 0.dp)
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
@@ -795,7 +826,7 @@ private fun BottomSheet(onClose: () -> Unit, content: @Composable ColumnScope.(a
                 },
         ) {
             Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.26f)))
+                Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
             }
             content(scroll)
         }
@@ -920,9 +951,10 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
     val c = Rs.colors
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val info = s.info
-    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(start = 18.dp, end = 18.dp, bottom = bottom + 18.dp)) {
+    val wide = Rs.layout.wide
+    Column(Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(start = if (wide) 30.dp else 18.dp, end = if (wide) 30.dp else 18.dp, bottom = bottom + 18.dp)) {
         Row(Modifier.padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { RsImage(info?.poster ?: s.poster, Modifier.fillMaxSize()) }
+            Box(Modifier.width(if (wide) 84.dp else 54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { RsImage(info?.poster ?: s.poster, Modifier.fillMaxSize()) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 RsText(info?.name?.ifBlank { null } ?: s.name, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp), c.text, maxLines = 2)
@@ -932,17 +964,17 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
         info?.text?.takeIf { it.isNotBlank() }?.let { ExpandableText(it, Modifier.padding(top = 8.dp, bottom = 6.dp), lines = 3) }
         when {
             info != null -> info.folgen.forEach { e ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 9.dp), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                Row(Modifier.fillMaxWidth().padding(vertical = if (wide) 13.dp else 9.dp), verticalAlignment = if (wide) Alignment.CenterVertically else Alignment.Top) {
+                    Box(Modifier.width(if (wide) 230.dp else 128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface), contentAlignment = Alignment.Center) {
                         RsText(e.nr.toString(), Rs.type.sectionTitle, c.textDim.copy(alpha = 0.5f))
                         if (e.bild != null) RsImage(e.bild, Modifier.fillMaxSize())
                     }
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
                     Column(Modifier.weight(1f)) {
-                        BasicText("${e.nr}. ${e.name}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
+                        BasicText("${e.nr}. ${e.name}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 18.sp else 15.sp, lineHeight = if (wide) 23.sp else 19.sp, fontWeight = FontWeight.SemiBold, color = c.text))
                         // wie bei den Folgen in der Bibliothek: „48 Min. · ★ 8.2 · 16.09.2026“
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val st = TextStyle(fontFamily = RsFont.family, fontSize = 12.5.sp, lineHeight = 16.sp, color = c.textDim)
+                            val st = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 14.5.sp else 12.5.sp, lineHeight = if (wide) 19.sp else 16.sp, color = c.textDim)
                             val parts = listOfNotNull(e.laenge?.let { "$it Min." }, e.wert?.let { "★" }, e.datum?.let { dayShort(it) })
                             parts.forEachIndexed { i, p ->
                                 if (i > 0) BasicText("  ·  ", style = st)
@@ -953,7 +985,7 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
                                 } else BasicText(p, style = st)
                             }
                         }
-                        if (e.text.isNotBlank()) BasicText(e.text, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 13.sp, lineHeight = 17.5.sp, color = c.textDim.copy(alpha = 0.9f)))
+                        if (e.text.isNotBlank()) BasicText(e.text, Modifier.padding(top = 4.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 15.5.sp else 13.sp, lineHeight = if (wide) 22.sp else 17.5.sp, color = c.textDim.copy(alpha = 0.9f)))
                     }
                 }
             }
@@ -961,8 +993,8 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
             // Platzhalter in genau der Form der Folgen – beim Füllen verrutscht nichts
             else -> repeat(4) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                    Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface))
-                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.width(if (wide) 230.dp else 128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(9.dp)).background(c.surface))
+                    Spacer(Modifier.width(if (wide) 24.dp else 12.dp))
                     Column(Modifier.weight(1f).padding(top = 3.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(c.surface))
                         Box(Modifier.fillMaxWidth(0.5f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c.surface))

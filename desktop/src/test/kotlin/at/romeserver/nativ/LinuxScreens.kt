@@ -1,5 +1,7 @@
 package at.romeserver.nativ
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
 import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.data.LookPrefs
 import at.romeserver.nativ.feature.detail.DetailContent
@@ -41,7 +43,27 @@ class LinuxScreens : DesktopShots() {
 
     @Test fun library() = shot("l05-bibliothek") {
         val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0).copy(genres = listOf("Drama", "Action", "Krimi").take(1 + it % 3)) }
-        LibraryContent("Filme", LibraryState(items = cards, loading = false), {}, {}, {})
+        withRail { LibraryContent("Filme", LibraryState(items = cards, loading = false), {}, {}, {}) }
+    }
+
+    /** Folgenseite: Kopf und (höheres Fenster) die Folgen der Staffel darunter */
+    private val folge = @androidx.compose.runtime.Composable { withRail { at.romeserver.nativ.feature.episode.EpisodeContent(at.romeserver.nativ.feature.episode.EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, null, {}, {}, hasPrev = true, hasNext = true) } }
+    @Test fun folge() = shot("l10-folge", content = folge)
+    @Test fun folgeGanz() = shot("l10b-folge-ganz", h = 1700, content = folge)
+
+    /** Folgen der Staffel untereinander (auf der Serienseite unter dem Kopf) */
+    @Test fun folgenliste() = shot("l04c-folgenliste", w = 2560, h = 1440, scale = 1.25f) {
+        withRail {
+            androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(top = 30.dp)) {
+                at.romeserver.nativ.feature.detail.SeasonHead(series.seasons[1], many = true, episodes = 6, view = at.romeserver.nativ.feature.detail.EpView.LISTE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {})
+                (eps + eps).forEachIndexed { i, e -> at.romeserver.nativ.feature.detail.EpisodeListRow(e, false, {}, {}, next = i == 1) }
+            }
+        }
+    }
+
+    /** 1440p-Monitor bei 1,25-facher Skalierung */
+    @Test fun homeGross() = shot("l02c-start-1440p", w = 2560, h = 1440, scale = 1.25f) {
+        withRail { HomeContent(HomeState(spotlight = spot.mapIndexed { i, x -> if (i == 0) x.copy(overview = movie.overview) else x }, sections = sections, loading = false), "Romeo", {}, {}, {}, {}) }
     }
 
     @Test fun settings() = shot("l06-einstellungen") {
