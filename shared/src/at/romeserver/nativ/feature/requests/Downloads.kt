@@ -365,7 +365,7 @@ private fun SumChip(text: String, color: Color?, live: Boolean = false) {
             Box(Modifier.size(7.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(color ?: c.accentText))
             Spacer(Modifier.width(7.dp))
         }
-        RsText(text, Rs.type.cardTitle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), color ?: c.text)
+        RsText(text, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color ?: c.text)
     }
 }
 
@@ -385,7 +385,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                RsText(x.titel, Rs.type.button.copy(fontSize = 15.5.sp), c.text, maxLines = 2)
+                RsText(x.titel, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
                 val sub = x.unter.ifBlank { if (x.art != "datei") x.datei else "" }
                 if (sub.isNotBlank()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 1.dp))
             }
@@ -424,7 +424,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
             if (n.isNotEmpty()) RsText(n, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 10.dp))
         }
         x.meldung?.takeIf { it.isNotBlank() && (x.zustand == "haengt" || x.zustand == "fehler") }?.let {
-            RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), Status.warn, Modifier.padding(top = 6.dp), maxLines = 3)
+            RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), Status.warn, Modifier.padding(top = 6.dp), maxLines = 3)
         }
     }
 }
@@ -465,12 +465,12 @@ private fun HistRow(x: DlEntry, steuern: Boolean, confirm: Boolean, onRemove: ()
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            RsText(x.titel, Rs.type.button.copy(fontSize = 14.5.sp), c.text)
-            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else x.unter.ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 12.5.sp), if (bad) Status.bad else c.textDim)
+            RsText(x.titel, Rs.type.button.copy(fontSize = 15.sp), c.text)
+            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else x.unter.ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 13.sp), if (bad) Status.bad else c.textDim)
         }
         Icon(if (bad) Icons.Rounded.Error else Icons.Rounded.CheckCircle, null, tint = if (bad) Status.bad else Status.good, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))
-        RsText(ago(x.wann) ?: "", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
+        RsText(ago(x.wann) ?: "", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
         if (steuern && x.quelle == "sab") IconBtn(Icons.Rounded.Close, if (confirm) "Wirklich entfernen" else "Aus dem Verlauf entfernen", tint = if (confirm) Status.bad else null, onClick = onRemove)
     }
 }
@@ -509,13 +509,13 @@ private fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit,
                         Icon(ic, null, tint = col, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            RsText(u.name, Rs.type.body.copy(fontSize = 13.5.sp), c.text)
+                            RsText(u.name, Rs.type.body.copy(fontSize = 14.sp), c.text)
                             u.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), Status.bad, maxLines = 2) }
                         }
-                        RsText(when (u.state) { "ok" -> "Hinzugefügt"; "fehler" -> "Nicht möglich"; else -> "Lädt hoch …" }, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
+                        RsText(when (u.state) { "ok" -> "Hinzugefügt"; "fehler" -> "Nicht möglich"; else -> "Lädt hoch …" }, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
                     }
                 }
-                if (st.uploads.none { it.state == "laedt" }) RsText("Liste leeren", Rs.type.button.copy(fontSize = 13.5.sp), c.accentText, Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onClear).padding(vertical = 4.dp))
+                if (st.uploads.none { it.state == "laedt" }) RsText("Liste leeren", Rs.type.button.copy(fontSize = 14.sp), c.accentText, Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onClear).padding(vertical = 4.dp))
             }
         }
     }
@@ -666,7 +666,7 @@ private fun RightsTag(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
     Row(Modifier.clip(RoundedCornerShape(8.dp)).background(c.surface2).padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = c.textDim, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(4.dp))
-        RsText(text, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 15.sp), c.text.copy(alpha = 0.85f))
+        RsText(text, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 15.sp), c.text.copy(alpha = 0.85f))
     }
 }
 
@@ -698,7 +698,7 @@ private fun RightsBlock(title: String, modifier: Modifier = Modifier, content: @
 private fun ChoiceLine(title: String, options: List<Pair<String, String>>, selected: String, segment: androidx.compose.ui.unit.Dp = 84.dp, onPick: (String) -> Unit) {
     val c = Rs.colors
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        RsText(title, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(bottom = 6.dp))
+        RsText(title, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(bottom = 6.dp))
         at.romeserver.nativ.design.Segmented(options, selected, onPick, segment = segment)
     }
 }

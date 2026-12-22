@@ -315,7 +315,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
             Spacer(Modifier.width(14.dp))
             Column {
                 RsText("Zufall", Rs.type.sectionTitle.copy(fontSize = 21.sp), c.text)
-                RsText("Filter wählen, dann würfeln.", Rs.type.body.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
+                RsText("Filter wählen, dann würfeln.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
             }
         }
         Group("Aus") {
@@ -344,7 +344,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                RsText("Nur Ungesehenes", Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+                RsText("Nur Ungesehenes", Rs.type.button.copy(fontSize = 16.sp), c.text)
                 RsText("Schon Gesehenes bleibt draußen", Rs.type.body.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp))
             }
             at.romeserver.nativ.design.RsSwitch(p.unplayed)
@@ -357,7 +357,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
 @Composable
 private fun Group(label: String, content: @Composable () -> Unit) {
     Column(Modifier.padding(bottom = 16.dp)) {
-        RsText(label.uppercase(), Rs.type.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), Rs.colors.textDim, Modifier.padding(bottom = 8.dp))
+        RsText(label.uppercase(), Rs.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), Rs.colors.textDim, Modifier.padding(bottom = 8.dp))
         content()
     }
 }
@@ -511,12 +511,12 @@ private fun ResultPage(ui: RandomUi, it: RandomItem, onRoll: () -> Unit, onBack:
                 FlowRow(Modifier.padding(top = 10.dp).height(24.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                     it.genres.forEach { g ->
                         Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.07f)).padding(horizontal = 10.dp, vertical = 3.dp)) {
-                            RsText(g, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim)
+                            RsText(g, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim)
                         }
                     }
                 }
                 Box(Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = (14.5f * 1.45f * 3).dp)) {
-                    it.overview?.let { o -> RsText(o, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 21.sp), c.textDim, maxLines = 3) }
+                    it.overview?.let { o -> RsText(o, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, maxLines = 3) }
                 }
             }
             if (shown.value < 1f) Skeleton(Modifier.matchParentSize().graphicsLayer { alpha = 1f - shown.value })

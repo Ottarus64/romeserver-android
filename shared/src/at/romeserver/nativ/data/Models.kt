@@ -24,6 +24,8 @@ data class MediaCard(
     val pk: Long? = null,
     /** Folge: ihre Serie (Menü „Zur Serie“) */
     val seriesId: String? = null,
+    /** Genres auf Deutsch – nur im Raster der Bibliothek gefüllt (Filter) */
+    val genres: List<String> = emptyList(),
 )
 
 /** Kartenform einer Reihe (wie im Web: Bibliothek, Querformat, Poster, Rangliste) */

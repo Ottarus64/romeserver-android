@@ -1,5 +1,22 @@
 package at.romeserver.nativ.feature.login
 
+import at.romeserver.nativ.design.rsPressable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.Icon
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -152,46 +169,123 @@ fun LoginContent(
     onQuick: () -> Unit = {},
     onQuickCancel: () -> Unit = {},
 ) {
-    Box(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding().verticalScroll(rememberScrollState()),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp).padding(top = 72.dp, bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), contentDescription = null, modifier = Modifier.size(76.dp))
-            Spacer(Modifier.height(6.dp))
-            RsText(if (onCancel != null) "Benutzer hinzufügen" else "Mit Server verbinden", Rs.type.pageTitle, Rs.colors.text, align = TextAlign.Center)
-            RsText(
-                if (onCancel != null) "Für einen anderen Server dessen Adresse eintragen" else "Adresse deines Jellyfin-Servers und deine Anmeldung",
-                Rs.type.body, Rs.colors.textDim, align = TextAlign.Center, maxLines = 2,
-            )
-            Spacer(Modifier.height(10.dp))
-            RsField(st.server, onServer, "Server-Adresse (z. B. 192.168.1.5:8096)", KeyboardType.Uri, ImeAction.Next)
-            androidx.compose.animation.AnimatedContent(
-                st.quickCode,
-                transitionSpec = { fadeIn(androidx.compose.animation.core.tween(220)) togetherWith fadeOut(androidx.compose.animation.core.tween(160)) },
-                label = "quick",
-            ) { code ->
-                if (code != null) QuickCode(code, onQuickCancel)
-                else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    RsField(st.user, onUser, "Benutzername", KeyboardType.Text, ImeAction.Next)
-                    RsField(st.password, onPassword, "Passwort", KeyboardType.Password, ImeAction.Done, secret = true, onDone = onSubmit)
-                    AnimatedVisibility(st.error != null, enter = fadeIn(), exit = fadeOut()) {
-                        RsText(st.error.orEmpty(), Rs.type.cardSub, Rs.colors.danger, Modifier.fillMaxWidth().padding(top = 2.dp), maxLines = 8, align = TextAlign.Center)
+    val c = Rs.colors
+    val wide = Rs.layout.wide
+    // erstes leeres Feld: am Rechner gleich losschreiben (am Handy spränge sonst sofort die Tastatur auf)
+    val first = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    val start = androidx.compose.runtime.remember { if (st.server.isBlank()) 0 else if (st.user.isBlank()) 1 else 2 }
+    if (wide) androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // leiser Schein in der Akzentfarbe hinter dem Zeichen – der Grund bleibt ruhig
+    Box(Modifier.fillMaxSize().drawBehind {
+        val at = androidx.compose.ui.geometry.Offset(size.width / 2, if (wide) size.height * 0.30f else 150.dp.toPx())
+        val r = if (wide) size.height * 0.75f else size.width * 0.95f
+        drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(c.accent.copy(alpha = if (wide) 0.07f else 0.11f), androidx.compose.ui.graphics.Color.Transparent), at, r), r, at)
+    }) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+            val full = maxHeight
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = full).padding(horizontal = 24.dp).padding(top = if (wide) 32.dp else 72.dp, bottom = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (wide) Arrangement.Center else Arrangement.Top,
+            ) {
+                Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), contentDescription = null, modifier = Modifier.size(if (wide) 88.dp else 76.dp))
+                RsText(if (onCancel != null) "Benutzer hinzufügen" else "Willkommen", Rs.type.pageTitle.copy(fontSize = 30.sp, lineHeight = 36.sp), c.text, Modifier.padding(top = 20.dp), align = TextAlign.Center)
+                RsText(
+                    if (onCancel != null) "Für einen anderen Server dessen Adresse eintragen" else "Melde dich bei deinem Server an",
+                    Rs.type.body.copy(fontSize = 16.sp), c.textDim, Modifier.padding(top = 4.dp, bottom = 28.dp), align = TextAlign.Center, maxLines = 2,
+                )
+                androidx.compose.animation.AnimatedContent(
+                    st.quickCode, Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                    transitionSpec = { fadeIn(androidx.compose.animation.core.tween(220)) togetherWith fadeOut(androidx.compose.animation.core.tween(160)) },
+                    label = "quick",
+                ) { code ->
+                    if (code != null) QuickCode(code, onQuickCancel)
+                    else Column {
+                        // die drei Angaben gehören zusammen: eine Karte, feine Linien dazwischen
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface)) {
+                            LoginField(st.server, onServer, "Server", "z. B. 192.168.1.5:8096", Icons.Rounded.Dns, KeyboardType.Uri, focus = first.takeIf { start == 0 })
+                            FieldLine()
+                            LoginField(st.user, onUser, "Benutzername", "", Icons.Rounded.Person, KeyboardType.Text, focus = first.takeIf { start == 1 })
+                            FieldLine()
+                            LoginField(st.password, onPassword, "Passwort", "", Icons.Rounded.Lock, KeyboardType.Password, secret = true, focus = first.takeIf { start == 2 }, onDone = onSubmit)
+                        }
+                        // der Text bleibt beim Ausblenden stehen, sonst fiele das Feld leer zusammen
+                        val msg = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                        if (st.error != null) msg.value = st.error
+                        AnimatedVisibility(st.error != null, enter = fadeIn() + androidx.compose.animation.expandVertically(), exit = fadeOut() + androidx.compose.animation.shrinkVertically()) {
+                            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.danger.copy(alpha = 0.12f)).padding(horizontal = 14.dp, vertical = 11.dp)) {
+                                Icon(Icons.Rounded.ErrorOutline, null, tint = c.danger, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                                RsText(msg.value, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.text, Modifier.weight(1f), maxLines = 8)
+                            }
+                        }
+                        val ready = !st.busy && st.server.isNotBlank() && st.user.isNotBlank()
+                        Row(
+                            Modifier.padding(top = 20.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(if (ready || st.busy) c.accentFill else c.button)
+                                .then(if (ready) Modifier.rsPressable(onSubmit) else Modifier),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (st.busy) {
+                                androidx.compose.material.CircularProgressIndicator(Modifier.size(18.dp), color = c.onAccent, strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            RsText(if (st.busy) "Verbinde …" else "Anmelden", Rs.type.button.copy(fontSize = 16.sp), if (ready || st.busy) c.onAccent else c.textDim)
+                        }
+                        val quickOn = !st.busy && st.server.isNotBlank()
+                        Row(
+                            Modifier.padding(top = 10.dp).fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).then(if (quickOn) Modifier.rsPressable(onQuick) else Modifier),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val tint = if (quickOn) c.accentText else c.textDim.copy(alpha = 0.6f)
+                            Icon(Icons.Rounded.Devices, null, tint = tint, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(9.dp))
+                            RsText("Ohne Passwort mit Quick Connect", Rs.type.button, tint)
+                        }
                     }
-                    Spacer(Modifier.height(6.dp))
-                    RsButton(
-                        if (st.busy) "Verbinde …" else "Anmelden",
-                        Modifier.fillMaxWidth(),
-                        enabled = !st.busy && st.server.isNotBlank() && st.user.isNotBlank(),
-                        onClick = onSubmit,
-                    )
-                    RsButton("Mit Quick Connect anmelden", Modifier.fillMaxWidth(), primary = false, enabled = !st.busy && st.server.isNotBlank(), onClick = onQuick)
                 }
             }
+        }
+    }
+}
+
+/** feine Linie zwischen zwei Feldern, erst ab dem Text */
+@Composable
+private fun FieldLine() = Box(Modifier.padding(start = 54.dp).fillMaxWidth().height(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.07f)))
+
+/** Feld der Anmeldung: Zeichen, kleine Beschriftung, Eingabe – das aktive Feld trägt sein Zeichen im Akzent */
+@Composable
+private fun LoginField(
+    value: String, onChange: (String) -> Unit, label: String, hint: String, icon: androidx.compose.ui.graphics.vector.ImageVector, type: KeyboardType,
+    secret: Boolean = false, focus: androidx.compose.ui.focus.FocusRequester? = null, onDone: () -> Unit = {},
+) {
+    val c = Rs.colors
+    val src = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by src.collectIsFocusedAsState()
+    var show by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(64.dp).background(if (focused) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.035f) else androidx.compose.ui.graphics.Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(
+            value, onChange, singleLine = true, interactionSource = src,
+            textStyle = Rs.type.body.copy(fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
+            visualTransformation = if (secret && !show) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = type, imeAction = if (secret) ImeAction.Done else ImeAction.Next, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier).semantics { contentDescription = label },
+            decorationBox = { inner ->
+                Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 18.dp, end = if (secret) 4.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = if (focused) c.accentText else c.textDim, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f)) {
+                        RsText(label, Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 16.sp), c.textDim)
+                        Box {
+                            if (value.isEmpty() && hint.isNotEmpty()) RsText(hint, Rs.type.body.copy(fontSize = 16.sp), c.textDim.copy(alpha = 0.55f))
+                            inner()
+                        }
+                    }
+                }
+            },
+        )
+        if (secret && value.isNotEmpty()) Box(Modifier.padding(end = 8.dp).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable { show = !show }, contentAlignment = Alignment.Center) {
+            Icon(if (show) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (show) "Passwort verbergen" else "Passwort anzeigen", tint = c.textDim, modifier = Modifier.size(20.dp))
         }
     }
 }

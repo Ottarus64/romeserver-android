@@ -204,7 +204,7 @@ internal fun Bar(p: Float, modifier: Modifier = Modifier, color: Color = Rs.colo
 internal fun Tag(text: String, color: Color = Rs.colors.textDim, filled: Boolean = false) {
     val c = Rs.colors
     Box(Modifier.clip(RoundedCornerShape(7.dp)).background(if (filled) color.copy(alpha = 0.18f) else c.surface2).padding(horizontal = 7.dp, vertical = 2.5.dp)) {
-        RsText(text, Rs.type.label.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold), if (filled) color else c.text.copy(alpha = 0.8f))
+        RsText(text, Rs.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold), if (filled) color else c.text.copy(alpha = 0.8f))
     }
 }
 

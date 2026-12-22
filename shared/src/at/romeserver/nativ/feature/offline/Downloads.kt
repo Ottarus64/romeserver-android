@@ -226,8 +226,8 @@ private fun Option(name: String, sub: String, size: String, on: Boolean, onClick
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            RsText(name, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold), c.text)
-            RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1)
+            RsText(name, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), c.text)
+            RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1)
         }
         RsText(size, Rs.type.button.copy(fontSize = 15.sp), if (on) c.accentText else c.textDim)
     }
@@ -331,7 +331,7 @@ private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, o
                 RsText(if (used > 0) bytesDe(used) else "0 MB", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), c.text)
                 RsText(
                     (if (count == 1) "1 Titel" else "$count Titel") + " auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${bytesDe(free)} frei",
-                    Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1,
+                    Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1,
                 )
             }
         }
@@ -383,8 +383,8 @@ private fun DoneRow(e: OfflineEntry, title: String, tag: String?, poster: Boolea
         Poster(e, poster || e.kind == "film")
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            tag?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
-            RsText(title, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
+            tag?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
+            RsText(title, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
             RsText(listOfNotNull(e.shown, bytesDe(e.total), if (e.played) "gesehen" else null).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
             if (e.posMs > 0 && e.runMs > 0 && !e.played) {
                 Box(Modifier.padding(top = 7.dp).fillMaxWidth(0.7f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
@@ -413,8 +413,8 @@ private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             val head = if (e.kind == "folge" && e.season != null && e.episode != null) "${e.series.orEmpty()} · S${e.season}:E${e.episode}" else null
-            head?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, maxLines = 1) }
-            RsText(e.title, Rs.type.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
+            head?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText, maxLines = 1) }
+            RsText(e.title, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
             if (failed) RsText(e.note ?: "Fehlgeschlagen · Tippen zum Wiederholen", Rs.type.cardSub.copy(fontSize = 13.sp), c.danger, maxLines = 1)
             else {
                 val amount = when {
@@ -427,8 +427,8 @@ private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: 
                 Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).clip(RoundedCornerShape(3.dp)).background(c.accentFill))
                 }
-                RsText(e.shown, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 1)
-                e.speed?.let { RsText("Server: $it", Rs.type.cardSub.copy(fontSize = 12.5.sp), if (it.contains("ohne Hardware")) c.danger else c.textDim, maxLines = 1) }
+                RsText(e.shown, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 1)
+                e.speed?.let { RsText("Server: $it", Rs.type.cardSub.copy(fontSize = 13.sp), if (it.contains("ohne Hardware")) c.danger else c.textDim, maxLines = 1) }
             }
         }
         Spacer(Modifier.width(8.dp))

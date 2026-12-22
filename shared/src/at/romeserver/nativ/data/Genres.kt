@@ -12,6 +12,12 @@ val GENRE_DE: Map<String, String> = mapOf(
     "short" to "Kurzfilm", "game show" to "Spielshow", "food" to "Kochen", "travel" to "Reisen",
 )
 
+/** deutscher Name eines Genres („Comedy“ und „Komödie“ sind dasselbe) */
+fun genreDe(name: String): String = name.trim().let { GENRE_DE[it.lowercase()] ?: it }
+
+/** Kachel „Stöbern“: Genre und ein Titel daraus, dessen Bild sie trägt (Nummer + Bildkennung, keine Adresse – die wechselt mit dem Netz) */
+data class GenreTile(val id: String, val name: String, val artId: String = "", val artTag: String = "")
+
 /** je Genre eine ruhige Farbe (passend zum dunklen Grund), sonst reihum aus der Liste */
 private val GENRE_COL: Map<String, Long> = mapOf(
     "action" to 0xFFB4523A, "abenteuer" to 0xFF3F7FA0, "action & abenteuer" to 0xFFB4523A, "action & adventure" to 0xFFB4523A, "animation" to 0xFF3E8C5A,

@@ -178,7 +178,7 @@ class ScreensTest {
     }
 
     @Test fun library() = shot("18-bibliothek") {
-        val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0) }
+        val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0).copy(genres = listOf("Drama", "Action", "Krimi").take(1 + it % 3)) }
         LibraryContent("Filme", LibraryState(items = cards, loading = false), {}, {}, {})
     }
 
@@ -552,7 +552,7 @@ class ScreensTest {
         val cols = at.romeserver.nativ.data.genreColors(g)
         searchPage(at.romeserver.nativ.feature.search.SearchState(
             recent = listOf("dune", "severance", "christopher nolan"),
-            browse = g.mapIndexed { i, n -> at.romeserver.nativ.feature.search.Browse("g$i", n, cols[i]) },
+            browse = g.mapIndexed { i, n -> at.romeserver.nativ.feature.search.Browse("g$i", n, cols[i], "img://${20 + i}") },
         ))
     }
 

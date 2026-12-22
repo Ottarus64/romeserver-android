@@ -123,8 +123,8 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     /** Code anfordern: (secret, code) */
     suspend fun quickStart(server: String): Pair<String, String> = withContext(Dispatchers.IO) {
         val api = jellyfin.createApi(baseUrl = server)
-        val on = runCatching { api.quickConnectApi.getQuickConnectEnabled().content }.getOrDefault(false)
-        if (!on) throw LoginException("Quick Connect ist auf diesem Server ausgeschaltet (Dashboard → Allgemein).")
+        val on = try { api.quickConnectApi.getQuickConnectEnabled().content } catch (e: Exception) { throw LoginException("Quick Connect: " + reason(e.cause ?: e)) }
+        if (!on) throw LoginException("Quick Connect ist auf diesem Server ausgeschaltet. Melde dich mit Benutzername und Passwort an.")
         val r = try { api.quickConnectApi.initiateQuickConnect().content } catch (e: Exception) { throw LoginException("Quick Connect: " + reason(e.cause ?: e)) }
         r.secret to r.code
     }
@@ -905,7 +905,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     }
 
     /** Stöbern: die größten Genres der Bibliothek (Comedy + Komödie → eine Kachel, öffnet das größere) */
-    suspend fun browseGenres(s: Session): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun browseGenres(s: Session): List<GenreTile> = withContext(Dispatchers.IO) {
         val r = api(s).genresApi.getGenres(org.jellyfin.sdk.model.api.request.GetGenresRequest(userId = UUID.fromString(s.userId),
             includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), fields = listOf(ItemFields.ITEM_COUNTS), enableImages = false,
             sortBy = listOf(ItemSortBy.SORT_NAME))).content.items.orEmpty()
@@ -913,7 +913,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         val by = LinkedHashMap<String, G>()
         r.forEach { g ->
             val n = ((g.movieCount ?: 0) + (g.seriesCount ?: 0)).takeIf { it > 0 } ?: g.childCount ?: 0
-            val lab = GENRE_DE[g.name.orEmpty().trim().lowercase()] ?: g.name.orEmpty().trim()
+            val lab = genreDe(g.name.orEmpty())
             if (lab.isEmpty()) return@forEach
             val x = by.getOrPut(lab.lowercase()) { G(g.id.toString(), lab, 0, -1) }
             x.n += n
@@ -921,7 +921,21 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         }
         val prio = listOf("Action", "Komödie", "Drama", "Krimi", "Science-Fiction", "Animation", "Thriller", "Dokumentation", "Abenteuer", "Horror", "Familie", "Fantasy")
         by.values.sortedWith(compareByDescending<G> { it.n }.thenBy { prio.indexOf(it.name).let { i -> if (i < 0) 99 else i } })
-            .filter { it.n == 0 || it.n >= 3 }.take(16).map { it.id to it.name }
+            .filter { it.n == 0 || it.n >= 3 }.take(16).let { l ->
+                // je Genre das Bild eines gut bewerteten Titels, keins doppelt; am liebsten einer, bei dem das Genre vorne steht
+                val arts = runCatching {
+                    api(s).itemsApi.getItems(GetItemsRequest(userId = UUID.fromString(s.userId), recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                        fields = listOf(ItemFields.GENRES), sortBy = listOf(ItemSortBy.COMMUNITY_RATING, ItemSortBy.SORT_NAME), sortOrder = listOf(SortOrder.DESCENDING), limit = 400,
+                        enableImageTypes = listOf(ImageType.BACKDROP), imageTypeLimit = 1, enableUserData = false, enableTotalRecordCount = false)).content.items.orEmpty()
+                }.getOrDefault(emptyList()).filter { !it.backdropImageTags.isNullOrEmpty() }.map { it to it.genres.orEmpty().map(::genreDe) }
+                val used = HashSet<UUID>()
+                l.map { g ->
+                    val free = arts.filter { it.first.id !in used }
+                    val a = (free.firstOrNull { it.second.firstOrNull() == g.name } ?: free.firstOrNull { g.name in it.second })?.first
+                    a?.let { used += it.id }
+                    GenreTile(g.id, g.name, a?.id?.toString().orEmpty(), a?.backdropImageTags?.firstOrNull().orEmpty())
+                }
+            }
     }
 
     /** Kalender: kommende Folgen der Serien in der Bibliothek (Jellyfin kennt sie aus den Metadaten) */
@@ -1221,10 +1235,10 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 parentId = if (parentId.startsWith("g:")) null else UUID.fromString(parentId),
                 genreIds = if (parentId.startsWith("g:")) listOf(UUID.fromString(parentId.removePrefix("g:"))) else null,
                 includeItemTypes = if (parentId.startsWith("g:")) listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES) else listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.BOX_SET),
-                sortBy = by, sortOrder = listOf(order), limit = 2000,
+                fields = listOf(ItemFields.GENRES), sortBy = by, sortOrder = listOf(order), limit = 2000,
                 enableImageTypes = listOf(ImageType.PRIMARY), imageTypeLimit = 1, enableTotalRecordCount = false,
             ),
-        ).content.items.orEmpty().map { posterCard(api, it) }
+        ).content.items.orEmpty().map { i -> posterCard(api, i).copy(genres = i.genres.orEmpty().map(::genreDe).distinct()) }
     }
 
     /** zufällige Folge einer Serie (Zufallsknopf auf der Detailseite) */

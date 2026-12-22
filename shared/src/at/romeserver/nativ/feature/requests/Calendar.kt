@@ -1,6 +1,5 @@
 package at.romeserver.nativ.feature.requests
 
-import at.romeserver.nativ.design.readSide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -237,47 +236,87 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     val shown = st.entries.filter { st.filter.isEmpty() || (st.filter == "serie") == (it.kind == Kind.EPISODE || it.art == "serie") }
     val days = shown.groupBy { it.date }
     // Platz jedes Tages in der Liste (Kopf = 0) – ein Tipp auf einen Tag im Monat springt dorthin
-    val at = remember(days) { var i = 1; days.mapValues { (_, l) -> i.also { i += 1 + l.size } } }
+    val wide = Rs.layout.wide
+    val full = at.romeserver.nativ.platform.screenDp().width - Rs.layout.rail
+    val cols = if (wide && full > 1300.dp) 2 else 1
+    val at = remember(days, cols) { var i = 1; days.mapValues { (_, l) -> i.also { i += 1 + (l.size + cols - 1) / cols } } }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var month by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = readSide(), end = readSide())) {
-        item(key = "head") {
-            Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back)
-                Row(Modifier.padding(top = 16.dp, bottom = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("" to "Alles", "serie" to "Serien", "film" to "Filme").forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
-                }
-                MonthGrid(
-                    month, days.keys, today, Modifier.padding(top = 12.dp, bottom = 4.dp),
-                    canPrev = month > java.time.YearMonth.from(today),
-                    onPrev = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) },
-                    onDay = { d -> at[d]?.let { i -> scope.launch { list.animateScrollToItem(i) } } },
-                )
-            }
+    val filters: @Composable (Modifier) -> Unit = { m ->
+        Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("" to "Alles", "serie" to "Serien", "film" to "Filme").forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
         }
+    }
+    val grid: @Composable (Modifier) -> Unit = { m ->
+        MonthGrid(
+            month, days.keys, today, m,
+            canPrev = month > java.time.YearMonth.from(today),
+            onPrev = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) },
+            onDay = { d -> at[d]?.let { i -> scope.launch { list.animateScrollToItem(i) } } },
+        )
+    }
+    fun androidx.compose.foundation.lazy.LazyListScope.entries() {
         if (st.loading) items(5, key = { "sk$it" }) { Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(76.dp).clip(RsShapes.card).background(c.surface)) }
         else if (shown.isEmpty()) item(key = "empty") {
             EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.")
         }
-        days.forEach { (d, list) ->
+        days.forEach { (d, l) ->
             item(key = "d$d") {
                 RsText(dayLabel(d, today), Rs.type.sectionTitle.copy(fontSize = 19.sp), if (d == today) c.accentText else c.text, Modifier.padding(start = 15.dp, end = 15.dp, top = 22.dp, bottom = 6.dp))
             }
-            items(list, key = { it.id }) { e ->
-                Row(Modifier.fillMaxWidth().rsPressable { onEntry(e) }.padding(horizontal = 15.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(118.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface)) {
-                        RsImage(e.imageUrl, Modifier.fillMaxSize())
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        RsText(e.title, Rs.type.button.copy(fontSize = 15.5.sp), c.text, maxLines = 2)
-                        if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
-                        if (e.kind != Kind.EPISODE && e.status.isNotEmpty()) StatusPill(e.status, Modifier.padding(top = 6.dp))
-                    }
+            items(l.chunked(cols), key = { it.first().id }) { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { e -> Box(Modifier.weight(1f)) { EntryRow(e) { onEntry(e) } } }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
+    // breit: links der Monat (bleibt stehen), rechts die Termine zum Scrollen
+    if (wide) {
+        val pad = Rs.layout.pad
+        Column(Modifier.fillMaxSize().padding(top = top + 16.dp)) {
+            Box(Modifier.padding(horizontal = pad)) { PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back) }
+            Row(Modifier.padding(top = 18.dp).fillMaxSize()) {
+                Column(Modifier.padding(start = pad).width(if (full > 1300.dp) 480.dp else 380.dp)) {
+                    filters(Modifier)
+                    grid(Modifier.padding(top = 16.dp))
+                }
+                LazyColumn(Modifier.weight(1f).fillMaxSize(), state = list, contentPadding = PaddingValues(start = 25.dp, end = pad - 15.dp, bottom = bottom + 24.dp)) {
+                    // Platzhalter statt des Kopfs, damit die Zählung der Tage dieselbe bleibt
+                    item(key = "head") { Spacer(Modifier.height(1.dp)) }
+                    entries()
+                }
+            }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+        item(key = "head") {
+            Column(Modifier.padding(horizontal = 15.dp)) {
+                PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back)
+                filters(Modifier.padding(top = 16.dp, bottom = 6.dp))
+                grid(Modifier.padding(top = 12.dp, bottom = 4.dp))
+            }
+        }
+        entries()
+    }
 }
 
+/** ein Termin: Bild, Titel, was es ist */
+@Composable
+private fun EntryRow(e: CalEntry, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().rsPressable(onClick).padding(horizontal = 15.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(if (Rs.layout.wide) 168.dp else 118.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface)) {
+            RsImage(e.imageUrl, Modifier.fillMaxSize())
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            RsText(e.title, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
+            if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
+            if (e.kind != Kind.EPISODE && e.status.isNotEmpty()) StatusPill(e.status, Modifier.padding(top = 6.dp))
+        }
+    }
+}

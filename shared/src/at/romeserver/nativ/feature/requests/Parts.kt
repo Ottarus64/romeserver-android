@@ -121,14 +121,14 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? 
             else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
             if (badge != null) Box(
                 Modifier.align(Alignment.TopStart).padding(7.dp).clip(RoundedCornerShape(8.dp)).background(c.accentFill).padding(horizontal = 8.dp, vertical = 3.dp),
-            ) { RsText(badge, Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent) }
+            ) { RsText(badge, Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent) }
             else if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(7.dp))
         }
         Spacer(Modifier.height(9.dp))
         RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
         // Begründung („wie Severance“) statt Jahr – sie sagt mehr, warum die Karte hier steht
         val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
-        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
+        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
 
@@ -192,7 +192,7 @@ fun UpcomingCard(e: at.romeserver.nativ.data.CalEntry, width: Dp, today: java.ti
         }
         Spacer(Modifier.height(9.dp))
         RsText(e.title, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), maxLines = 1)
-        if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
+        if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
     }
 }
 
@@ -225,7 +225,7 @@ fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) 
         Spacer(Modifier.height(9.dp))
         RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
         val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, ago(r.wann)).joinToString(" · ")
-        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
+        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
 
@@ -386,7 +386,7 @@ fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
         Spacer(Modifier.height(9.dp))
         RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
         val sub = listOfNotNull(r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
+        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
 
@@ -400,9 +400,9 @@ fun ChapterHeader(eyebrow: String, title: String, modifier: Modifier = Modifier,
     val c = Rs.colors
     Row(modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            RsText(eyebrow.uppercase(), Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold), c.accentText)
+            RsText(eyebrow.uppercase(), Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 14.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold), c.accentText)
             RsText(title, Rs.type.sectionTitle, c.text, Modifier.padding(top = 3.dp), maxLines = 1)
-            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1) }
+            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1) }
         }
         if (onAll != null) Row(Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onAll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             RsText(allLabel, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), c.accentText)
@@ -467,9 +467,9 @@ fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Lo
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                RsText(r.titel, Rs.type.button.copy(fontSize = 16.5.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
+                RsText(r.titel, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
                 val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
+                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
             }
             if (r.status == "laedt") {
                 val fill by androidx.compose.animation.core.animateFloatAsState(((pct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), androidx.compose.animation.core.tween(600), label = "fill")
@@ -481,7 +481,7 @@ fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Lo
         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
             Spacer(Modifier.width(8.dp))
-            RsText(journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.88f), maxLines = 1)
+            RsText(journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.88f), maxLines = 1)
         }
     }
 }
@@ -531,11 +531,11 @@ fun SeriesGapCard(r: LibraryGaps.Reihe, width: Dp, onClick: () -> Unit) {
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
             Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                RsText(r.name, Rs.type.button.copy(fontSize = 16.5.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
-                RsText("${r.have} von ${r.teile.size} in deiner Bibliothek", Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
+                RsText(r.name, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
+                RsText("${r.have} von ${r.teile.size} in deiner Bibliothek", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
             }
             Box(Modifier.align(Alignment.TopEnd).padding(9.dp).clip(RoundedCornerShape(50)).background(c.accentFill).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                RsText(if (miss == 1) "1 fehlt" else "$miss fehlen", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
+                RsText(if (miss == 1) "1 fehlt" else "$miss fehlen", Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
             }
         }
         // alle Teile in Reihenfolge; passen nicht alle hin, zählt „+n“ den Rest
@@ -583,7 +583,7 @@ fun TastePrompt(posters: List<String>, onPick: () -> Unit, modifier: Modifier = 
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             RsText("Was gefällt dir?", Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), c.text)
-            RsText("Wähle ein paar Titel aus deiner Bibliothek, die dir gefallen.", Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 3)
+            RsText("Wähle ein paar Titel aus deiner Bibliothek, die dir gefallen.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 3)
             RsText("Auswählen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 8.dp))
         }
     }

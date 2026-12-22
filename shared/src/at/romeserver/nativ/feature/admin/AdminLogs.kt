@@ -144,7 +144,7 @@ fun AdminLogsContent(
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             RsText(f.name, Rs.type.body.copy(fontSize = 15.sp, fontFamily = FontFamily.Monospace), c.text, maxLines = 1)
-                            RsText("${bytes(f.size)} · geändert ${stamp(f.modified)}", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, maxLines = 1)
+                            RsText("${bytes(f.size)} · geändert ${stamp(f.modified)}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
                         }
                     }
                     if (i < st.files.lastIndex) Hairline(60.dp)
@@ -232,10 +232,10 @@ fun AdminLogFileContent(name: String, st: LogFileState, back: () -> Unit, retry:
             val col = when (l.level) { "ERR", "FTL" -> Bad; "WRN" -> Warn; else -> c.textDim }
             Column(Modifier.fillMaxWidth().clip(groupShape(i, shown.size)).background(c.surface).padding(horizontal = 12.dp, vertical = 7.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RsText(l.at, Rs.type.cardSub.copy(fontSize = 11.5.sp, fontFamily = FontFamily.Monospace), c.textDim)
-                    if (l.level.isNotEmpty()) { Spacer(Modifier.width(8.dp)); RsText(l.level, Rs.type.cardSub.copy(fontSize = 11.5.sp, fontFamily = FontFamily.Monospace), col) }
+                    RsText(l.at, Rs.type.cardSub.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace), c.textDim)
+                    if (l.level.isNotEmpty()) { Spacer(Modifier.width(8.dp)); RsText(l.level, Rs.type.cardSub.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace), col) }
                 }
-                RsText(l.text, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace), if (l.level == "ERR" || l.level == "FTL") c.text else c.text.copy(alpha = 0.85f), maxLines = 12)
+                RsText(l.text, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace), if (l.level == "ERR" || l.level == "FTL") c.text else c.text.copy(alpha = 0.85f), maxLines = 12)
             }
         }
     }
@@ -302,10 +302,10 @@ fun AdminDevicesContent(st: DevicesState, back: () -> Unit, retry: () -> Unit = 
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                RsText(d.name, Rs.type.body.copy(fontSize = 15.5.sp), c.text, Modifier.weight(1f, fill = false), maxLines = 1)
+                                RsText(d.name, Rs.type.body.copy(fontSize = 16.sp), c.text, Modifier.weight(1f, fill = false), maxLines = 1)
                                 if (d.mine) { Spacer(Modifier.width(8.dp)); Tag("Dieses Gerät", c.accentText, filled = true) }
                             }
-                            RsText(listOfNotNull(d.app.ifBlank { null }, d.user, ago(d.last)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, maxLines = 1)
+                            RsText(listOfNotNull(d.app.ifBlank { null }, d.user, ago(d.last)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
                         }
                         if (!d.mine) RoundAction(Icons.Rounded.Delete, "Abmelden", tint = c.textDim, bg = Color.Transparent) { ask = d }
                     }

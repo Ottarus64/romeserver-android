@@ -70,7 +70,7 @@ abstract class DesktopShots {
     }
 
     /** ein Foto: [w]×[h] Bildpunkte bei [scale] (1.0 = Full-HD-Monitor ohne Skalierung) */
-    protected fun shot(name: String, colors: RsColors = stahl, w: Int = 1920, h: Int = 1080, scale: Float = 1f, content: @Composable () -> Unit) {
+    protected fun shot(name: String, colors: RsColors = stahl, w: Int = 1920, h: Int = 1080, scale: Float = 1f, click: androidx.compose.ui.geometry.Offset? = null, content: @Composable () -> Unit) {
         // Alles auf dem Testfaden: ohne eigenen Verteiler wachten Animationen nach delay() auf einem fremden Faden auf und
         // zeichneten gleichzeitig mit – das riss gelegentlich ein Foto ab
         val queue = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
@@ -91,6 +91,11 @@ abstract class DesktopShots {
             var t = 0L
             // jedes Bild gleich freigeben (liegt im nativen Speicher, nicht im Java-Heap)
             repeat(50) { drain(); scene.render(t).close(); t += 25_000_000L; Thread.sleep(4) }
+            // einmal antippen (Menüs) und wieder zur Ruhe kommen lassen
+            click?.let { p ->
+                scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, p); scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, p)
+                repeat(30) { drain(); scene.render(t).close(); t += 25_000_000L; Thread.sleep(2) }
+            }
             drain()
             val img = scene.render(t)
             val dir = File(System.getProperty("rs.shots") ?: "build/shots/linux").apply { mkdirs() }

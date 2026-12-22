@@ -40,7 +40,7 @@ class LinuxScreens : DesktopShots() {
     }
 
     @Test fun library() = shot("l05-bibliothek") {
-        val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0) }
+        val cards = (3..17).map { card(it, listOf("Matrix", "Dark", "Tenet", "Severance", "Dune", "Arrival")[it % 6], "${1990 + it}", played = it % 4 == 0).copy(genres = listOf("Drama", "Action", "Krimi").take(1 + it % 3)) }
         LibraryContent("Filme", LibraryState(items = cards, loading = false), {}, {}, {})
     }
 

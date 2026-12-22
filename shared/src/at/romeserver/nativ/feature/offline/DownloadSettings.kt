@@ -134,7 +134,7 @@ fun DownloadSettingsContent(
                         LadderFrom.ADMIN -> "Ändern legt eigene Stufen für dich an."
                         LadderFrom.STANDARD -> "Hoch und Mittel in 1080p, Sparsam in 720p. Ändern legt eigene Stufen an."
                     },
-                    Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3,
+                    Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3,
                 )
                 if (from == LadderFrom.EIGEN) RsButton(if (hasServer) "Vorgabe des Admins verwenden" else "Standard wiederherstellen", Modifier.padding(top = 12.dp).fillMaxWidth(), primary = false, onClick = onReset)
             }
@@ -160,13 +160,13 @@ fun DownloadSettingsContent(
                 RsText("Für alle festlegen", Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
                 RsText(
                     "Als Admin kannst du diese Stufen allen vorgeben. Wer keine eigenen eingestellt hat, bekommt sie automatisch.",
-                    Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3,
+                    Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3,
                 )
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     RsButton("Für alle übernehmen", Modifier.weight(1f)) { onPublish(ladder) }
                     if (hasServer) RsButton("Vorgabe entfernen", Modifier.weight(1f), primary = false, onClick = onUnpublish)
                 }
-                msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
+                msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
             }
         }
         if (hints != null) item(key = "check") { ServerCheckCard(hints, hintMsg, onFix) }
@@ -189,7 +189,7 @@ private fun ServerCheckCard(hints: List<at.romeserver.nativ.data.ServerHint>, ms
         RsText("Server-Check", Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text)
         RsText(
             if (bad == 0) "Alles bereit: Umwandeln läuft über die Grafikeinheit." else "$bad ${if (bad == 1) "Punkt macht" else "Punkte machen"} das Umwandeln langsamer oder lastet den Prozessor aus.",
-            Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 2,
+            Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 2,
         )
         hints.forEach { h ->
             Row(Modifier.padding(top = 10.dp)) {
@@ -201,7 +201,7 @@ private fun ServerCheckCard(hints: List<at.romeserver.nativ.data.ServerHint>, ms
             }
         }
         if (hints.any { !it.ok && it.fixable }) RsButton("Empfehlungen übernehmen", Modifier.padding(top = 14.dp).fillMaxWidth(), onClick = onFix)
-        msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
+        msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.padding(top = 10.dp)) }
     }
 }
 
@@ -218,7 +218,7 @@ private fun StepCard(st: OfflineStep, open: Boolean, onToggle: () -> Unit, onCha
         Row(Modifier.fillMaxWidth().rsPressable(onToggle).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 RsText(st.name, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold), c.text)
-                RsText(summary(st), Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1)
+                RsText(summary(st), Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1)
             }
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = c.textDim)
         }

@@ -119,7 +119,7 @@ private fun TaskRow(t: TaskUi, last: Boolean, onStart: (TaskUi) -> Unit, onStop:
                 RsText(t.name, Rs.type.body.copy(fontSize = 16.sp, fontWeight = if (t.running) FontWeight.SemiBold else FontWeight.Normal), c.text, maxLines = 2)
                 if (t.running) {
                     Bar((t.progress ?: 0f) / 100f, Modifier.padding(top = 7.dp))
-                    RsText(if (t.cancelling) "Wird gestoppt …" else "Läuft · ${(t.progress ?: 0f).toInt()} %", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.accentText, Modifier.padding(top = 4.dp))
+                    RsText(if (t.cancelling) "Wird gestoppt …" else "Läuft · ${(t.progress ?: 0f).toInt()} %", Rs.type.cardSub.copy(fontSize = 13.sp), c.accentText, Modifier.padding(top = 4.dp))
                 } else {
                     val when_ = ago(t.lastEnd)
                     Row(verticalAlignment = Alignment.CenterVertically) {

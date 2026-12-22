@@ -209,7 +209,7 @@ private fun LibCard(l: LibUi, modifier: Modifier, onScan: (Boolean) -> Unit, onA
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 RsText(l.name, Rs.type.button.copy(fontSize = 17.sp), c.text, maxLines = 1)
-                RsText(AdminRepo.typeName(l.type) + " · " + if (l.paths.size == 1) "1 Ordner" else "${l.paths.size} Ordner", Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim)
+                RsText(AdminRepo.typeName(l.type) + " · " + if (l.paths.size == 1) "1 Ordner" else "${l.paths.size} Ordner", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
             }
             SmallButton("Einlesen", icon = Icons.Rounded.Sync) { onScan(false) }
             Box {
@@ -224,7 +224,7 @@ private fun LibCard(l: LibUi, modifier: Modifier, onScan: (Boolean) -> Unit, onA
         }
         if (l.progress != null) Column(Modifier.padding(top = 12.dp)) {
             Bar(l.progress / 100f)
-            RsText("Wird eingelesen · ${l.progress.toInt()} %", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.padding(top = 5.dp))
+            RsText("Wird eingelesen · ${l.progress.toInt()} %", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 5.dp))
         }
         Column(Modifier.padding(top = 10.dp)) {
             l.paths.forEach { p ->
@@ -250,11 +250,11 @@ private fun CreateLibDialog(
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
             RsText("Neue Bibliothek", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
             Box(Modifier.padding(top = 14.dp)) { Field(name, onName, "Name (z. B. Filme)") }
-            RsText("Art", Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
+            RsText("Art", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AdminRepo.TYPES.filter { it.first != "boxsets" }.forEach { (k, l) -> Chip(l, k == type, onCard = true) { onType(k) } }
             }
-            RsText("Ordner am Server", Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
+            RsText("Ordner am Server", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
             paths.forEach { p ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(10.dp)).background(c.surface2).padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Folder, null, tint = c.textDim, modifier = Modifier.size(17.dp))
@@ -288,7 +288,7 @@ private fun FolderPicker(f: FolderListing?, err: String?, busy: Boolean, onBrows
                 }
                 Column(Modifier.weight(1f)) {
                     RsText("Ordner wählen", Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text)
-                    RsText(f?.path ?: "Laufwerke am Server", Rs.type.cardSub.copy(fontSize = 12.5.sp, fontFamily = FontFamily.Monospace), c.textDim, maxLines = 1)
+                    RsText(f?.path ?: "Laufwerke am Server", Rs.type.cardSub.copy(fontSize = 13.sp, fontFamily = FontFamily.Monospace), c.textDim, maxLines = 1)
                 }
             }
             Box(Modifier.padding(top = 10.dp).fillMaxWidth().heightIn(min = 120.dp, max = 380.dp)) {

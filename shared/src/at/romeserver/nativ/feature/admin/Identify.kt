@@ -107,9 +107,9 @@ fun IdentifyContent(
                                 Box(Modifier.width(54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(7.dp)).background(c.surface2)) { RsImage(h.image, Modifier.fillMaxSize()) }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    RsText(h.name + (h.year?.let { " ($it)" } ?: ""), Rs.type.button.copy(fontSize = 15.5.sp), c.text, maxLines = 2)
+                                    RsText(h.name + (h.year?.let { " ($it)" } ?: ""), Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
                                     h.provider?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), c.accentText) }
-                                    h.overview?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
+                                    h.overview?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
                                 }
                                 if (st.applying == h.key) androidx.compose.material.CircularProgressIndicator(Modifier.padding(start = 8.dp, top = 10.dp).width(20.dp), color = c.accent, strokeWidth = 2.dp)
                             }

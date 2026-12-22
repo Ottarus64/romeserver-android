@@ -511,7 +511,7 @@ private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>
                     Avatar(u.name, u.image, 52.dp)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        RsText(u.name, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
+                        RsText(u.name, Rs.type.body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), c.text)
                         RsText(if (u.known) "Gespeichert · wechseln" else "Ohne Passwort anmelden", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                     }
                     if (busy == u.id) androidx.compose.material.CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
@@ -545,7 +545,7 @@ private fun UsersPage(
                 Avatar(a.name, a.image, 52.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    RsText(a.name, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
+                    RsText(a.name, Rs.type.body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), c.text)
                     RsText(a.server, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
                 }
                 if (a.current) Icon(Icons.Rounded.Check, "Aktiv", tint = c.accentText, modifier = Modifier.size(22.dp))
@@ -558,12 +558,12 @@ private fun UsersPage(
                 Icon(Icons.Rounded.PersonAdd, null, tint = c.accentText, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(14.dp))
-            RsText("Benutzer hinzufügen", Rs.type.body.copy(fontSize = 17.5.sp), c.text, Modifier.weight(1f))
+            RsText("Benutzer hinzufügen", Rs.type.body.copy(fontSize = 18.sp), c.text, Modifier.weight(1f))
         }
     }
     RsText(
         "Profile bleiben angemeldet, wechseln geht ohne Passwort.",
-        Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
     )
     Spacer(Modifier.height(22.dp))
     if (onRights != null) {
@@ -596,7 +596,7 @@ private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: 
             }
             Spacer(Modifier.width(15.dp))
             Column(Modifier.weight(1f)) {
-                RsText(title, Rs.type.body.copy(fontSize = 17.5.sp, fontWeight = FontWeight.SemiBold), c.text)
+                RsText(title, Rs.type.body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), c.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     dot?.let { Box(Modifier.padding(end = 6.dp).size(7.dp).clip(CircleShape).background(it)) }
                     RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1)
@@ -641,7 +641,7 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
     }
     RsText(
         "„Original“ spielt die Datei unverändert, darunter wandelt der Server um. Gilt für dieses Gerät.",
-        Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
     )
     Section("Im Player")
     Card {
@@ -760,7 +760,7 @@ private fun LookPreview() {
                 Row(Modifier.height(40.dp).clip(CircleShape).background(c.accentFill).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.PlayArrow, null, tint = c.onAccent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(4.dp))
-                    RsText("Abspielen", Rs.type.button.copy(fontSize = 14.5.sp), c.onAccent)
+                    RsText("Abspielen", Rs.type.button.copy(fontSize = 15.sp), c.onAccent)
                 }
                 Spacer(Modifier.weight(1f))
                 at.romeserver.nativ.design.RsSwitch(true)
@@ -951,7 +951,7 @@ private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (Stri
             )
             Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
             Spacer(Modifier.width(10.dp))
-            RsText(conn.status, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
+            RsText(conn.status, Rs.type.button.copy(fontSize = 16.sp), c.text)
         }
         RsText(
             "Zu Hause über das Heimnetz, unterwegs über Tailscale. Der Wechsel passiert automatisch.",
@@ -979,7 +979,7 @@ private fun ConnField(label: String, value: String, hint: String, result: Pair<B
     Row(Modifier.padding(top = 6.dp, start = 2.dp).height(18.dp), verticalAlignment = Alignment.CenterVertically) {
         if (result != null) {
             val col = if (result.first) Status.good else Status.bad
-            RsText((if (result.first) "✓ " else "✕ ") + result.second, Rs.type.cardSub.copy(fontSize = 12.5.sp), col)
+            RsText((if (result.first) "✓ " else "✕ ") + result.second, Rs.type.cardSub.copy(fontSize = 13.sp), col)
         }
     }
 }
@@ -1087,7 +1087,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
 
 @Composable
 private fun Section(title: String) {
-    RsText(title, Rs.type.cardSub.copy(fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
+    RsText(title, Rs.type.cardSub.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
 }
 
 @Composable

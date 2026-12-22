@@ -1,5 +1,8 @@
 package at.romeserver.nativ.feature.search
 
+import at.romeserver.nativ.design.RsShapes
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.Dp
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -134,7 +137,7 @@ data class SRow(
 
 @Immutable data class SSection(val k: String, val title: String, val one: String, val rows: List<SRow>, val total: Int)
 
-@Immutable data class Browse(val id: String, val name: String, val color: Long)
+@Immutable data class Browse(val id: String, val name: String, val color: Long, val image: String? = null)
 
 @Immutable
 data class SearchState(
@@ -218,16 +221,21 @@ class SearchViewModel(private val graph: AppGraph) : ViewModel() {
     private fun loadBrowse() {
         val s = graph.sessions.session.value ?: return
         val key = "rs-browse"
-        val cached = graph.prefs.getString(key, null)?.split('\n')?.mapNotNull { l -> l.split('\t').takeIf { it.size == 3 && it[0] == s.userId }?.let { it[1] to it[2] } }
-        fun put(l: List<Pair<String, String>>) {
-            val cols = genreColors(l.map { it.second })
-            _state.value = _state.value.copy(browse = l.mapIndexed { i, (id, n) -> Browse(id, n, cols[i]) })
+        val cached = graph.prefs.getString(key, null)?.split('\n')?.mapNotNull { l ->
+            l.split('\t').takeIf { it.size >= 3 && it[0] == s.userId }?.let { at.romeserver.nativ.data.GenreTile(it[1], it[2], it.getOrElse(3) { "" }, it.getOrElse(4) { "" }) }
+        }
+        fun put(l: List<at.romeserver.nativ.data.GenreTile>) {
+            val cols = genreColors(l.map { it.name })
+            _state.value = _state.value.copy(browse = l.mapIndexed { i, g -> Browse(g.id, g.name, cols[i], if (g.artId.isEmpty()) null else graph.repo.imageUrl(s, g.artId, "Backdrop", g.artTag, 640)) })
         }
         if (!cached.isNullOrEmpty()) put(cached)
         viewModelScope.launch {
             val l = runCatching { graph.repo.browseGenres(s) }.getOrNull() ?: run { if (cached.isNullOrEmpty()) _state.value = _state.value.copy(browse = emptyList()); return@launch }
-            put(l)
-            graph.prefs.edit().putString(key, l.joinToString("\n") { "${s.userId}\t${it.first}\t${it.second}" }).apply()
+            // Bilder gerade nicht zu bekommen: die gemerkten behalten
+            val old = cached.orEmpty().associateBy { it.name }
+            val full = l.map { g -> if (g.artId.isEmpty()) old[g.name]?.let { g.copy(artId = it.artId, artTag = it.artTag) } ?: g else g }
+            if (full != cached) put(full)
+            graph.prefs.edit().putString(key, full.joinToString("\n") { "${s.userId}\t${it.id}\t${it.name}\t${it.artId}\t${it.artTag}" }).apply()
         }
     }
 
@@ -413,13 +421,15 @@ fun SearchContent(
     // neuer Filter: wieder oben anfangen
     LaunchedEffect(st.filter) { list.scrollToItem(0) }
     val has = SearchText.norm(st.query).isNotEmpty()
-    // breit: alles in einer ruhigen Spalte in der Mitte (Treffer lesen sich wie eine Liste)
-    val side = at.romeserver.nativ.design.readSide()
+    // breit: über die ganze Seite wie die Bibliothek, Treffer in zwei bis drei Spalten
+    val wide = Rs.layout.wide
+    val side = if (wide) Rs.layout.pad - 15.dp else 0.dp
+    val cols = if (wide) ((at.romeserver.nativ.platform.screenDp().width - Rs.layout.rail - Rs.layout.pad * 2) / 480.dp).toInt().coerceIn(1, 3) else 1
     Column(Modifier.fillMaxSize()) {
         RsText("Suche", Rs.type.pageTitle, c.text, Modifier.padding(top = top + 16.dp, start = 15.dp + side, end = 15.dp + side))
         // Suchfeld
         Row(
-            Modifier.padding(top = 14.dp, start = 15.dp + side, end = 15.dp + side).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(c.surface)
+            Modifier.padding(top = 14.dp, start = 15.dp + side, end = 15.dp + side).widthIn(max = if (wide) 860.dp else Dp.Unspecified).fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(c.surface)
                 .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(25.dp)).padding(start = 16.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -452,7 +462,9 @@ fun SearchContent(
                 if (st.recent.isNotEmpty()) item(key = "rh") {
                     Column(Modifier.padding(horizontal = 15.dp)) {
                         Head("Zuletzt gesucht", null)
-                        Column(Modifier.padding(top = 4.dp)) { st.recent.take(5).forEach { t -> RecentRow(t, { onRecent(t) }, { onForget(t) }) } }
+                        if (wide) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            st.recent.forEach { t -> RecentPill(t, { onRecent(t) }, { onForget(t) }) }
+                        } else Column(Modifier.padding(top = 4.dp)) { st.recent.take(5).forEach { t -> RecentRow(t, { onRecent(t) }, { onForget(t) }) } }
                     }
                 }
                 item(key = "browse") { BrowseGrid(st.browse, onBrowse, Modifier.padding(horizontal = 15.dp, vertical = 12.dp)) }
@@ -477,14 +489,28 @@ fun SearchContent(
             // bester Treffer groß oben (nur bei „Alle“ und wenn es ein Bild dazu gibt)
             val first = st.sections.firstOrNull()?.rows?.firstOrNull()
             val top = first?.takeIf { st.filter == "all" && it.key == st.topKey && it.backdrop != null && it.kind != HitKind.PERSON && it.kind != HitKind.EPISODE }
-            if (top != null) item(key = "top") {
+            val head = st.sections.firstOrNull()
+            // breit: daneben gleich die übrigen Treffer desselben Abschnitts – der beste Treffer allein füllte sonst die Seite
+            val beside = if (wide && cols > 1 && top != null && head != null && head.k != "p") head.rows.drop(1).take(4).takeIf { it.isNotEmpty() } else null
+            if (top != null && beside != null) item(key = "top") {
+                Row(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120)).padding(top = 14.dp, bottom = 6.dp)) {
+                    TopHit(top, { onRow(top) }, { onAdd(top) }, Modifier.weight(1f).padding(horizontal = 15.dp))
+                    Column(Modifier.weight(cols - 1f)) {
+                        Row(Modifier.padding(start = 15.dp, end = 15.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Head(head!!.title, null, Modifier.weight(1f))
+                            if (head.total > head.rows.size) RsText("Alle ${head.total} zeigen", Rs.type.button, c.accentText, Modifier.clip(RoundedCornerShape(8.dp)).rsPressable { onFilter(head.k) }.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                        beside.chunked(cols - 1).forEach { HitRows(it, cols - 1, onRow, onAdd) }
+                    }
+                }
+            } else if (top != null) item(key = "top") {
                 Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                     TopHit(top, { onRow(top) }, { onAdd(top) }, Modifier.padding(start = 15.dp, end = 15.dp, top = 10.dp, bottom = 6.dp))
                 }
             }
             st.sections.forEach { sec ->
                 val rows = if (top != null && sec.rows.firstOrNull() == top) sec.rows.drop(1) else sec.rows
-                if (rows.isEmpty()) return@forEach
+                if (rows.isEmpty() || (beside != null && sec == head)) return@forEach
                 item(key = "h:" + sec.k) {
                     Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                         Head(sec.title, null, Modifier.padding(start = 15.dp, end = 15.dp, top = 22.dp, bottom = 6.dp))
@@ -495,6 +521,8 @@ fun SearchContent(
                     LazyRow(contentPadding = PaddingValues(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                         items(rows, key = { it.key }) { r -> PersonBubble(r) { onRow(r) } }
                     }
+                } else if (cols > 1) items(rows.chunked(cols), key = { sec.k + "/" + it.first().key }) { l ->
+                    Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) { HitRows(l, cols, onRow, onAdd) }
                 } else items(rows, key = { sec.k + "/" + it.key }) { r ->
                     Box(Modifier.animateItem(fadeInSpec = tween(160), placementSpec = tween(220), fadeOutSpec = tween(120))) {
                         HitRow(r, { onRow(r) }, { onAdd(r) })
@@ -519,7 +547,7 @@ fun SearchContent(
 private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Modifier) {
     val c = Rs.colors
     val warm = at.romeserver.nativ.feature.requests.LocalSeerrWarm.current
-    Box(modifier.fillMaxWidth().aspectRatio(if (Rs.layout.wide) 2.3f else 16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick)) {
+    Box(modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(c.surface).rsPressable({ r.seerr?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } }, onClick)) {
         RsImage(r.backdrop, Modifier.fillMaxSize(), ground = false)
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.Bottom) {
@@ -562,7 +590,7 @@ private fun PersonBubble(r: SRow, onClick: () -> Unit) {
             Icon(Icons.Rounded.Person, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(34.dp))
             if (r.image != null) RsImage(r.image, Modifier.fillMaxSize())
         }
-        RsText(r.title, Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), Modifier.padding(top = 8.dp), maxLines = 2, align = TextAlign.Center)
+        RsText(r.title, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), Modifier.padding(top = 8.dp), maxLines = 2, align = TextAlign.Center)
     }
 }
 
@@ -600,7 +628,7 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
             BasicText(r.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 19.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = c.text))
             MetaLine(r, Modifier.padding(top = 3.dp))
             r.overview?.let {
-                BasicText(it, Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 19.5.sp, color = c.textDim.copy(alpha = 0.85f)))
+                BasicText(it, Modifier.padding(top = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 19.5.sp, color = c.textDim.copy(alpha = 0.85f)))
             }
         }
         r.seerr?.let { x ->
@@ -616,7 +644,16 @@ fun HitRow(r: SRow, onClick: () -> Unit, onAdd: () -> Unit) {
     }
 }
 
-/** „2014 · ★ 8,7“ */
+/** Treffer nebeneinander (breite Fenster) */
+@Composable
+private fun HitRows(l: List<SRow>, cols: Int, onRow: (SRow) -> Unit, onAdd: (SRow) -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        l.forEach { r -> Box(Modifier.weight(1f)) { HitRow(r, { onRow(r) }, { onAdd(r) }) } }
+        repeat(cols - l.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
+
+/** „2014 · ★ 8.7“ */
 @Composable
 private fun MetaLine(r: SRow, modifier: Modifier) {
     val c = Rs.colors
@@ -644,25 +681,46 @@ private fun RecentRow(t: String, onClick: () -> Unit, onForget: () -> Unit) {
     }
 }
 
-/** Stöbern: große Farbkacheln nur mit dem Namen des Genres (zwei je Zeile) */
+/** zuletzt gesucht, breit: Kapsel mit × */
+@Composable
+private fun RecentPill(t: String, onClick: () -> Unit, onForget: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.height(40.dp).clip(CircleShape).background(c.surface).rsPressable(onClick).padding(start = 18.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText(t, Rs.type.body, c.text.copy(alpha = 0.9f))
+        Box(Modifier.size(34.dp).clip(CircleShape).rsPressable(onForget), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, "„$t“ vergessen", tint = c.textDim.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
+/** Stöbern: je Genre ein Bild aus der eigenen Bibliothek, abgedunkelt, darauf der Name (Handy zwei je Zeile, breit vier) */
 @Composable
 private fun BrowseGrid(list: List<Browse>?, onBrowse: (Browse) -> Unit, modifier: Modifier) {
     if (list != null && list.isEmpty()) return
     val c = Rs.colors
+    val cols = if (Rs.layout.wide) 4 else 2
+    val gap = if (Rs.layout.wide) 16.dp else 12.dp
     Column(modifier) {
         Head("Stöbern", null, Modifier.padding(top = 10.dp, bottom = 12.dp))
-        val tiles = list?.take(8)
-        (0 until 4).forEach { row ->
-            Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                (0 until 2).forEach { col ->
-                    val g = tiles?.getOrNull(row * 2 + col)
-                    val mod = Modifier.weight(1f).height(76.dp).clip(RoundedCornerShape(14.dp))
-                    if (g == null) Box(mod.background(if (tiles == null) c.surface else Color.Transparent))
+        val tiles = list?.take(if (Rs.layout.wide) 12 else 8)
+        (0 until ((tiles?.size ?: 8) + cols - 1) / cols).forEach { row ->
+            Row(Modifier.padding(bottom = gap), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                (0 until cols).forEach { col ->
+                    val g = tiles?.getOrNull(row * cols + col)
+                    val mod = Modifier.weight(1f).aspectRatio(if (Rs.layout.wide) 2.1f else 1.9f).clip(RsShapes.card)
+                    if (g == null) Box(if (tiles == null) mod.background(c.surface) else mod)
                     else Box(
-                        mod.background(Color(g.color)).rsPressable { onBrowse(g) }.padding(horizontal = 14.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.BottomStart,
+                        // Grund: die Farbe des Genres, stark gedämpft – bis das Bild da ist, und falls es keins gibt
+                        mod.background(androidx.compose.ui.graphics.lerp(c.surface, Color(g.color), 0.32f)).rsPressable { onBrowse(g) },
                     ) {
-                        BasicText(g.name, maxLines = 2, style = TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Start))
+                        if (g.image != null) {
+                            RsImage(g.image, Modifier.fillMaxSize(), ground = false)
+                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 0.4f to Color.Black.copy(alpha = 0.22f), 1f to Color.Black.copy(alpha = 0.64f))))
+                        }
+                        BasicText(
+                            g.name, Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 11.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontFamily = RsFont.family, fontSize = if (Rs.layout.wide) 19.sp else 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                        )
                     }
                 }
             }

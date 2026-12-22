@@ -1,10 +1,16 @@
 package at.romeserver.nativ.feature.library
 
+import androidx.compose.ui.unit.sp
+import at.romeserver.nativ.design.rsPressable
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -94,7 +100,10 @@ fun LibraryRoute(graph: AppGraph, route: Route.Library, open: (Route) -> Unit, b
 fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, onCard: (MediaCard) -> Unit, back: () -> Unit) {
     val c = Rs.colors
     var unseen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    val shown = androidx.compose.runtime.remember(st.items, unseen) { if (unseen) st.items.filter { !it.played } else st.items }
+    var genre by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    // die häufigsten zuerst; Genres mit nur einem Titel helfen beim Suchen nicht
+    val genres = androidx.compose.runtime.remember(st.items) { st.items.flatMap { it.genres }.groupingBy { it }.eachCount().filter { it.value > 1 }.entries.sortedByDescending { it.value }.map { it.key } }
+    val shown = androidx.compose.runtime.remember(st.items, unseen, genre) { st.items.filter { (!unseen || !it.played) && (genre == null || genre in it.genres) } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyVerticalGrid(
@@ -111,17 +120,52 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
                     Spacer(Modifier.width(14.dp))
                     Column {
                         RsText(title, Rs.type.pageTitle, c.text)
-                        if (!st.loading) RsText(if (unseen) "${shown.size} von ${st.items.size} Titeln" else "${st.items.size} Titel", Rs.type.cardSub, c.textDim)
+                        if (!st.loading) RsText(if (shown.size != st.items.size) "${shown.size} von ${st.items.size} Titeln" else "${st.items.size} Titel", Rs.type.cardSub, c.textDim)
                     }
                 }
-                Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Ungesehen", unseen) { unseen = !unseen }
-                    Box(Modifier.align(Alignment.CenterVertically).width(1.dp).height(20.dp).background(c.border))
-                    SORTS.forEach { (k, l) -> Chip(l, st.sort == k) { onSort(k) } }
+                // was man wählt, steht im Knopf – so passt alles in eine Zeile, ohne dass etwas aus dem Bild läuft
+                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PickPill(if (st.sort == "neu") "Neu" else SORTS.firstOrNull { it.first == st.sort }?.second ?: "A–Z", false, SORTS, st.sort) { onSort(it) }
+                    if (genres.size > 1) PickPill(genre ?: "Genre", genre != null, listOf("" to "Alle Genres") + genres.map { it to it }, genre.orEmpty(), Modifier.weight(1f, fill = false)) { genre = it.ifEmpty { null } }
+                    if (unseen || st.items.any { it.played }) Chip("Ungesehen", unseen) { unseen = !unseen }
                 }
             }
         }
         if (st.loading) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
-        else items(shown, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
+        else if (shown.isEmpty() && st.items.isNotEmpty()) item(key = "leer", span = { GridItemSpan(maxLineSpan) }) {
+            Column(Modifier.fillMaxWidth().padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                RsText("Nichts dabei", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+                RsText("Filter zurücksetzen", Rs.type.button, c.accentText, Modifier.padding(top = 6.dp).clip(RsShapes.small).rsPressable { unseen = false; genre = null }.padding(8.dp))
+            }
+        } else items(shown, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
+    }
+}
+
+/** Kapsel mit Auswahl: zeigt, was gilt; Antippen öffnet die Liste. active = es wird gefiltert (getönt wie ein gewählter Chip) */
+@Composable
+private fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>, current: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    val c = Rs.colors
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(modifier) {
+        Row(
+            Modifier.height(36.dp).clip(shape).background(if (active) c.accent.copy(alpha = 0.17f) else c.surface)
+                .border(1.dp, if (active) c.accent.copy(alpha = 0.45f) else Color.Transparent, shape).rsPressable { open = true }.padding(start = 15.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RsText(label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (active) c.accentText else c.text, Modifier.weight(1f, fill = false))
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (active) c.accentText else c.textDim, modifier = Modifier.padding(start = 2.dp).size(20.dp))
+        }
+        // Ecken wie die Karten der App (sonst fast eckig)
+        androidx.compose.material.MaterialTheme(shapes = androidx.compose.material.MaterialTheme.shapes.copy(medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp))) {
+        androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp), modifier = Modifier.background(c.surface2).widthIn(min = 200.dp).heightIn(max = 420.dp)) {
+            options.forEach { (k, l) ->
+                androidx.compose.material.DropdownMenuItem(onClick = { open = false; if (k != current) onPick(k) }) {
+                    RsText(l, Rs.type.body, if (k == current) c.accentText else c.text, Modifier.weight(1f))
+                    if (k == current) Icon(Icons.Rounded.Check, "Gewählt", tint = c.accentText, modifier = Modifier.padding(start = 16.dp).size(19.dp))
+                }
+            }
+        }
+        }
     }
 }

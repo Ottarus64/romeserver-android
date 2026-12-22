@@ -95,6 +95,9 @@ jobs:
           if [ -f "$RUNNER_TEMP/pub.b64" ]; then
             echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakref
             echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakrepo
+          else
+            # ohne Signatur lehnt Flatpak die systemweite Installation ab (Bazaar, GNOME Software) – Knopf weglassen, der Befehl geht
+            sed -i '/<!--sig-->/,/<!--\/sig-->/d' site/index.html
           fi
           # was die App für „Neue Version“ liest (Nummer, Größe, die letzten Änderungen)
           NOTES=$(git log -1 --format=%B | grep -E '^\s*[-•]' | sed 's/^\s*[-•]\s*//' | head -8 | jq -R . | jq -s .)

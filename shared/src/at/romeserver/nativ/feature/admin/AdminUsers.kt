@@ -112,10 +112,10 @@ private fun UserCard(u: AdminUserCard, modifier: Modifier, onClick: () -> Unit) 
         Spacer(Modifier.width(14.dp))
         // Marken unter dem Namen (rechts daneben drängten sie am Handy den Text zusammen)
         Column(Modifier.weight(1f)) {
-            RsText(u.name, Rs.type.button.copy(fontSize = 16.5.sp), if (u.disabled) c.textDim else c.text, maxLines = 1)
+            RsText(u.name, Rs.type.button.copy(fontSize = 17.sp), if (u.disabled) c.textDim else c.text, maxLines = 1)
             RsText(
                 if (u.me) "Du" else ago(u.lastActive)?.let { "Zuletzt aktiv $it" } ?: "Noch nie angemeldet",
-                Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, maxLines = 1,
+                Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1,
             )
             if (u.admin || u.disabled || u.hidden || !u.hasPassword) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (u.admin) Tag("Admin", c.accentText, filled = true)

@@ -121,6 +121,10 @@ fun sheetShape(corner: Dp = 24.dp): androidx.compose.ui.graphics.Shape =
 @Composable
 fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * 1.42f else phone
 
+/** Poster je Zeile in Sammlungen: so groß wie in den Reihen der Detailseiten („Ähnliches“, 160 dp) – am Handy zwei */
+@Composable
+fun setCols(content: Dp): Int = ((content + 12.dp) / (cardDp(160.dp) + 12.dp)).toInt().coerceAtLeast(2)
+
 /** Rand der Raster: Handy wie bisher, breit wie die Reihen */
 @Composable
 fun gridPad(phone: Dp): Dp = if (Rs.layout.wide) Rs.layout.pad else phone

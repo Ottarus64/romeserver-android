@@ -638,8 +638,7 @@ fun DetailContent(
     val textW = if (wide) 940.dp else Dp.Infinity
 
     val long = if (wide) false else rememberLong(d?.overview)
-    // Poster je Zeile (Sammlung) – wie im Raster der Bibliothek
-    val cols = ((at.romeserver.nativ.platform.screenDp().width - (if (wide) Rs.layout.rail else 0.dp) - pad * 2 + 12.dp) / (at.romeserver.nativ.design.gridCell(108.dp) + 12.dp)).toInt().coerceAtLeast(3)
+    val cols = at.romeserver.nativ.design.setCols(at.romeserver.nativ.platform.screenDp().width - (if (wide) Rs.layout.rail else 0.dp) - pad * 2)
     val fit = remember { FitState() }
     // Knöpfe, Fortschritt, Spruch, Beschreibung
     val meta: @Composable () -> Unit = {

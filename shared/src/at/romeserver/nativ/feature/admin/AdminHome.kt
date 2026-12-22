@@ -160,7 +160,7 @@ fun AdminHomeContent(
                 ) { askRestart = true }
             }
 
-            item(key = "pl") { Label("Läuft gerade", end = { if (ov.connected > 0) RsText(if (ov.connected == 1) "1 Gerät verbunden" else "${ov.connected} Geräte verbunden", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim) }) }
+            item(key = "pl") { Label("Läuft gerade", end = { if (ov.connected > 0) RsText(if (ov.connected == 1) "1 Gerät verbunden" else "${ov.connected} Geräte verbunden", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }) }
             if (ov.playing.isEmpty()) item(key = "none") {
                 Panel(pad = 14.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,7 +208,7 @@ fun AdminHomeContent(
 
             if (ov.activity.isNotEmpty()) {
                 item(key = "al") {
-                    Label("Zuletzt", end = { RsText("Alle", Rs.type.cardSub.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.rsPressable { open(Route.AdminLogs()) }) })
+                    Label("Zuletzt", end = { RsText("Alle", Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.rsPressable { open(Route.AdminLogs()) }) })
                 }
                 item(key = "act") { Panel { ov.activity.forEachIndexed { i, a -> ActivityRow(a, last = i == ov.activity.lastIndex) } } }
             }
@@ -236,8 +236,8 @@ private fun Notice(title: String, text: String, action: String?, onAction: () ->
         Icon(Icons.Rounded.Warning, null, tint = Warn, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            RsText(title, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
-            RsText(text, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 3)
+            RsText(title, Rs.type.button.copy(fontSize = 16.sp), c.text)
+            RsText(text, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, maxLines = 3)
         }
         if (action != null) { Spacer(Modifier.width(10.dp)); SmallButton(action, primary = true, onClick = onAction) }
     }
@@ -303,7 +303,7 @@ private fun DiskLine(d: DiskUi, modifier: Modifier = Modifier) {
     val p = if (total > 0) d.used.toFloat() / total else 0f
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom) {
-            RsText(d.label, Rs.type.body.copy(fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f), maxLines = 1)
+            RsText(d.label, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f), maxLines = 1)
             if (total > 0) RsText("${bytes(d.free)} frei von ${bytes(total)}", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
         }
         RsText(d.path, Rs.type.cardSub.copy(fontSize = 12.sp), c.textDim.copy(alpha = 0.8f), maxLines = 1)
@@ -326,10 +326,10 @@ internal fun ActivityRow(a: ActivityUi, last: Boolean) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                RsText(a.name, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp), c.text, maxLines = 2)
+                RsText(a.name, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 19.sp), c.text, maxLines = 2)
                 Row {
-                    RsText(stamp(a.at), Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
-                    if (!a.text.isNullOrBlank()) RsText(" · " + a.text, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim, Modifier.weight(1f, fill = false), maxLines = 1)
+                    RsText(stamp(a.at), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
+                    if (!a.text.isNullOrBlank()) RsText(" · " + a.text, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.weight(1f, fill = false), maxLines = 1)
                 }
             }
         }
@@ -345,7 +345,7 @@ internal fun TextDialog(title: String, text: String?, placeholder: String, ok: S
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
             RsText(title, Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
-            if (text != null) RsText(text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 4)
+            if (text != null) RsText(text, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 4)
             Box(Modifier.padding(top = 14.dp)) { Field(v, { v = it }, placeholder, secret = secret) { if (v.isNotBlank() || secret) onOk(v) } }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 SmallButton("Abbrechen", onClick = onDismiss)

@@ -342,7 +342,7 @@ class LinuxAll : DesktopShots() {
         val cols = at.romeserver.nativ.data.genreColors(g)
         searchPage(at.romeserver.nativ.feature.search.SearchState(
             recent = listOf("dune", "severance", "christopher nolan"),
-            browse = g.mapIndexed { i, n -> at.romeserver.nativ.feature.search.Browse("g$i", n, cols[i]) },
+            browse = g.mapIndexed { i, n -> at.romeserver.nativ.feature.search.Browse("g$i", n, cols[i], "img://${20 + i}") },
         ))
     }
 

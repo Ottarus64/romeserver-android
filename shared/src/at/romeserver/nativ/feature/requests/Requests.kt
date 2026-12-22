@@ -701,7 +701,7 @@ fun WeekHero(x: SeerrItem, modifier: Modifier = Modifier, onOpen: () -> Unit, on
         Column(Modifier.align(Alignment.BottomStart).then(if (wide) Modifier.widthIn(max = 620.dp) else Modifier.fillMaxWidth()).padding(start = if (wide) 32.dp else 18.dp, end = 18.dp, bottom = if (wide) 30.dp else 18.dp)) {
             RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = if (wide) 38.sp else 24.sp, lineHeight = if (wide) 42.sp else 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 2)
             val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString("  ·  ")
-            RsText(meta, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f), Modifier.padding(top = 4.dp), maxLines = 1)
+            RsText(meta, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f), Modifier.padding(top = 4.dp), maxLines = 1)
             if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = if (wide) 15.5.sp else 14.sp, lineHeight = if (wide) 22.sp else 19.sp), androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f), Modifier.padding(top = 10.dp), maxLines = if (wide) 3 else 2)
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 at.romeserver.nativ.design.PlayButton("Anfragen", Icons.Rounded.Add, (if (wide) Modifier.width(220.dp) else Modifier.weight(1f)).height(46.dp), onClick = onRequest)

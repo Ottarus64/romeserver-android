@@ -37,6 +37,8 @@ dependencies {
     implementation(libs.coil.network)
     // org.json ist auf Android eingebaut, am Desktop kommt es als Bibliothek dazu
     implementation("org.json:json:20250517")
+    // das Jellyfin-SDK protokolliert über slf4j, bringt es aber nicht mit – ohne das scheitert schon die Anmeldung
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")
     implementation(libs.jna)
     implementation(libs.lwjgl)
     implementation(libs.lwjgl.egl)
