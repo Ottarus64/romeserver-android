@@ -1,5 +1,7 @@
 package at.romeserver.nativ.feature.library
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -91,6 +93,8 @@ fun LibraryRoute(graph: AppGraph, route: Route.Library, open: (Route) -> Unit, b
 @Composable
 fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, onCard: (MediaCard) -> Unit, back: () -> Unit) {
     val c = Rs.colors
+    var unseen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val shown = androidx.compose.runtime.remember(st.items, unseen) { if (unseen) st.items.filter { !it.played } else st.items }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyVerticalGrid(
@@ -107,15 +111,17 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
                     Spacer(Modifier.width(14.dp))
                     Column {
                         RsText(title, Rs.type.pageTitle, c.text)
-                        if (!st.loading) RsText("${st.items.size} Titel", Rs.type.cardSub, c.textDim)
+                        if (!st.loading) RsText(if (unseen) "${shown.size} von ${st.items.size} Titeln" else "${st.items.size} Titel", Rs.type.cardSub, c.textDim)
                     }
                 }
                 Row(Modifier.padding(top = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Ungesehen", unseen) { unseen = !unseen }
+                    Box(Modifier.align(Alignment.CenterVertically).width(1.dp).height(20.dp).background(c.border))
                     SORTS.forEach { (k, l) -> Chip(l, st.sort == k) { onSort(k) } }
                 }
             }
         }
         if (st.loading) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
-        else items(st.items, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
+        else items(shown, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
     }
 }

@@ -1,5 +1,7 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -82,16 +84,28 @@ fun Modifier.rsPressable(onPress: (() -> Unit)?, onLong: (() -> Unit)?, onClick:
     val wide = Rs.layout.wide
     val hovered by src.collectIsHoveredAsState()
     if (wide && onPress != null) androidx.compose.runtime.LaunchedEffect(hovered) { if (hovered) { kotlinx.coroutines.delay(160); onPress() } }
+    // mit der Tastatur unterwegs (Tab): zeigen, wo man gerade ist – nach einem Mausklick nicht
+    val focused by src.collectIsFocusedAsState()
+    val ring = wide && focused && androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+    val ringColor = Rs.colors.accentText
     val target = when { pressed -> 0.965f; wide && hovered -> 1.025f; else -> 1f }
     val s by animateFloatAsState(target, tween(if (pressed) 90 else 200, easing = RsMotion.standard), label = "press")
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     return this
         .graphicsLayer { scaleX = s; scaleY = s }
+        .then(if (!ring) Modifier else Modifier.drawWithContent {
+            drawContent()
+            val line = 2.5.dp.toPx(); val short = size.minDimension
+            // Runde und Kapseln folgen ihrer Form, Karten bekommen ihre Ecken
+            val r = if (short <= 56.dp.toPx()) short / 2 else 12.dp.toPx()
+            drawRoundRect(ringColor, androidx.compose.ui.geometry.Offset(line / 2, line / 2), androidx.compose.ui.geometry.Size(size.width - line, size.height - line),
+                androidx.compose.ui.geometry.CornerRadius(r), androidx.compose.ui.graphics.drawscope.Stroke(line))
+        })
         .then(if (wide) Modifier.hoverable(src).pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand) else Modifier)
         .then(
-            if (onLong == null) Modifier.clickable(interactionSource = src, indication = null, onClick = onClick)
+            if (onLong == null) Modifier.clickable(interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
             else Modifier.combinedClickable(
-                interactionSource = src, indication = null, onClick = onClick,
+                interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick,
                 onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLong() },
             ),
         )

@@ -484,6 +484,16 @@ class ScreensTest {
         ))
     }
 
+    @Test fun libraryCollection() = shot("62b-sammlung-bibliothek") {
+        DetailContent(sammlungState, "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test fun libraryCollectionLower() = shot("62c-sammlung-fehlt", act = {
+        rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 150f), center.copy(y = top + 150f), 500) }
+    }) {
+        DetailContent(sammlungState, "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
     @Test fun seerrCollection() = shot("62-sammlung") {
         at.romeserver.nativ.feature.requests.SeerrCollectionContent(
             "Dune – Die Sammlung", "img://6", "img://22",

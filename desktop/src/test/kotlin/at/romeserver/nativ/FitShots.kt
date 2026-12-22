@@ -28,6 +28,10 @@ class FitShots : DesktopShots() {
     @Test fun kurz() = d("p05-kurzer-text", movie.copy(tagline = null, overview = "Ein kurzer Text."))
     @Test fun serie() = d("p06-serie", series.copy(overview = text))
 
+    @Test fun sammlungKlein() = shot("p07-sammlung", w = 900, h = 3600, scale = 2f) { CompositionLocalProvider(LocalLayout provides RsLayout.Phone) { DetailContent(sammlungState, "", null, {}, {}, {}, {}, {}, {}, {}) } }
+    @Test fun sammlungBreit() = shot("p08-sammlung-breit", w = 1920, h = 1500) { DetailContent(sammlungState, "", null, {}, {}, {}, {}, {}, {}, {}) }
+    @Test fun bibliothek() = phone("p09-bibliothek") { at.romeserver.nativ.feature.library.LibraryContent("Filme", at.romeserver.nativ.feature.library.LibraryState(items = sammlung.members!!, loading = false), {}, {}, {}) }
+
     /** alle zwölf Stimmungen: Knopf, Schrift, Nebenknopf */
     @Test fun stimmungen() = shot("p10-stimmungen", w = 900, h = 1500, scale = 2f) {
         val base = at.romeserver.nativ.design.Rs.colors

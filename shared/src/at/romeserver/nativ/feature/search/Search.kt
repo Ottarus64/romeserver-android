@@ -536,7 +536,7 @@ private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Mo
                         BasicText("  ·  ", style = st)
                         Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
-                        BasicText(String.format(java.util.Locale.GERMAN, "%.1f", v), style = st)
+                        BasicText(String.format(java.util.Locale.US, "%.1f", v), style = st)
                     }
                 }
             }
@@ -628,7 +628,7 @@ private fun MetaLine(r: SRow, modifier: Modifier) {
             if (r.line != null) BasicText("  ·  ", style = st.copy(color = c.textDim.copy(alpha = 0.6f)))
             Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(3.dp))
-            BasicText(String.format(java.util.Locale.GERMAN, "%.1f", v), style = st)
+            BasicText(String.format(java.util.Locale.US, "%.1f", v), style = st)
         }
     }
 }

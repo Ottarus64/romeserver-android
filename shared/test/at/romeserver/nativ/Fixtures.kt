@@ -462,3 +462,14 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
         }
     },
 )
+
+/** Sammlung der Bibliothek: vier Filme da, zwei fehlen (einer davon schon angefragt) */
+internal val sammlung = movie.copy(
+    id = "bs1", kind = Kind.OTHER, title = "Dune Filmreihe", tagline = null, progress = null, remainMin = null, media = null, liked = false, people = emptyList(), genres = null,
+    meta = listOf(Meta.Text("4 Filme")), overview = "Die Saga um Paul Atreides und den Wüstenplaneten Arrakis.", seen = 1, total = 4, setId = 9, memberTmdb = setOf(1001, 1002, 1003, 1004),
+    members = listOf("Der Wüstenplanet" to "1984", "Dune" to "2021", "Dune: Part Two" to "2024", "Children of Dune" to "2003").mapIndexed { i, (t, y) ->
+        MediaCard("bm$i", t, y, "img://${i + 3}", kind = Kind.MOVIE, played = i == 0)
+    },
+)
+internal val sammlungState = DetailState(detail = sammlung, reihe = at.romeserver.nativ.data.SeerrCollection(9, "Dune Filmreihe",
+    teile = listOf(si(1, "Der Wüstenplanet", st = "verfuegbar", y = "1984"), si(2, "Dune", y = "2021"), si(5, "Dune: Part Three", y = "2026"), si(6, "Dune Messiah", st = "angefragt", y = "2027"))))

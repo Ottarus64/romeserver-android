@@ -1,5 +1,7 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.layout
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
@@ -69,7 +71,7 @@ fun MetaRow(meta: List<Meta>, modifier: Modifier = Modifier, color: Color = Rs.c
                 is Meta.Stars -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Star, null, tint = Color(0xFFF5C518), modifier = Modifier.size((size + 2).dp))
                     Spacer(Modifier.width(4.dp))
-                    BasicText(String.format(Locale.GERMANY, "%.1f", m.value), style = st)
+                    BasicText(String.format(Locale.US, "%.1f", m.value), style = st)
                 }
                 is Meta.Critics -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size((size - 2).dp).clip(CircleShape).background(if (m.percent >= 60) Color(0xFFFA320A) else Color(0xFF0AC855)))
@@ -307,7 +309,7 @@ fun RsSwitch(on: Boolean, enabled: Boolean = true) {
     val c = Rs.colors
     val x by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(200, easing = RsMotion.standard), label = "schalter")
     Box(
-        Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.width(48.dp).height(28.dp).clip(CircleShape)
+        Modifier.semantics { stateDescription = if (on) "An" else "Aus" }.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.width(48.dp).height(28.dp).clip(CircleShape)
             .background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4E59), c.accentFill, x)),
     ) { Box(Modifier.offset(x = 3.dp + 20.dp * x, y = 3.dp).size(22.dp).clip(CircleShape).background(Color.White)) }
 }

@@ -108,7 +108,7 @@ fun StatusPill(status: String, modifier: Modifier = Modifier, text: String? = nu
 }
 
 /** Bewertung kurz („★ 7,3“) – erst ab ein paar Stimmen aussagekräftig */
-fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { "★ " + String.format(java.util.Locale.GERMAN, "%.1f", it) }
+fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }
 
 /** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links, darunter Titel und Jahr */
 @Composable

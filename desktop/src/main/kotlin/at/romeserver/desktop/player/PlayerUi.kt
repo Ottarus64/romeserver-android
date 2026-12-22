@@ -1,5 +1,6 @@
 package at.romeserver.desktop.player
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -31,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,24 +312,11 @@ internal fun PlayerScreen(
             }
         }
 
-        // Abschnitt überspringen: füllt sich in 12 s mit der Akzentfarbe, dann geht der Knopf (mit der Bedienung wieder da)
+        // Abschnitt überspringen (Intro, Rückblick …)
         val skip = segment?.takeIf { !outroNext && mode == SkipMode.KNOPF }
-        val drain = remember(skip?.startMs) { Animatable(0f) }
-        LaunchedEffect(skip?.startMs) { if (skip != null) drain.animateTo(1f, tween(12_000, easing = LinearEasing)) }
-        AnimatedVisibility(skip != null && (drain.value < 1f || controls), Modifier.align(Alignment.BottomEnd), enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
-            val s = skip ?: return@AnimatedVisibility
-            val accent = Rs.colors.accentFill
-            Row(
-                Modifier.padding(end = 36.dp, bottom = if (controls) 150.dp else 48.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xD9282A30))
-                    .drawBehind { drawRect(accent, size = Size(size.width * (if (controls) 1f else drain.value), size.height)) }
-                    .rsPressable { ctl.seek(s.endMs) }.padding(start = 18.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(6.dp))
-                RsText(s.label, Rs.type.button, Color.White)
-            }
-        }
+        at.romeserver.nativ.player.SkipButton(
+            skip?.let { it.startMs to it.label }, controls, low = 48.dp, high = 150.dp, Modifier.align(Alignment.BottomEnd), inner = Modifier.padding(end = 36.dp),
+        ) { skip?.let { ctl.seek(it.endMs) } }
 
         menu?.let { m -> MenuCard(ctl, m, pos) { menu = null; poke++; runCatching { focus.requestFocus() } } }
 
@@ -471,7 +458,6 @@ private fun Controls(
                 Spacer(Modifier.width(10.dp))
                 VolumeControl(ctl, onVolume)
                 Spacer(Modifier.weight(1f))
-                if (ctl.next != null) Round(Icons.Rounded.SkipNext, "Nächste Folge (N)", 46, onClick = ctl::playNext)
                 Round(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (full) "Vollbild beenden (F)" else "Vollbild (F)", 46, bg = false, onClick = onFull)
             }
         }

@@ -341,7 +341,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                             "imdb" -> {
                                 val its = imdbTop(api, uid, prefs)
                                 if (its.isEmpty()) null else HomeSection(k, "Von Kritikern empfohlen", CardStyle.RANK, its.map { i ->
-                                    posterCard(api, i).let { c -> c.copy(subtitle = listOfNotNull(c.subtitle, i.communityRating?.let { "★ " + String.format(java.util.Locale.GERMANY, "%.1f", it) }).joinToString(" · ")) }
+                                    posterCard(api, i).let { c -> c.copy(subtitle = listOfNotNull(c.subtitle, i.communityRating?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString(" · ")) }
                                 }, caption = "IMDb Top 250")
                             }
                             else -> null
@@ -556,6 +556,13 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
             val kind = kindOf(i)
             val ss = if (kind == Kind.SERIES) seasons.await() else { seasons.cancel(); emptyList() }
             val nx = if (kind == Kind.SERIES) next.await() else { next.cancel(); null }
+            // Sammlung: gleich mit dem, was darin liegt – die Seite steht dann beim ersten Bild vollständig
+            val parts = if (i.type == BaseItemKind.BOX_SET) runCatching {
+                api.itemsApi.getItems(GetItemsRequest(
+                    userId = uid, parentId = iid, fields = listOf(ItemFields.PROVIDER_IDS), sortBy = listOf(ItemSortBy.PREMIERE_DATE, ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME),
+                    sortOrder = listOf(SortOrder.ASCENDING), enableTotalRecordCount = false,
+                )).content.items.orEmpty()
+            }.getOrDefault(emptyList()) else null
             val start = nx?.seasonId?.let { sid -> ss.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 } ?: 0
             // Bild: eigenes, sonst das der Serie (Folgen)
             val bdId = if (i.backdropImageTags.isNullOrEmpty()) i.parentBackdropItemId else i.id
@@ -576,7 +583,11 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 backdropUrl = if (bdId != null && bdTag != null) img(api, bdId, ImageType.BACKDROP, bdTag, 1280) else null,
                 logoUrl = logo,
                 posterUrl = poster,
-                meta = detailMeta(i),
+                meta = parts?.takeIf { it.isNotEmpty() }?.let { l -> listOf(Meta.Text(countText(l))) }.orEmpty() + detailMeta(i),
+                members = parts?.map { posterCard(api, it) },
+                memberTmdb = parts.orEmpty().mapNotNull { pid(it, "Tmdb") }.toSet(),
+                // eigene Nummer der Sammlung; sonst die Reihe, zu der alle Filme darin gehören (eine selbst gemischte Sammlung hat keine)
+                setId = parts?.let { l -> pid(i, "Tmdb") ?: l.filter { it.type == BaseItemKind.MOVIE }.takeIf { it.size > 1 }?.map { pid(it, "TmdbCollection") }?.distinct()?.singleOrNull() },
                 tagline = i.taglines?.firstOrNull()?.ifBlank { null },
                 overview = i.overview?.ifBlank { null },
                 genres = i.genres?.take(4)?.joinToString(" • ")?.ifEmpty { null },
@@ -616,11 +627,11 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 },
                 startSeason = start,
                 // Serie: Folgen zählen (ohne Specials); dazu womit es weitergeht und – wenn angefangen – wie viel noch fehlt
-                seen = ss.filter { (it.indexNumber ?: 1) > 0 }.let { l ->
+                seen = parts?.takeIf { it.isNotEmpty() }?.count { it.userData?.played == true } ?: ss.filter { (it.indexNumber ?: 1) > 0 }.let { l ->
                     val all = l.sumOf { it.childCount ?: 0 }
                     if (all > 0) all - l.sumOf { it.userData?.unplayedItemCount ?: (it.childCount ?: 0) } else null
                 }?.coerceAtLeast(0),
-                total = ss.filter { (it.indexNumber ?: 1) > 0 }.sumOf { it.childCount ?: 0 }.takeIf { it > 0 },
+                total = parts?.size?.takeIf { it > 0 } ?: ss.filter { (it.indexNumber ?: 1) > 0 }.sumOf { it.childCount ?: 0 }.takeIf { it > 0 },
                 nextLabel = nx?.let { e -> val sn = e.parentIndexNumber; val en = e.indexNumber; if (sn != null && en != null) "S$sn:E$en" else e.name },
                 remainMin = (if (kind == Kind.SERIES) nx else i)?.let { x ->
                     val pos = x.userData?.playbackPositionTicks ?: 0L
@@ -1079,7 +1090,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 add(mapOf("eac3" to "DD+", "ac3" to "DD", "truehd" to "TrueHD", "dts" to "DTS", "aac" to "AAC", "flac" to "FLAC", "opus" to "Opus", "mp3" to "MP3")[ac] ?: ac.uppercase())
                 audio.channels?.let { ch -> add(when { ch >= 8 -> "7.1"; ch >= 6 -> "5.1"; ch == 2 -> "Stereo"; ch == 1 -> "Mono"; else -> "$ch Kan." }) }
             }
-            src?.bitrate?.let { add(String.format(java.util.Locale.GERMANY, "%.1f Mbps", it / 1e6)) }
+            src?.bitrate?.let { add(String.format(java.util.Locale.GERMANY, "%.1f Mbit/s", it / 1e6)) }
             if (subs.isNotEmpty()) add("UT")
             src?.size?.let { b -> add(if (b >= 1_073_741_824L) String.format(java.util.Locale.GERMANY, "%.1f GB", b / 1_073_741_824.0) else "${b / 1_048_576} MB") }
         }.filter { it.isNotBlank() }
@@ -1092,7 +1103,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
             seriesName = i.seriesName.orEmpty(),
             seasonId = i.seasonId?.toString(),
             seasonName = i.seasonName,
-            code = if (sn != null && en != null) "S%02dE%02d".format(sn, en) else "",
+            code = if (sn != null && en != null) "S$sn:E$en" else "",
             still = episodeCard(api, i).imageUrl,
             clock = ticks.takeIf { it > 0 }?.let { t -> val sec = t / 10_000_000; val h = sec / 3600; val m = sec % 3600 / 60; if (h > 0) "%d:%02d:%02d".format(h, m, sec % 60) else "%d:%02d".format(m, sec % 60) },
             date = i.premiereDate?.let { "%02d.%02d.%d".format(it.dayOfMonth, it.monthValue, it.year) },
@@ -1360,6 +1371,18 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
         logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
     )
+
+    private fun pid(i: BaseItemDto, key: String) = i.providerIds?.entries?.firstOrNull { it.key.equals(key, true) }?.value?.toIntOrNull()
+
+    /** „3 Filme“, „2 Serien“, „5 Titel“ */
+    private fun countText(l: List<BaseItemDto>): String {
+        val n = l.size
+        return when {
+            l.all { it.type == BaseItemKind.MOVIE } -> if (n == 1) "1 Film" else "$n Filme"
+            l.all { it.type == BaseItemKind.SERIES } -> if (n == 1) "1 Serie" else "$n Serien"
+            else -> "$n Titel"
+        }
+    }
 
     private fun kindOf(i: BaseItemDto) = when (i.type) {
         BaseItemKind.MOVIE -> Kind.MOVIE

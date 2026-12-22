@@ -949,7 +949,7 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
                                 if (p == "★") {
                                     Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(12.dp))
                                     Spacer(Modifier.width(3.dp))
-                                    BasicText(String.format(java.util.Locale.GERMAN, "%.1f", e.wert), style = st)
+                                    BasicText(String.format(java.util.Locale.US, "%.1f", e.wert), style = st)
                                 } else BasicText(p, style = st)
                             }
                         }

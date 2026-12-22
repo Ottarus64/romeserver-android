@@ -167,6 +167,11 @@ data class Detail(
     /** Serie: gesehene und alle Folgen (ohne Specials) – Text unter der Leiste */
     val seen: Int? = null,
     val total: Int? = null,
+    /** Sammlung (Filmreihe): was darin liegt, nach Erscheinen – sonst null */
+    val members: List<MediaCard>? = null,
+    /** TMDB-Nummern dazu (so erkennt die Seite, welche Teile noch fehlen) und die Nummer der Reihe selbst */
+    val memberTmdb: Set<Int> = emptySet(),
+    val setId: Int? = null,
     /** Serie: womit es weitergeht („S27:E3“); Film/Folge/nächste Folge: restliche Minuten, wenn angefangen */
     val nextLabel: String? = null,
     val remainMin: Int? = null,

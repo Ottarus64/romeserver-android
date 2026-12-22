@@ -131,7 +131,7 @@ fun SeerrCollectionContent(
     val free = parts.filter { it.status.isEmpty() }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
         // Raster wie in der Bibliothek (Kopf randlos, Poster mit Rand): Zeilen selbst gebaut
-        val cols = ((maxWidth - 30.dp + 12.dp) / (108.dp + 12.dp)).toInt().coerceAtLeast(3)
+        val cols = ((maxWidth - 30.dp + 12.dp) / (at.romeserver.nativ.design.gridCell(108.dp) + 12.dp)).toInt().coerceAtLeast(3)
         androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             item(key = "hero") {
                 Column {

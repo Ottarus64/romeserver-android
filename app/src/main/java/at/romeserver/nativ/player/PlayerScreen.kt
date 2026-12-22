@@ -1,5 +1,6 @@
 package at.romeserver.nativ.player
 
+import androidx.compose.foundation.layout.offset
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -559,34 +559,12 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
             )
         }
 
-        // Abschnitt überspringen (Intro, Rückblick …) wie in der bisherigen App: dunkles Glas, das sich in 12 s von links nach
-        // rechts mit der Akzentfarbe füllt – ist es voll, geht der Knopf. Mit der Steuerung (Tippen) ist er wieder da, dann voll.
+        // Abschnitt überspringen (Intro, Rückblick …)
         val skip = segment?.takeIf { !outroNext && !locked && mode == SkipMode.KNOPF }
-        val drain = remember(skip?.startMs) { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(skip?.startMs) {
-            if (skip != null) drain.animateTo(1f, tween(12_000, easing = androidx.compose.animation.core.LinearEasing))
-        }
-        val skipShown = skip != null && (drain.value < 1f || controls)
-        AnimatedVisibility(skipShown, Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = uiDim }, enter = fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.94f), exit = fadeOut(tween(260))) {
-            val s = skip ?: return@AnimatedVisibility
-            val accent = Rs.colors.accentFill
-            Row(
-                Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp, bottom = if (controls) 116.dp else 36.dp)
-                    .clip(RoundedCornerShape(22.dp))
-                    // Grund: dunkles Glas; darüber füllt sich die Akzentfarbe von links nach rechts
-                    .background(Color(0xD9282A30))
-                    .drawBehind {
-                        val f = if (controls) 1f else drain.value
-                        drawRect(accent, size = androidx.compose.ui.geometry.Size(size.width * f, size.height))
-                    }
-                    .rsPressable { ctl.seek(s.endMs) }.padding(start = 16.dp, end = 20.dp, top = 11.dp, bottom = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(6.dp))
-                RsText(s.label, Rs.type.button, Color.White)
-            }
-        }
+        SkipButton(
+            skip?.let { it.startMs to it.label }, controls, low = 36.dp, high = 116.dp, Modifier.align(Alignment.BottomEnd).graphicsLayer { alpha = uiDim },
+            inner = Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(end = 28.dp),
+        ) { skip?.let { ctl.seek(it.endMs) } }
 
         // Kinomodus: das Intro ist nur wenige Sekunden lang – kein eigener Knopf zum Überspringen
         // gedrückt halten: kleiner Hinweis „2×“ oben
@@ -762,7 +740,6 @@ fun Controls(
                 Round(Icons.Outlined.Info, "Infos zur Wiedergabe", 44, bg = false, onClick = onInfo)
                 Spacer(Modifier.weight(1f))
                 // nächste Folge: nur das Zeichen, auf ruhiger Fläche
-                if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 44, onClick = onNext)
             }
         }
     }

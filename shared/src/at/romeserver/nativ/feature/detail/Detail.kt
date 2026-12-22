@@ -1,5 +1,8 @@
 package at.romeserver.nativ.feature.detail
 
+import at.romeserver.nativ.feature.requests.ref
+import at.romeserver.nativ.feature.requests.route
+import kotlinx.coroutines.flow.first
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -119,8 +122,30 @@ data class DetailState(
     val arrRemove: String? = null,
     /** Admin am Server: „Angaben aktualisieren“ und „Neu zuordnen“ im ⋮-Menü */
     val admin: Boolean = false,
+    /** Sammlung: die ganze Reihe bei Seerr (für „Fehlt noch“); asking = wird gerade angefragt */
+    val reihe: at.romeserver.nativ.data.SeerrCollection? = null,
+    val asking: Boolean = false,
 )
 
+/** Teile der Reihe, die nicht in der Bibliothek sind */
+internal fun DetailState.missing(): List<at.romeserver.nativ.data.SeerrItem> {
+    val d = detail ?: return emptyList()
+    val mine = d.members.orEmpty().map { it.id.replace("-", "") }.toSet()
+    return reihe?.teile.orEmpty().filter { it.tmdb !in d.memberTmdb && it.jf?.replace("-", "") !in mine && it.status != "verfuegbar" }
+}
+
+
+/** Was da ist: der Inhalt der Sammlung, dazu Teile der Reihe, die zwar in der Bibliothek, aber nicht in dieser Sammlung liegen */
+internal fun DetailState.owned(): List<MediaCard> {
+    val d = detail ?: return emptyList()
+    val m = d.members.orEmpty()
+    val mine = m.map { it.id.replace("-", "") }.toSet()
+    return m + reihe?.teile.orEmpty().mapNotNull { x ->
+        val jf = x.jf ?: return@mapNotNull null
+        if (x.status != "verfuegbar" || x.tmdb in d.memberTmdb || jf.replace("-", "") in mine) null
+        else MediaCard(jf, x.titel, x.jahr, x.poster, kind = Kind.MOVIE)
+    }
+}
 
 class DetailViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
     private val _state = MutableStateFlow(DetailState(view = if (graph.prefs.getString("rs-ep-view", "reihe") == "liste") EpView.LISTE else EpView.REIHE))
@@ -183,6 +208,40 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         _state.value = _state.value.copy(detail = d, season = d.startSeason, error = null)
         d.seasons.getOrNull(d.startSeason)?.let { loadSeason(it.id) }
         checkArr(d)
+        loadReihe(d)
+    }
+
+    /** Sammlung: welche Teile gibt es insgesamt? (nur mit Seerr) */
+    private fun loadReihe(d: Detail) {
+        val set = d.setId ?: return
+        val path = "/seerr/sammlung/$set"
+        graph.rs.peek<at.romeserver.nativ.data.SeerrCollection>(path)?.first?.let { _state.value = _state.value.copy(reihe = it) }
+        viewModelScope.launch {
+            if (graph.rs.me.value == null) kotlinx.coroutines.withTimeoutOrNull(8_000) { graph.rs.me.first { it != null } }
+            if (graph.rs.me.value?.dienste?.seerr != true) return@launch
+            runCatching { graph.rs.get<at.romeserver.nativ.data.SeerrCollection>(path) }.onSuccess { _state.value = _state.value.copy(reihe = it) }
+        }
+    }
+
+    /** alle fehlenden Teile anfragen, einen nach dem anderen */
+    fun requestMissing(toast: (at.romeserver.nativ.design.Toast) -> Unit) {
+        val d = _state.value.detail ?: return
+        if (_state.value.asking) return
+        val todo = _state.value.missing().filter { it.status.isEmpty() }
+        if (todo.isEmpty()) return
+        _state.value = _state.value.copy(asking = true)
+        viewModelScope.launch {
+            var ok = 0; var why: String? = null
+            for (x in todo) runCatching { graph.rs.send<at.romeserver.nativ.data.RsOk>("POST", "/seerr/anfrage", mapOf("art" to "film", "tmdb" to x.tmdb)) }
+                .onSuccess { ok++ }.onFailure { e -> why = e.message ?: "Seerr antwortet gerade nicht" }
+            graph.rs.dirty()
+            _state.value = _state.value.copy(asking = false)
+            toast(at.romeserver.nativ.design.Toast(listOfNotNull(
+                if (ok > 0) (if (ok == 1) "1 Film angefragt" else "$ok Filme angefragt") else null,
+                why?.let { "${todo.size - ok} nicht möglich: $it" },
+            ).joinToString(" · ")))
+            loadReihe(d)
+        }
     }
 
     private fun load() {
@@ -453,7 +512,14 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     DetailContent(
         st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
         onBack = back,
-        onPlay = { open(Route.Player(route.id)) },
+        // Sammlung: der angefangene oder erste ungesehene Teil (die Sammlung selbst lässt sich nicht abspielen)
+        onPlay = {
+            val m = raw.detail?.members
+            if (m == null) open(Route.Player(route.id))
+            else (m.firstOrNull { it.progress != null } ?: m.firstOrNull { !it.played } ?: m.firstOrNull())?.let { open(Route.Player(it.id)) }
+        },
+        onSeerr = { open(it.ref().route()) },
+        onRequestMissing = { vm.requestMissing(toast) },
         onFromStart = { open(Route.Player(route.id, fromStart = true)) },
         onShuffle = {
             val s = graph.sessions.session.value
@@ -530,6 +596,9 @@ fun DetailContent(
     onEpisode: (EpisodeCard) -> Unit,
     onCard: (MediaCard) -> Unit,
     onHome: () -> Unit = {},
+    /** Sammlung: fehlender Teil angetippt / alle fehlenden anfragen */
+    onSeerr: (at.romeserver.nativ.data.SeerrItem) -> Unit = {},
+    onRequestMissing: () -> Unit = {},
     avatarUrl: String? = null,
     userInitial: String = "",
     onTrailer: (String) -> Unit = {},
@@ -569,6 +638,8 @@ fun DetailContent(
     val textW = if (wide) 940.dp else Dp.Infinity
 
     val long = if (wide) false else rememberLong(d?.overview)
+    // Poster je Zeile (Sammlung) – wie im Raster der Bibliothek
+    val cols = ((at.romeserver.nativ.platform.screenDp().width - (if (wide) Rs.layout.rail else 0.dp) - pad * 2 + 12.dp) / (at.romeserver.nativ.design.gridCell(108.dp) + 12.dp)).toInt().coerceAtLeast(3)
     val fit = remember { FitState() }
     // Knöpfe, Fortschritt, Spruch, Beschreibung
     val meta: @Composable () -> Unit = {
@@ -639,6 +710,24 @@ fun DetailContent(
                 }
                 item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
+            // Sammlung: was da ist, darunter was noch fehlt
+            if (d.members != null) {
+                val m = st.owned()
+                val gone = st.missing()
+                if (m.isEmpty() && gone.isEmpty()) item(key = "leer") {
+                    RsText("In dieser Sammlung ist noch nichts.", Rs.type.body, c.textDim, Modifier.padding(start = pad, end = pad, bottom = 30.dp), maxLines = 2)
+                }
+                gridRows("da", if (gone.isEmpty()) null else "In deiner Bibliothek", null, m, cols, pad) { x, w -> at.romeserver.nativ.design.PosterCard(x, w) { onCard(x) } }
+                val free = gone.count { it.status.isEmpty() }
+                gridRows(
+                    "fehlt", "Fehlt noch",
+                    if (free == 0) null else ({
+                        at.romeserver.nativ.feature.requests.SmallButton(if (st.asking) "Wird angefragt …" else if (free == 1) "Anfragen" else "Alle $free anfragen", primary = true) { onRequestMissing() }
+                    }),
+                    gone, cols, pad,
+                ) { x, w -> at.romeserver.nativ.feature.requests.SeerrCard(x, w, showKind = false) { onSeerr(x) } }
+                item(key = "nach-sammlung") { Spacer(Modifier.height(30.dp)) }
+            }
             // Medieninfo gleich unter der Beschreibung (Filme/Folgen) – auf einen Blick, was die Datei kann
             d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(bottom = 34.dp)) } }
             val fade = Modifier
@@ -660,6 +749,28 @@ fun DetailContent(
 @Composable
 fun detailPosterTop(screenH: Dp): Dp =
     if (Rs.layout.wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+
+/** Poster-Raster als Zeilen einer Liste, mit Überschrift und (wahlweise) Knopf rechts */
+private fun <T> androidx.compose.foundation.lazy.LazyListScope.gridRows(
+    key: String, title: String?, end: (@Composable () -> Unit)?, all: List<T>, cols: Int, pad: Dp, card: @Composable (T, Dp) -> Unit,
+) {
+    if (all.isEmpty()) return
+    if (title != null) item(key = "$key-kopf") {
+        Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = if (key == "fehlt") 34.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText(title, Rs.type.sectionTitle, Rs.colors.text, if (Rs.layout.wide) Modifier else Modifier.weight(1f))
+            if (Rs.layout.wide) Spacer(Modifier.width(18.dp))
+            end?.invoke()
+        }
+    }
+    all.chunked(cols).forEachIndexed { i, row ->
+        item(key = "$key-$i") {
+            Row(Modifier.padding(start = pad, end = pad, top = if (i == 0 && title == null) 0.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { x -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) { card(x, maxWidth) } }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
 
 /** Beschreibung der Detailseiten: vier Zeilen (abgemessen: 17,75 sp / 27 sp) */
 private const val OVERVIEW_LINES = 4
@@ -922,7 +1033,8 @@ private fun Actions(
     val off = at.romeserver.nativ.feature.offline.LocalOffline.current
     val series = d.kind == Kind.SERIES
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        PlayButton(if (d.progress != null) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
+        // leere Sammlung: nichts zum Abspielen
+        if (d.members == null || d.members.isNotEmpty()) PlayButton(if (d.progress != null || d.members?.any { it.progress != null } == true) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
         d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
         // Zufall: Tippen spielt, gedrückt halten wählt „alle“ oder „nur ungesehene“ (Punkt am Zeichen = nur ungesehene)
         if (d.kind == Kind.SERIES) Box {
@@ -972,7 +1084,7 @@ private fun Actions(
     val (left, right) = progressCaption(d)
     if (d.progress != null || left != null) Column(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = 14.dp).fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color.White.copy(alpha = 0.12f))) {
-            val p = d.progress ?: if (series && d.total != null && d.seen != null) d.seen.toFloat() / d.total else 0f
+            val p = d.progress ?: if ((series || d.members != null) && d.total != null && d.seen != null) d.seen.toFloat() / d.total else 0f
             if (p > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
         }
         if (left != null || right != null) Row(Modifier.fillMaxWidth().padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -989,6 +1101,8 @@ private fun progressCaption(d: Detail): Pair<String?, String?> {
         val left = if (d.total != null && d.seen != null && d.seen > 0) "${d.seen} von ${d.total} Folgen gesehen" else null
         val right = d.nextLabel?.takeIf { left != null || d.remainMin != null }?.let { n -> "Weiter mit $n" + (d.remainMin?.let { " · ${rest(it)}" } ?: "") }
         left to right
+    } else if (d.members != null) {
+        (if (d.total != null && d.seen != null && d.seen > 0) (if (d.seen >= d.total) "Alles gesehen" else "${d.seen} von ${d.total} gesehen") else null) to null
     } else (d.remainMin?.let { rest(it).replaceFirstChar(Char::uppercase) }) to null
 }
 
