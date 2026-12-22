@@ -71,7 +71,14 @@ abstract class DesktopShots {
 
     /** ein Foto: [w]×[h] Bildpunkte bei [scale] (1.0 = Full-HD-Monitor ohne Skalierung) */
     protected fun shot(name: String, colors: RsColors = stahl, w: Int = 1920, h: Int = 1080, scale: Float = 1f, content: @Composable () -> Unit) {
-        val scene = ImageComposeScene(w, h, Density(scale)) {
+        // Alles auf dem Testfaden: ohne eigenen Verteiler wachten Animationen nach delay() auf einem fremden Faden auf und
+        // zeichneten gleichzeitig mit – das riss gelegentlich ein Foto ab
+        val queue = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+        val here = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { queue += block }
+        }
+        val drain = { while (true) (queue.poll() ?: break).run() }
+        val scene = ImageComposeScene(w, h, Density(scale), coroutineContext = here) {
             CompositionLocalProvider(
                 at.romeserver.nativ.design.LocalAutoPlay provides false,
                 at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Wide,
@@ -83,7 +90,8 @@ abstract class DesktopShots {
             // Zeit laufen lassen: Bilder kommen asynchron, Einblendungen brauchen ein paar hundert Millisekunden
             var t = 0L
             // jedes Bild gleich freigeben (liegt im nativen Speicher, nicht im Java-Heap)
-            repeat(50) { scene.render(t).close(); t += 25_000_000L; Thread.sleep(4) }
+            repeat(50) { drain(); scene.render(t).close(); t += 25_000_000L; Thread.sleep(4) }
+            drain()
             val img = scene.render(t)
             val dir = File(System.getProperty("rs.shots") ?: "build/shots/linux").apply { mkdirs() }
             File(dir, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)

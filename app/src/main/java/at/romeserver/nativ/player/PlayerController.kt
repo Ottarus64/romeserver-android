@@ -230,7 +230,7 @@ class PlayerController(
 
     val player: ExoPlayer = ExoPlayer.Builder(context, renderers)
         .setTrackSelector(trackSelector)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource, SeekableMkvFactory()))
         // Puffer: nach 1 s Vorrat loslegen (schneller Start, auch über Tailscale), nach einem Hänger aber 4 s sammeln,
         // damit es nicht gleich wieder stockt; bis 2 min vorladen
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(30_000, 120_000, 1_000, 4_000).build())

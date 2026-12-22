@@ -584,7 +584,7 @@ fun MainScaffold(graph: AppGraph) {
                 drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(size.width * x, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.35f, size.height))
             }
         }
-        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = screen.depth == 1 && nav.tab == Tab.START && sheet == null)
+        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = (screen.depth == 1 && nav.tab == Tab.START && sheet == null) || nav.top is Route.OnDevice)
         // nach einem Update einmal kurz: „Aktualisiert auf 2.0.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
@@ -614,7 +614,8 @@ fun MainScaffold(graph: AppGraph) {
 /**
  * Verbindungsmeldung oben – nur, wenn es wirklich etwas zu sagen gibt: der Server ist länger weg, oder er ist nach so einer
  * Meldung wieder da. Wechsel Heimnetz ↔ Tailscale, Profilwechsel, kurze Aussetzer und alles, was im Hintergrund passiert,
- * bleiben still (den Weg zeigt das Zeichen am Profilbild). Auf der Startseite zeigt die Seite „offline“ selbst.
+ * bleiben still (den Weg zeigt das Zeichen am Profilbild). Auf der Startseite zeigt die Seite „offline“ selbst, und bei den
+ * Downloads auf dem Gerät ist es egal.
  */
 @Composable
 private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boolean = false) {
@@ -634,6 +635,9 @@ private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boo
                     if (!told) kotlinx.coroutines.delay(2_500)
                     told = true
                     note = why to 3
+                    // einmal sagen genügt – danach zeigt es die rote Wolke am Profilbild, statt dauerhaft über dem Titel zu liegen
+                    kotlinx.coroutines.delay(4_000)
+                    note = null
                 } else {
                     if (told) {
                         told = false
