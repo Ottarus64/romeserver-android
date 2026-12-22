@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.search
 
+import androidx.compose.ui.draw.drawWithCache
 import at.romeserver.nativ.design.RsShapes
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.Dp
@@ -740,7 +741,25 @@ private fun RecentPill(t: String, onClick: () -> Unit, onForget: () -> Unit) {
     }
 }
 
-/** Stöbern: je Genre ein Bild aus der eigenen Bibliothek, abgedunkelt, darauf der Name (Handy zwei je Zeile, breit vier) */
+/**
+ * Bild nur als Motiv in der Farbfläche: ohne eigene Farben und weich eingerechnet – helle Stellen hellen die Kachelfarbe
+ * auf, dunkle dunkeln sie ab. So bleibt jede Kachel klar in ihrer Farbe.
+ */
+private fun Modifier.asMotif(strength: Float): Modifier = drawWithCache {
+    val paint = androidx.compose.ui.graphics.Paint().apply {
+        alpha = strength
+        blendMode = androidx.compose.ui.graphics.BlendMode.Overlay
+        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+    }
+    onDrawWithContent {
+        val cv = drawContext.canvas
+        cv.saveLayer(androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size), paint)
+        drawContent()
+        cv.restore()
+    }
+}
+
+/** Stöbern: Farbkacheln je Genre, darin leise ein Bild aus der eigenen Bibliothek (Handy zwei je Zeile, breit vier) */
 @Composable
 private fun BrowseGrid(list: List<Browse>?, onBrowse: (Browse) -> Unit, modifier: Modifier) {
     if (list != null && list.isEmpty()) return
@@ -757,13 +776,11 @@ private fun BrowseGrid(list: List<Browse>?, onBrowse: (Browse) -> Unit, modifier
                     val mod = Modifier.weight(1f).aspectRatio(if (Rs.layout.wide) 2.1f else 1.9f).clip(RsShapes.card)
                     if (g == null) Box(if (tiles == null) mod.background(c.surface) else mod)
                     else Box(
-                        // Grund: die Farbe des Genres, stark gedämpft – bis das Bild da ist, und falls es keins gibt
-                        mod.background(androidx.compose.ui.graphics.lerp(c.surface, Color(g.color), 0.32f)).rsPressable { onBrowse(g) },
+                        mod.background(Color(g.color)).rsPressable { onBrowse(g) },
                     ) {
-                        if (g.image != null) {
-                            RsImage(g.image, Modifier.fillMaxSize(), ground = false)
-                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.10f), 0.4f to Color.Black.copy(alpha = 0.22f), 1f to Color.Black.copy(alpha = 0.64f))))
-                        }
+                        if (g.image != null) RsImage(g.image, Modifier.fillMaxSize().asMotif(0.33f), ground = false)
+                        // unten eine Spur dunkler: der Name bleibt auch auf Gelb und hellen Bildstellen gut lesbar
+                        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.30f))))
                         BasicText(
                             g.name, Modifier.align(Alignment.BottomStart).padding(horizontal = 14.dp, vertical = 11.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = TextStyle(fontFamily = RsFont.family, fontSize = if (Rs.layout.wide) 19.sp else 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = Color.White),
