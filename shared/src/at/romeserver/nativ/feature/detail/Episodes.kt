@@ -172,7 +172,7 @@ private fun EpisodeImage(e: EpisodeCard, radius: Dp, playSize: Dp, onPlay: () ->
             Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = if (p != null) 11.dp else 8.dp).size(playSize)
                 .shadow(6.dp, CircleShape).clip(CircleShape).background(c.accentFill).rsPressable(onPlay),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(playSize * 0.6f).offset(x = 1.dp)) }
+        ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Rs.colors.onAccent, modifier = Modifier.size(playSize * 0.6f).offset(x = 1.dp)) }
     }
 }
 
@@ -303,7 +303,7 @@ fun SeasonHead(
                     Modifier.align(Alignment.TopStart).padding(top = 3.dp, start = 5.dp).heightIn(min = 28.dp).shadow(4.dp, CircleShape).clip(CircleShape)
                         .background(c.accentFill).padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
-                ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)) }
+                ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Rs.colors.onAccent)) }
             }
         }
         Spacer(Modifier.width(15.dp))

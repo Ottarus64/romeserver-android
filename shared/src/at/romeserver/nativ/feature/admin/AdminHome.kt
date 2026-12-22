@@ -185,19 +185,19 @@ fun AdminHomeContent(
             item(key = "areas") {
                 Label("Verwalten")
                 Panel {
-                    NavLine(Icons.Rounded.Group, Color(0xFF8E6CEF), "Benutzer", ov.users?.let { if (it == 1) "1 Person" else "$it Personen" } ?: "Konten, Passwörter, Rechte") { open(Route.AdminUsers) }
+                    NavLine(Icons.Rounded.Group, at.romeserver.nativ.design.Palette.tile(295), "Benutzer", ov.users?.let { if (it == 1) "1 Person" else "$it Personen" } ?: "Konten, Passwörter, Rechte") { open(Route.AdminUsers) }
                     val scanning = ov.tasksRunning.firstOrNull { it.key == "RefreshLibrary" || it.name.contains("Medienbibliothek") || it.name.contains("Media Library", true) }
                     NavLine(
-                        Icons.Rounded.VideoLibrary, Color(0xFF3E8C5A), "Bibliotheken",
+                        Icons.Rounded.VideoLibrary, at.romeserver.nativ.design.Palette.tile(155), "Bibliotheken",
                         scanning?.let { "Wird eingelesen" + (it.progress?.let { p -> " · ${p.toInt()} %" } ?: "") } ?: ov.libraries?.let { "$it Bibliotheken · einlesen, Ordner" } ?: "Einlesen, Ordner",
                         dot = if (scanning != null) c.accentFill else null,
                     ) { open(Route.AdminLibraries) }
                     NavLine(
-                        Icons.Rounded.Schedule, Color(0xFFB4523A), "Aufgaben",
+                        Icons.Rounded.Schedule, at.romeserver.nativ.design.Palette.tile(32), "Aufgaben",
                         if (ov.tasksRunning.isEmpty()) "Alles ruhig" else ov.tasksRunning.joinToString { it.name }, dot = if (ov.tasksRunning.isNotEmpty()) c.accentFill else null,
                     ) { open(Route.AdminTasks) }
-                    NavLine(Icons.Rounded.ReceiptLong, Color(0xFF3F7FA0), "Protokolle", "Aktivität und Server-Protokolle") { open(Route.AdminLogs()) }
-                    NavLine(Icons.Rounded.Devices, Color(0xFF59609A), "Geräte", ov.devices?.let { if (it == 1) "1 Gerät angemeldet" else "$it Geräte angemeldet" } ?: "Angemeldete Geräte", last = true) { open(Route.AdminDevices) }
+                    NavLine(Icons.Rounded.ReceiptLong, at.romeserver.nativ.design.Palette.tile(235), "Protokolle", "Aktivität und Server-Protokolle") { open(Route.AdminLogs()) }
+                    NavLine(Icons.Rounded.Devices, at.romeserver.nativ.design.Palette.tile(272), "Geräte", ov.devices?.let { if (it == 1) "1 Gerät angemeldet" else "$it Geräte angemeldet" } ?: "Angemeldete Geräte", last = true) { open(Route.AdminDevices) }
                 }
             }
 
@@ -216,8 +216,8 @@ fun AdminHomeContent(
             item(key = "actions") {
                 Label("Server")
                 Panel {
-                    NavLine(Icons.Rounded.Sync, Color(0xFF2F8F8A), "Alle Bibliotheken einlesen", "Neue und geänderte Dateien suchen", onClick = onScanAll)
-                    if (info?.canRestart != false) NavLine(Icons.Rounded.RestartAlt, Color(0xFF7B4D8E), "Server neu starten", "Dauert meist unter einer Minute", last = true) { askRestart = true }
+                    NavLine(Icons.Rounded.Sync, at.romeserver.nativ.design.Palette.tile(195), "Alle Bibliotheken einlesen", "Neue und geänderte Dateien suchen", onClick = onScanAll)
+                    if (info?.canRestart != false) NavLine(Icons.Rounded.RestartAlt, at.romeserver.nativ.design.Palette.tile(320), "Server neu starten", "Dauert meist unter einer Minute", last = true) { askRestart = true }
                 }
             }
         }

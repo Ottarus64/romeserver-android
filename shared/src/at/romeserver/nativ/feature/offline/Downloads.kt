@@ -347,7 +347,7 @@ private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, o
                 RsText("Nur im WLAN laden", Rs.type.body.copy(fontSize = 16.sp), c.text)
                 RsText("Schont das mobile Datenvolumen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
             }
-            MiniSwitch(wifiOnly)
+            at.romeserver.nativ.design.RsSwitch(wifiOnly)
         }
     }
 }
@@ -398,7 +398,7 @@ private fun DoneRow(e: OfflineEntry, title: String, tag: String?, poster: Boolea
         }
         Spacer(Modifier.width(4.dp))
         Box(Modifier.size(42.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Rs.colors.onAccent, modifier = Modifier.size(24.dp))
         }
     }
 }
@@ -441,12 +441,3 @@ private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: 
     }
 }
 
-@Composable
-private fun MiniSwitch(on: Boolean) {
-    val c = Rs.colors
-    val x by androidx.compose.animation.core.animateDpAsState(if (on) 23.dp else 2.dp, tween(180), label = "x")
-    val bg by androidx.compose.animation.animateColorAsState(if (on) c.accentFill else c.button, tween(180), label = "t")
-    Box(Modifier.width(52.dp).height(31.dp).clip(RoundedCornerShape(15.5.dp)).background(bg)) {
-        Box(Modifier.padding(start = x, top = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
-    }
-}

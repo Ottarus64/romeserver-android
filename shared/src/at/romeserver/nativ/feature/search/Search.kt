@@ -546,7 +546,7 @@ private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Mo
                     Modifier.size(46.dp).clip(CircleShape).background(if (free) c.accentFill else Color.Black.copy(alpha = 0.45f)).rsPressable(if (free) onAdd else onClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (free) Icons.Rounded.Add else Icons.Rounded.Schedule, if (free) "Anfragen" else "Angefragt", tint = Color.White, modifier = Modifier.size(if (free) 26.dp else 21.dp))
+                    Icon(if (free) Icons.Rounded.Add else Icons.Rounded.Schedule, if (free) "Anfragen" else "Angefragt", tint = if (free) c.onAccent else Color.White, modifier = Modifier.size(if (free) 26.dp else 21.dp))
                 }
             }
         }

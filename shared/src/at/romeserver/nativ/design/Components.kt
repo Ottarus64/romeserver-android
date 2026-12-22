@@ -213,7 +213,7 @@ private fun Indicator(card: MediaCard, modifier: Modifier) {
             Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
         card.unplayed != null -> Box(modifier.padding(6.dp).height(22.dp).clip(RoundedCornerShape(11.dp)).background(c.accentFill).padding(horizontal = 7.dp), contentAlignment = Alignment.Center) {
-            RsText(card.unplayed.toString(), Rs.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), Color.White)
+            RsText(card.unplayed.toString(), Rs.type.label.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
         }
     }
 }
@@ -244,7 +244,7 @@ fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Uni
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(8.dp).size(28.dp).clip(CircleShape).background(c.accentFill).clickable(onClick = onPlay),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                ) { Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Rs.colors.onAccent, modifier = Modifier.size(18.dp)) }
             }
         }
         Spacer(Modifier.height(9.dp))
@@ -396,7 +396,8 @@ fun RsButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tru
     val c = Rs.colors
     val bg = when {
         !enabled -> c.button
-        primary -> c.accent
+        // der kräftige Ton: auf dem hellen Akzent war weiße Schrift zu blass
+        primary -> c.accentFill
         else -> c.button
     }
     Box(
@@ -407,7 +408,7 @@ fun RsButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tru
             .then(if (enabled) Modifier.rsPressable(onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        RsText(text, Rs.type.button, if (enabled) Color.White else c.textDim)
+        RsText(text, Rs.type.button, if (!enabled) c.textDim else if (primary) c.onAccent else c.text)
     }
 }
 

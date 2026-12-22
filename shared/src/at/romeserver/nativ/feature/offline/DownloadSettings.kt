@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.offline
 
+import at.romeserver.nativ.design.Status
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -192,7 +193,7 @@ private fun ServerCheckCard(hints: List<at.romeserver.nativ.data.ServerHint>, ms
         )
         hints.forEach { h ->
             Row(Modifier.padding(top = 10.dp)) {
-                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(if (h.ok) Color(0xFF34C759) else Color(0xFFFF9F0A)))
+                Box(Modifier.padding(top = 5.dp).size(9.dp).clip(CircleShape).background(if (h.ok) Status.good else Status.warn))
                 Column(Modifier.padding(start = 12.dp).weight(1f)) {
                     RsText(h.title, Rs.type.body.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium), c.text, maxLines = 1)
                     if (!h.ok) RsText(h.text, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, maxLines = 3)
@@ -263,11 +264,7 @@ private fun Chips(opts: List<Pair<String, String>>, cur: String, onPick: (String
     val c = Rs.colors
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         opts.forEach { (k, l) ->
-            val on = k == cur
-            Box(
-                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) c.accentFill else c.button).rsPressable { onPick(k) }.padding(horizontal = 15.dp),
-                contentAlignment = Alignment.Center,
-            ) { RsText(l, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (on) Color.White else c.text, maxLines = 1) }
+            at.romeserver.nativ.design.Chip(l, k == cur, onCard = true) { onPick(k) }
         }
     }
 }
@@ -280,10 +277,6 @@ private fun Toggle(title: String, sub: String, on: Boolean, onClick: () -> Unit)
             RsText(title, Rs.type.body.copy(fontSize = 16.sp), c.text)
             RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2)
         }
-        val x by androidx.compose.animation.core.animateDpAsState(if (on) 23.dp else 2.dp, tween(180), label = "x")
-        val bg by androidx.compose.animation.animateColorAsState(if (on) c.accentFill else c.button, tween(180), label = "t")
-        Box(Modifier.width(52.dp).height(31.dp).clip(RoundedCornerShape(15.5.dp)).background(bg)) {
-            Box(Modifier.padding(start = x, top = 2.dp).size(27.dp).clip(CircleShape).background(Color.White))
-        }
+        at.romeserver.nativ.design.RsSwitch(on)
     }
 }

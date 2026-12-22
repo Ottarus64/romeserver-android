@@ -138,9 +138,9 @@ fun PlayButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, o
             .padding(start = 16.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Icon(icon, null, tint = Rs.colors.onAccent, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(6.dp))
-        RsText(text, Rs.type.button, Color.White)
+        RsText(text, Rs.type.button, Rs.colors.onAccent)
     }
 }
 
@@ -174,13 +174,18 @@ fun ExpandableText(
 
 /** Auswahl-Chip (Staffeln, Filter) – gewählt in der getönten Akzentfarbe wie die Pille der Leiste */
 @Composable
-fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun Chip(
+    text: String, selected: Boolean, modifier: Modifier = Modifier,
+    /** auf einer Karte: etwas hellere Fläche, sonst verschwindet die Kapsel darin */
+    onCard: Boolean = false,
+    onClick: () -> Unit,
+) {
     val c = Rs.colors
     Box(
         modifier
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) c.accent.copy(alpha = 0.17f) else c.surface)
+            .background(if (selected) c.accent.copy(alpha = 0.17f) else if (onCard) c.button else c.surface)
             .border(1.dp, if (selected) c.accent.copy(alpha = 0.45f) else Color.Transparent, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp),
@@ -262,8 +267,8 @@ fun AvatarCircle(url: String?, name: String, onClick: () -> Unit, offline: Boole
             ) { m ->
                 when (m) {
                     2 -> Icon(Icons.Rounded.CloudOff, "Offline", tint = Color.White, modifier = Modifier.size(11.dp))
-                    1 -> TailscaleMark(Color(0xFF6E9CF5), Modifier.size(9.dp))
-                    else -> Icon(Icons.Rounded.Wifi, "Heimnetz", tint = Color(0xFF3DD68C), modifier = Modifier.size(11.dp))
+                    1 -> TailscaleMark(Color(0xFF6FA8F5), Modifier.size(9.dp))
+                    else -> Icon(Icons.Rounded.Wifi, "Heimnetz", tint = Status.good, modifier = Modifier.size(11.dp))
                 }
             }
         }
@@ -286,6 +291,17 @@ fun ShuffleDot(on: Boolean, modifier: Modifier, size: Dp) {
             .clip(CircleShape).background(c.bg).padding(size * 0.1f).clip(CircleShape).background(ShuffleUnseenTint),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.VisibilityOff, null, tint = Color(0xFF2A2300), modifier = Modifier.size(size * 0.6f)) }
+}
+
+/** Der eine Schalter der App: gleitet weich, an = Akzentfarbe */
+@Composable
+fun RsSwitch(on: Boolean, enabled: Boolean = true) {
+    val c = Rs.colors
+    val x by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(200, easing = RsMotion.standard), label = "schalter")
+    Box(
+        Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.45f }.width(48.dp).height(28.dp).clip(CircleShape)
+            .background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4E59), c.accentFill, x)),
+    ) { Box(Modifier.offset(x = 3.dp + 20.dp * x, y = 3.dp).size(22.dp).clip(CircleShape).background(Color.White)) }
 }
 
 /**

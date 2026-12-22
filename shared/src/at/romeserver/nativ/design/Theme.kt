@@ -16,30 +16,43 @@ import androidx.compose.ui.unit.sp
  * Das Romeserver-Design – 1:1 aus dem Web-Theme übertragen (romeserver-extras, Grundfarben „Standard“).
  * Ruhig, dunkel, Akzent Terrakotta; Rundungen 12 dp; Bewegungen kurz und weich.
  */
+/** Farben mit Bedeutung – überall dieselben, damit „gut“, „wartet“ und „Fehler“ auf jeder Seite gleich aussehen */
+object Status {
+    val good = Color(0xFF34C77B)
+    val warn = Color(0xFFF0B040)
+    val bad = Color(0xFFF0605F)
+    /** gefüllter roter Knopf (etwas tiefer, weiße Schrift bleibt gut lesbar) */
+    val badFill = Color(0xFFD03A40)
+    /** Hinweis ohne Wertung: über Tailscale, in Arbeit */
+    val info = Color(0xFF6FA8F5)
+}
+
 @Immutable
 data class RsColors(
-    val bg: Color = Color(0xFF18191C),
-    val surface: Color = Color(0xFF222327),
-    val surface2: Color = Color(0xFF2A2B31),
-    val button: Color = Color(0xFF2B2C32),
-    val border: Color = Color(0xFF2A2B30),
-    val bar: Color = Color(0xFF222328),
-    val text: Color = Color(0xFFEEEEF1),
-    val textDim: Color = Color(0xFFA7A9B2),
+    val bg: Color = Color(0xFF15171B),
+    val surface: Color = Color(0xFF21242A),
+    val surface2: Color = Color(0xFF2B2E36),
+    val button: Color = Color(0xFF2D3039),
+    val border: Color = Color(0xFF32353F),
+    val bar: Color = Color(0xFF1B1D22),
+    val text: Color = Color(0xFFF1F2F5),
+    val textDim: Color = Color(0xFFA9ADB8),
     val accent: Color = Color(0xFFD97757),
     val accentText: Color = Color(0xFFEBA085),
     /** gefüllter Akzent (Abspielknöpfe) – etwas tiefer als der Akzent */
-    val accentFill: Color = Color(0xFFBD5D3A),
-    val danger: Color = Color(0xFFE5484D),
+    val accentFill: Color = Color(0xFFB85632),
+    /** Schrift und Zeichen auf [accentFill]: weiß – nur auf dem hellen Bernstein dunkel */
+    val onAccent: Color = Color.White,
+    val danger: Color = Status.bad,
 ) {
     /** mit einer Titel-Stimmung: Akzente und Knopf-Flächen im Ton des Titels, Grund bleibt ruhig */
     fun withMood(m: MoodColors?, buttons: Boolean = true): RsColors = if (m == null) this else
-        copy(accent = m.accent, accentText = m.text, accentFill = m.fill, button = if (buttons) m.button else button)
+        copy(accent = m.accent, accentText = m.text, accentFill = m.fill, onAccent = Color.White, button = if (buttons) m.button else button)
 
     companion object {
         fun of(accent: Palette.Accent, ground: Palette.Ground) = RsColors(
             bg = ground.bg, surface = ground.surface, surface2 = ground.surface2, button = ground.button, border = ground.border, bar = ground.bar,
-            accent = accent.accent, accentText = accent.text, accentFill = accent.fill,
+            accent = accent.accent, accentText = accent.text, accentFill = accent.fill, onAccent = accent.on,
         )
     }
 }
@@ -51,7 +64,7 @@ fun animated(c: RsColors): RsColors {
     @Composable fun a(x: Color) = androidx.compose.animation.animateColorAsState(x, spec, label = "c").value
     return RsColors(
         bg = a(c.bg), surface = a(c.surface), surface2 = a(c.surface2), button = a(c.button), border = a(c.border), bar = a(c.bar),
-        text = c.text, textDim = c.textDim, accent = a(c.accent), accentText = a(c.accentText), accentFill = a(c.accentFill), danger = c.danger,
+        text = c.text, textDim = c.textDim, accent = a(c.accent), accentText = a(c.accentText), accentFill = a(c.accentFill), onAccent = a(c.onAccent), danger = c.danger,
     )
 }
 

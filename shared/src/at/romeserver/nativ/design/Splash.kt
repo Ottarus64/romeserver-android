@@ -81,7 +81,7 @@ fun SplashFrame(
     modifier: Modifier = Modifier,
 ) {
     // fester Ton wie das Startbild von Android (@color/rs_bg) – der Übergang davon ist unsichtbar, auch bei „Schwarz“
-    val bg = Color(0xFF18191C)
+    val bg = Color(0xFF15171B)
     val d = LocalDensity.current
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = bgAlpha }.background(bg))

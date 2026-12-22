@@ -367,7 +367,7 @@ internal fun PlayerScreen(
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.accentFill).rsPressable { ctl.retry() }.padding(horizontal = 22.dp, vertical = 11.dp)) {
-                        RsText("Erneut versuchen", Rs.type.button, Color.White)
+                        RsText("Erneut versuchen", Rs.type.button, Rs.colors.onAccent)
                     }
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(back).padding(horizontal = 22.dp, vertical = 11.dp)) {
                         RsText("Zurück", Rs.type.button, Color.White)
@@ -771,7 +771,7 @@ fun EpisodesList(eps: List<EpisodeEntry>, currentId: String, onPlay: (String) ->
                         if (now) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                             RsText("Läuft", Rs.type.cardSub.copy(fontWeight = FontWeight.Bold), Color.White)
                         } else if (e.played) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Rs.colors.accentFill), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                            Icon(Icons.Rounded.Check, null, tint = Rs.colors.onAccent, modifier = Modifier.size(14.dp))
                         }
                     }
                     Spacer(Modifier.width(14.dp))
@@ -850,7 +850,7 @@ private fun NextCard(n: EpisodeEntry, auto: Boolean, running: Boolean, onPlay: (
                 RsText(n.title, Rs.type.button, Color.White, maxLines = 2)
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Rs.colors.accentFill).rsPressable(onPlay).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        RsText("Jetzt abspielen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
+                        RsText("Jetzt abspielen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Rs.colors.onAccent)
                     }
                     Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onCancel).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         RsText("Schließen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)

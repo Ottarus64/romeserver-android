@@ -140,7 +140,7 @@ fun AdminLogsContent(
             itemsIndexed(st.files!!, key = { _, f -> "f:" + f.name }) { i, f ->
                 Column(Modifier.fillMaxWidth().clip(groupShape(i, st.files.size)).background(c.surface)) {
                     Row(Modifier.fillMaxWidth().rsPressable { onFile(f) }.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconTile(Icons.Rounded.ReceiptLong, Color(0xFF3F7FA0), 36.dp)
+                        IconTile(Icons.Rounded.ReceiptLong, at.romeserver.nativ.design.Palette.tile(235), 36.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             RsText(f.name, Rs.type.body.copy(fontSize = 15.sp, fontFamily = FontFamily.Monospace), c.text, maxLines = 1)
@@ -278,11 +278,11 @@ fun AdminDevicesRoute(graph: AppGraph, back: () -> Unit) {
 }
 
 private fun deviceIcon(d: DeviceUi) = when {
-    Regex("tv|fire|roku|shield|chromecast|webos|tizen", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Tv to Color(0xFF3F7FA0)
-    Regex("web|firefox|chrome|safari|edge", RegexOption.IGNORE_CASE).containsMatchIn(d.app) -> Icons.Rounded.Language to Color(0xFF59609A)
-    Regex("android|iphone|ipad|ios|phone|pixel|samsung", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.PhoneAndroid to Color(0xFF3E8C5A)
-    Regex("linux|windows|mac|desktop|rechner|pc", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Computer to Color(0xFF7B4D8E)
-    else -> Icons.Rounded.Devices to Color(0xFF8C6A3E)
+    Regex("tv|fire|roku|shield|chromecast|webos|tizen", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Tv to at.romeserver.nativ.design.Palette.tile(235)
+    Regex("web|firefox|chrome|safari|edge", RegexOption.IGNORE_CASE).containsMatchIn(d.app) -> Icons.Rounded.Language to at.romeserver.nativ.design.Palette.tile(272)
+    Regex("android|iphone|ipad|ios|phone|pixel|samsung", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.PhoneAndroid to at.romeserver.nativ.design.Palette.tile(155)
+    Regex("linux|windows|mac|desktop|rechner|pc", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Computer to at.romeserver.nativ.design.Palette.tile(320)
+    else -> Icons.Rounded.Devices to at.romeserver.nativ.design.Palette.tile(70)
 }
 
 /** angemeldete Geräte: wer, womit, wann zuletzt; abmelden (das eigene nicht) */

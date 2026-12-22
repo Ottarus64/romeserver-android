@@ -161,7 +161,7 @@ private fun TasteCard(t: TasteItem, on: Boolean, onClick: () -> Unit) {
             if (on) Box(
                 Modifier.align(Alignment.TopEnd).padding(7.dp).size(26.dp).clip(CircleShape).background(c.accentFill),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Check, "Gewählt", tint = Color.White, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Rounded.Check, "Gewählt", tint = Rs.colors.onAccent, modifier = Modifier.size(18.dp)) }
         }
         Spacer(Modifier.height(7.dp))
         RsText(t.title, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 17.sp), if (on) c.text else c.textDim, maxLines = 1, align = TextAlign.Center)

@@ -1,5 +1,6 @@
 package at.romeserver.nativ.update
 
+import at.romeserver.nativ.design.Status
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -68,7 +69,7 @@ fun UpdatePromptContent(u: UpdateState, onStart: () -> Unit, onCancel: () -> Uni
                     RsButton(if (u is UpdateState.Ready) (if (at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Installieren") else "Schließen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = u is UpdateState.Ready, onClick = if (u is UpdateState.Ready) onStart else onClose)
                 }
                 is UpdateState.Failed -> {
-                    RsText(u.msg, Rs.type.cardSub.copy(fontSize = 14.sp), Color(0xFFE5484D), Modifier.padding(top = 18.dp), maxLines = 3)
+                    RsText(u.msg, Rs.type.cardSub.copy(fontSize = 14.sp), Status.bad, Modifier.padding(top = 18.dp), maxLines = 3)
                     Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RsButton("Schließen", Modifier.weight(1f), primary = false, onClick = onClose)
                         if (u.rel != null) RsButton("Erneut", Modifier.weight(1f), onClick = onStart)

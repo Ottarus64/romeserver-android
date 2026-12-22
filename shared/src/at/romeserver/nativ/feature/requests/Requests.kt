@@ -642,7 +642,7 @@ fun RequestsContent(
                     if (st.activeDownloads > 0) Box(
                         Modifier.align(Alignment.TopEnd).size(18.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentFill),
                         contentAlignment = Alignment.Center,
-                    ) { RsText(st.activeDownloads.coerceAtMost(9).toString(), Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White) }
+                    ) { RsText(st.activeDownloads.coerceAtMost(9).toString(), Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), Rs.colors.onAccent) }
                 }
             }
         }

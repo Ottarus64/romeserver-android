@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -105,8 +106,8 @@ fun SmallButton(label: String, primary: Boolean = false, icon: androidx.compose.
         Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (primary) c.accentFill else c.button).rsPressable(onClick).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { Icon(icon, null, tint = if (primary) Color.White else c.text, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)) }
-        RsText(label, Rs.type.button.copy(fontSize = 14.sp), if (primary) Color.White else c.text)
+        if (icon != null) { Icon(icon, null, tint = if (primary) Rs.colors.onAccent else c.text, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)) }
+        RsText(label, Rs.type.button.copy(fontSize = 14.sp), if (primary) Rs.colors.onAccent else c.text)
     }
 }
 
@@ -117,7 +118,7 @@ internal fun Check(on: Boolean, enabled: Boolean) {
         Modifier.size(26.dp).clip(CircleShape).background(if (on) c.accentFill else Color.Transparent)
             .border(2.dp, if (on) c.accentFill else Color.White.copy(alpha = if (enabled) 0.35f else 0.15f), CircleShape),
         contentAlignment = Alignment.Center,
-    ) { if (on) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(17.dp)) }
+    ) { if (on) Icon(Icons.Rounded.Check, null, tint = Rs.colors.onAccent, modifier = Modifier.size(17.dp)) }
 }
 
 @Composable
@@ -132,10 +133,7 @@ fun ToggleLine(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
             if (sub != null) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, maxLines = 2)
         }
         Spacer(Modifier.width(10.dp))
-        val x by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "an")
-        Box(Modifier.width(46.dp).height(28.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4C55), c.accentFill, x))) {
-            Box(Modifier.padding(start = 3.dp + 18.dp * x, top = 3.dp).size(22.dp).clip(CircleShape).background(Color.White))
-        }
+        at.romeserver.nativ.design.RsSwitch(on)
     }
 }
 
@@ -214,7 +212,7 @@ fun ReportDialog(title: String, onSend: (Int, String) -> Unit, onDismiss: () -> 
                 if (text.isEmpty()) RsText("Was stimmt nicht?", Rs.type.body, c.textDim)
                 BasicTextField(text, { text = it }, textStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, color = c.text), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth())
             }
-            error?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Color(0xFFE5484D), Modifier.padding(top = 8.dp), maxLines = 3) }
+            error?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Status.bad, Modifier.padding(top = 8.dp), maxLines = 3) }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 SmallButton("Abbrechen", onClick = onDismiss)
                 SmallButton(if (busy) "Wird gesendet …" else "Senden", primary = true) { if (!busy) onSend(typ, text) }

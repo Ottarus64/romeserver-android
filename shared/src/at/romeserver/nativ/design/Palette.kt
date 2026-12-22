@@ -15,7 +15,7 @@ import kotlin.math.sin
  */
 object Palette {
     /** Akzent: Farbe, helle Schrift-Variante, gefüllte Variante (Abspielknopf) */
-    data class Accent(val name: String, val accent: Color, val text: Color, val fill: Color)
+    data class Accent(val name: String, val accent: Color, val text: Color, val fill: Color, val on: Color = Color.White)
 
     data class Ground(
         val key: String,
@@ -34,30 +34,33 @@ object Palette {
 
     // Reihenfolge wie im Web: einmal um den Farbkreis
     val accents: List<Accent> = listOf(
-        Accent("Terrakotta", hex("#D97757"), hex("#EBA085"), hex("#BD5D3A")),
+        Accent("Terrakotta", hex("#DD7A58"), hex("#EFA88E"), hex("#B85632")),
         computed("Himbeere", Ok(4.0, 0.69, 0.185, 0.58)),
-        Accent("Pflaume", hex("#A687B0"), hex("#C2AACA"), hex("#8D6D98")),
+        computed("Pflaume", Ok(322.0, 0.68, 0.095, 0.53)),
         computed("Amethyst", Ok(298.0, 0.69, 0.16, 0.55)),
-        computed("Indigo", Ok(266.0, 0.67, 0.19, 0.55, fc = 0.22)),
-        Accent("Stahlblau", hex("#7194BF"), hex("#99B5D6"), hex("#567BA7")),
-        Accent("Salbei", hex("#5D9F7E"), hex("#86BEA2"), hex("#53826B")),
-        computed("Smaragd", Ok(145.0, 0.73, 0.16, 0.58)),
-        computed("Bernstein", Ok(78.0, 0.765, 0.15, 0.63, fh = 72.0)),
+        computed("Indigo", Ok(270.0, 0.68, 0.16, 0.54, fc = 0.18)),
+        Accent("Stahlblau", hex("#6F9FD8"), hex("#A3C4EC"), hex("#4274B0")),
+        Accent("Salbei", hex("#64AB88"), hex("#93CCB0"), hex("#467A62")),
+        computed("Smaragd", Ok(152.0, 0.74, 0.15, 0.53)),
+        computed("Bernstein", Ok(78.0, 0.79, 0.14, 0.77), on = Color(0xFF1D1505)),
     )
 
     val grounds: List<Ground> = listOf(
-        Ground("grau", "Graphit", hex("#18191C"), hex("#222327"), hex("#2A2B31"), hex("#2B2C32"), hex("#2A2B30"), hex("#1E1F23")),
-        Ground("dunkel", "Dunkel", hex("#141518"), hex("#1C1D21"), hex("#25262B"), hex("#2A2B30"), hex("#25262B"), hex("#1A1B1F")),
+        Ground("grau", "Graphit", hex("#15171B"), hex("#21242A"), hex("#2B2E36"), hex("#2D3039"), hex("#32353F"), hex("#1B1D22")),
+        Ground("dunkel", "Dunkel", hex("#0F1013"), hex("#1A1C21"), hex("#25272E"), hex("#282B32"), hex("#2B2E36"), hex("#15171A")),
         Ground("schwarz", "Schwarz", hex("#000000"), hex("#111113"), hex("#1A1A1D"), hex("#1F1F23"), hex("#18181B"), hex("#0E0E10")),
     )
+
+    /** Fläche hinter einem Zeichen (Einstellungen, Verwaltung): jeder Ton gleich hell und gleich kräftig, damit keiner heraussticht */
+    fun tile(h: Int): Color = oklch(0.55, 0.095, h.toDouble())
 
     fun accent(name: String?): Accent = accents.firstOrNull { it.name == name } ?: accents.first()
     fun ground(key: String?): Ground = grounds.firstOrNull { it.key == key } ?: grounds.first()
 
-    private fun computed(name: String, o: Ok): Accent {
+    private fun computed(name: String, o: Ok, on: Color = Color.White): Accent {
         val fh = o.fh ?: o.h
         val fc = o.fc ?: o.c
-        return Accent(name, oklch(o.l, o.c, o.h), oklch(max(0.82, o.l + 0.08), min(o.c, 0.12), o.h), oklch(o.fl, fc, fh))
+        return Accent(name, oklch(o.l, o.c, o.h), oklch(max(0.82, o.l + 0.08), min(o.c, 0.12), o.h), oklch(o.fl, fc, fh), on)
     }
 
     /** OKLCH → Farbe (Chroma wird so weit verringert, bis die Farbe darstellbar ist) */

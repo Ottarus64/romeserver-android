@@ -99,7 +99,7 @@ fun OfflineContent(
                 Box(
                     Modifier.height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.accentFill).rsPressable(onRetry).padding(horizontal = 22.dp),
                     contentAlignment = Alignment.Center,
-                ) { RsText("Erneut versuchen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Color.White) }
+                ) { RsText("Erneut versuchen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Rs.colors.onAccent) }
                 Box(
                     Modifier.height(46.dp).clip(RoundedCornerShape(23.dp)).background(c.button).rsPressable(onSettings).padding(horizontal = 20.dp),
                     contentAlignment = Alignment.Center,

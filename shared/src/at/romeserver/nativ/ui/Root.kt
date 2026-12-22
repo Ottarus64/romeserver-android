@@ -1,5 +1,6 @@
 package at.romeserver.nativ.ui
 
+import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
@@ -674,9 +675,9 @@ fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
             AnimatedContent(shownKind, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "zeichen") { k ->
                 Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
                     when (k) {
-                        1 -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.Wifi, null, tint = androidx.compose.ui.graphics.Color(0xFF3DD68C), modifier = Modifier.size(18.dp))
-                        2 -> at.romeserver.nativ.design.TailscaleMark(androidx.compose.ui.graphics.Color(0xFF6E9CF5), Modifier.size(14.dp))
-                        else -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.CloudOff, null, tint = androidx.compose.ui.graphics.Color(0xFFFF6369), modifier = Modifier.size(18.dp))
+                        1 -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.Wifi, null, tint = Status.good, modifier = Modifier.size(18.dp))
+                        2 -> at.romeserver.nativ.design.TailscaleMark(Status.info, Modifier.size(14.dp))
+                        else -> androidx.compose.material.Icon(androidx.compose.material.icons.Icons.Rounded.CloudOff, null, tint = Status.bad, modifier = Modifier.size(18.dp))
                     }
                 }
             }

@@ -310,7 +310,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Row(Modifier.padding(top = 2.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(c.accentFill), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Casino, null, tint = Color.White, modifier = Modifier.size(25.dp))
+                Icon(Icons.Rounded.Casino, null, tint = Rs.colors.onAccent, modifier = Modifier.size(25.dp))
             }
             Spacer(Modifier.width(14.dp))
             Column {
@@ -347,7 +347,7 @@ private fun FilterPage(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit, onRoll: () 
                 RsText("Nur Ungesehenes", Rs.type.button.copy(fontSize = 15.5.sp), c.text)
                 RsText("Schon Gesehenes bleibt draußen", Rs.type.body.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp))
             }
-            Switch(p.unplayed)
+            at.romeserver.nativ.design.RsSwitch(p.unplayed)
         }
         BigButton(Icons.Rounded.Casino, "Würfeln", busy = ui.busy, shake = ui.busy, onClick = onRoll)
     }
@@ -379,14 +379,6 @@ private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
     ) { RsText(label, Rs.type.button.copy(fontSize = 14.sp), if (on) c.accentText else c.textDim) }
 }
 
-@Composable
-private fun Switch(on: Boolean) {
-    val c = Rs.colors
-    val x by animateFloatAsState(if (on) 1f else 0f, tween(220, easing = CubicBezierEasing(0.3f, 0.7f, 0.3f, 1f)), label = "an")
-    Box(Modifier.width(46.dp).height(28.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4C55), c.accentFill, x))) {
-        Box(Modifier.offset(x = 3.dp + 18.dp * x, y = 3.dp).size(22.dp).shadow(2.dp, CircleShape).clip(CircleShape).background(Color.White))
-    }
-}
 
 /** Großer Knopf in der Akzentfarbe (Würfeln, Abspielen); beim Würfeln wackelt der Würfel */
 @Composable
@@ -403,9 +395,9 @@ private fun BigButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             .graphicsLayer { alpha = if (busy) 0.6f else 1f }.rsPressable { if (!busy) onClick() },
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = if (shake) r else 0f })
+        Icon(icon, null, tint = Rs.colors.onAccent, modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = if (shake) r else 0f })
         Spacer(Modifier.width(8.dp))
-        RsText(label, Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), Color.White)
+        RsText(label, Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
     }
 }
 

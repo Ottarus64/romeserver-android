@@ -330,7 +330,7 @@ internal val adminOverview = at.romeserver.nativ.data.AdminOverview(
     info = at.romeserver.nativ.data.SrvInfo("Romeserver", "10.11.5", "Linux", pendingRestart = true),
     playing = listOf(
         at.romeserver.nativ.data.NowPlaying(
-            "s1", "Anna", "img://30", "Wohnzimmer-TV", "Jellyfin Android TV 0.18", "Severance", "S2:F4 · Woe's Hollow", "img://4",
+            "s1", "Anna", "img://30", "Wohnzimmer-TV", "Jellyfin Android TV 0.18", "Severance", "S2:E4 · Woe's Hollow", "img://4",
             23 * MIN + 12_000, 46 * MIN, false, "Direkt", null, false, false, true,
         ),
         at.romeserver.nativ.data.NowPlaying(

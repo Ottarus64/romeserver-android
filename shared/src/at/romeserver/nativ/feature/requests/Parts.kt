@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -73,12 +74,12 @@ val LocalSeerrWarm = androidx.compose.runtime.staticCompositionLocalOf<(String, 
 
 /** Farbe je Stand (Downloads und Anfragen teilen sich die Bedeutung) */
 fun stateColor(s: String, accent: Color): Color = when (s) {
-    "verfuegbar", "fertig" -> Color(0xFF4CC38A)
+    "verfuegbar", "fertig" -> Status.good
     "teilweise" -> Color(0xFF8FD6A9)
     "laedt" -> accent
-    "wartet", "pausiert", "haengt" -> Color(0xFFF0B429)
-    "demnaechst", "prueft", "entpackt", "importiert" -> Color(0xFF6CB6FF)
-    "abgelehnt", "fehler", "geloescht" -> Color(0xFFE5484D)
+    "wartet", "pausiert", "haengt" -> Status.warn
+    "demnaechst", "prueft", "entpackt", "importiert" -> Status.info
+    "abgelehnt", "fehler", "geloescht" -> Status.bad
     else -> Color(0xFFA7A9B2)
 }
 
@@ -120,7 +121,7 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? 
             else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
             if (badge != null) Box(
                 Modifier.align(Alignment.TopStart).padding(7.dp).clip(RoundedCornerShape(8.dp)).background(c.accentFill).padding(horizontal = 8.dp, vertical = 3.dp),
-            ) { RsText(badge, Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Color.White) }
+            ) { RsText(badge, Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent) }
             else if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(7.dp))
         }
         Spacer(Modifier.height(9.dp))
@@ -187,7 +188,7 @@ fun UpcomingCard(e: at.romeserver.nativ.data.CalEntry, width: Dp, today: java.ti
             Box(
                 Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
                     .background(if (e.date == today) c.accentFill else Color.Black.copy(alpha = 0.62f)).padding(horizontal = 9.dp, vertical = 4.dp),
-            ) { RsText(label, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold), Color.White) }
+            ) { RsText(label, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold), if (e.date == today) c.onAccent else Color.White) }
         }
         Spacer(Modifier.height(9.dp))
         RsText(e.title, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), maxLines = 1)
@@ -316,17 +317,17 @@ fun ToolPill(icon: ImageVector, label: String?, modifier: Modifier = Modifier, p
                 .padding(start = if (label == null) 9.dp else 11.dp, end = if (label == null) 9.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, label, tint = if (primary) Color.White else c.text, modifier = Modifier.size(20.dp))
+            Icon(icon, label, tint = if (primary) Rs.colors.onAccent else c.text, modifier = Modifier.size(20.dp))
             if (label != null) {
                 Spacer(Modifier.width(6.dp))
-                RsText(label, Rs.type.button.copy(fontSize = 14.sp), if (primary) Color.White else c.text)
+                RsText(label, Rs.type.button.copy(fontSize = 14.sp), if (primary) Rs.colors.onAccent else c.text)
             }
         }
         if (badge != null && badge > 0) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = 0.dp).size(18.dp).clip(CircleShape).background(c.accentFill).border(2.dp, c.bg, CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { RsText(if (badge > 9) "9+" else badge.toString(), Rs.type.label.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), Color.White) }
+            ) { RsText(if (badge > 9) "9+" else badge.toString(), Rs.type.label.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent) }
         }
     }
 }
@@ -368,7 +369,7 @@ fun ShelfSkeleton(wide: Boolean = false) {
 @Composable
 fun AddBadge(modifier: Modifier = Modifier) {
     Box(modifier.size(28.dp).clip(CircleShape).background(Rs.colors.accentFill), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Add, "Anfragen", tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(Icons.Rounded.Add, "Anfragen", tint = Rs.colors.onAccent, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -454,11 +455,11 @@ fun journeyText(r: RsRequest, pct: Double?, eta: Long?): String = when (r.status
 fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Long?, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
-    val green = Color(0xFF4CC38A)
+    val green = Status.good
     val dot = when (r.status) {
         "verfuegbar", "teilweise" -> green
         "laedt", "genehmigt", "demnaechst" -> c.accentFill
-        "wartet" -> Color(0xFFE0B341)
+        "wartet" -> Status.warn
         else -> stateColor(r.status, c.accentText)
     }
     Column(Modifier.width(width).clip(RsShapes.card).background(c.surface).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)) {
@@ -493,7 +494,7 @@ fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Lo
 @Composable
 fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val c = Rs.colors
-    val green = Color(0xFF4CC38A)
+    val green = Status.good
     // breit: Rand wie die Reihen, flacher und höchstens so breit wie eine Lese-Spalte
     Box(modifier.padding(horizontal = Rs.layout.pad).widthIn(max = if (Rs.layout.wide) 760.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(if (Rs.layout.wide) 16f / 5.6f else 16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
         RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
@@ -523,7 +524,7 @@ fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifie
 @Composable
 fun SeriesGapCard(r: LibraryGaps.Reihe, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
-    val green = Color(0xFF4CC38A)
+    val green = Status.good
     val miss = r.missing.size
     Column(Modifier.width(width).clip(RsShapes.card).background(c.surface).rsPressable(onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 7.6f).background(c.surface2)) {
@@ -534,7 +535,7 @@ fun SeriesGapCard(r: LibraryGaps.Reihe, width: Dp, onClick: () -> Unit) {
                 RsText("${r.have} von ${r.teile.size} in deiner Bibliothek", Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
             }
             Box(Modifier.align(Alignment.TopEnd).padding(9.dp).clip(RoundedCornerShape(50)).background(c.accentFill).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                RsText(if (miss == 1) "1 fehlt" else "$miss fehlen", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Color.White)
+                RsText(if (miss == 1) "1 fehlt" else "$miss fehlen", Rs.type.cardSub.copy(fontSize = 11.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
             }
         }
         // alle Teile in Reihenfolge; passen nicht alle hin, zählt „+n“ den Rest

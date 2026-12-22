@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
@@ -664,7 +665,7 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(c.surface2)) {
                 items.forEach { (k, l) ->
                     androidx.compose.material.DropdownMenuItem(onClick = { more = false; onMenu(k) }) {
-                        RsText(l, Rs.type.body, if (k == "entfernen" || k == "arrweg") Color(0xFFE5484D) else c.text)
+                        RsText(l, Rs.type.body, if (k == "entfernen" || k == "arrweg") Status.bad else c.text)
                     }
                 }
             }
@@ -886,19 +887,19 @@ fun ColumnScope.RequestSheetBody(
     }
     // unten fest: Anfragen
     Column(Modifier.fillMaxWidth().background(c.bg).padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = bottom + 14.dp)) {
-        ui.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Color(0xFFE5484D), Modifier.padding(bottom = 8.dp), maxLines = 3) }
+        ui.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Status.bad, Modifier.padding(bottom = 8.dp), maxLines = 3) }
         val (label, ok) = footer(ui)
         val done = ui.done != null
         Row(
             Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
-                .background(if (ok) c.accentFill else if (done) Color(0xFF4CC38A).copy(alpha = 0.18f) else c.button)
+                .background(if (ok) c.accentFill else if (done) Status.good.copy(alpha = 0.18f) else c.button)
                 .graphicsLayer { alpha = if (ui.busy) 0.6f else 1f }
                 .rsPressable { if (ok && !ui.busy) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onSend() } },
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(if (done) Icons.Rounded.Check else Icons.Rounded.Add, null, tint = if (ok) Color.White else if (done) Color(0xFF4CC38A) else c.textDim, modifier = Modifier.size(22.dp))
+            Icon(if (done) Icons.Rounded.Check else Icons.Rounded.Add, null, tint = if (ok) Rs.colors.onAccent else if (done) Status.good else c.textDim, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
-            RsText(label, Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), if (ok) Color.White else if (done) Color(0xFF4CC38A) else c.textDim)
+            RsText(label, Rs.type.button.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold), if (ok) Rs.colors.onAccent else if (done) Status.good else c.textDim)
         }
     }
 }
@@ -982,7 +983,7 @@ fun ConfirmDialog(title: String, text: String, ok: String, danger: Boolean, onDi
             Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 SmallButton("Abbrechen", onClick = onDismiss)
                 if (danger) Row(
-                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFFE5484D)).rsPressable(onOk).padding(horizontal = 14.dp),
+                    Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Status.badFill).rsPressable(onOk).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) { RsText(ok, Rs.type.button.copy(fontSize = 14.sp), Color.White) }
                 else SmallButton(ok, primary = true, onClick = onOk)

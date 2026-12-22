@@ -188,7 +188,7 @@ class AdminRepo(private val graph: AppGraph) {
             val episode = it.type == BaseItemKind.EPISODE
             val title = if (episode) it.seriesName ?: it.name else it.name
             val sub = if (episode) listOfNotNull(
-                it.parentIndexNumber?.let { s -> it.indexNumber?.let { e -> "S$s:F$e" } }, it.name,
+                it.parentIndexNumber?.let { s -> it.indexNumber?.let { e -> "S$s:E$e" } }, it.name,
             ).joinToString(" · ") else it.productionYear?.toString()
             NowPlaying(
                 session = s.id.orEmpty(), user = s.userName.orEmpty(),

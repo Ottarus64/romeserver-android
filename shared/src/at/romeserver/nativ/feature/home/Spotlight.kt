@@ -229,7 +229,7 @@ private fun androidx.compose.foundation.layout.BoxScope.WideOverlay(
             RsText(it, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 16.dp), maxLines = 3)
         }
         Row(Modifier.padding(top = 26.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            WidePill(action, actionLabel, Rs.colors.accentFill) { onPlay(cur) }
+            WidePill(action, actionLabel, Rs.colors.accentFill, Rs.colors.onAccent) { onPlay(cur) }
             WidePill(Icons.Outlined.Info, "Details", Color.White.copy(alpha = 0.16f)) { onOpen(cur) }
         }
     }
@@ -250,14 +250,14 @@ private fun androidx.compose.foundation.layout.BoxScope.WideOverlay(
 }
 
 @Composable
-private fun WidePill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, bg: Color, onClick: () -> Unit) {
+private fun WidePill(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, bg: Color, fg: Color = Color.White, onClick: () -> Unit) {
     Row(
         Modifier.height(48.dp).clip(CircleShape).background(bg).rsPressable(onClick).padding(start = 20.dp, end = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 28.dp else 22.dp))
+        Icon(icon, null, tint = fg, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 28.dp else 22.dp))
         androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
-        RsText(label, Rs.type.button.copy(fontSize = 16.sp), Color.White)
+        RsText(label, Rs.type.button.copy(fontSize = 16.sp), fg)
     }
 }
 
@@ -283,7 +283,7 @@ private fun SpotRound(modifier: Modifier, size: Dp, bg: Color, onClick: () -> Un
 @Composable
 private fun SpotPlay(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Box(modifier.size(48.dp).clip(CircleShape).background(Rs.colors.accentFill).rsPressable(onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = Color.White, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 30.dp else 27.dp))
+        Icon(icon, label, tint = Rs.colors.onAccent, modifier = Modifier.size(if (icon == Icons.Rounded.PlayArrow) 30.dp else 27.dp))
     }
 }
 

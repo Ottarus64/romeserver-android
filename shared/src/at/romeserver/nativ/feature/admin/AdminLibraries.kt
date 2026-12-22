@@ -133,13 +133,13 @@ fun AdminLibrariesRoute(graph: AppGraph, back: () -> Unit) {
 }
 
 internal fun libIcon(type: String): Pair<ImageVector, Color> = when (type) {
-    "movies" -> Icons.Rounded.Movie to Color(0xFFB4523A)
-    "tvshows" -> Icons.Rounded.Tv to Color(0xFF3F7FA0)
-    "music" -> Icons.Rounded.MusicNote to Color(0xFF8E6CEF)
-    "musicvideos" -> Icons.Rounded.MusicNote to Color(0xFF7B4D8E)
-    "homevideos" -> Icons.Rounded.Videocam to Color(0xFF3E8C5A)
-    "books" -> Icons.AutoMirrored.Rounded.MenuBook to Color(0xFF8C6A3E)
-    else -> Icons.Rounded.VideoLibrary to Color(0xFF59609A)
+    "movies" -> Icons.Rounded.Movie to at.romeserver.nativ.design.Palette.tile(32)
+    "tvshows" -> Icons.Rounded.Tv to at.romeserver.nativ.design.Palette.tile(235)
+    "music" -> Icons.Rounded.MusicNote to at.romeserver.nativ.design.Palette.tile(295)
+    "musicvideos" -> Icons.Rounded.MusicNote to at.romeserver.nativ.design.Palette.tile(320)
+    "homevideos" -> Icons.Rounded.Videocam to at.romeserver.nativ.design.Palette.tile(155)
+    "books" -> Icons.AutoMirrored.Rounded.MenuBook to at.romeserver.nativ.design.Palette.tile(70)
+    else -> Icons.Rounded.VideoLibrary to at.romeserver.nativ.design.Palette.tile(272)
 }
 
 /** was beim Hinzufügen gerade offen ist: Ordnerwahl für eine bestehende Bibliothek oder für eine neue */
@@ -252,7 +252,7 @@ private fun CreateLibDialog(
             Box(Modifier.padding(top = 14.dp)) { Field(name, onName, "Name (z. B. Filme)") }
             RsText("Art", Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AdminRepo.TYPES.filter { it.first != "boxsets" }.forEach { (k, l) -> Chip(l, k == type) { onType(k) } }
+                AdminRepo.TYPES.filter { it.first != "boxsets" }.forEach { (k, l) -> Chip(l, k == type, onCard = true) { onType(k) } }
             }
             RsText("Ordner am Server", Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
             paths.forEach { p ->

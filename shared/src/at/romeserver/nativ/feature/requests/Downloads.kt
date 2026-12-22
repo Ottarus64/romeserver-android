@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -299,7 +300,7 @@ fun DownloadsContent(
                     val etaMax = active.maxOfOrNull { it.eta ?: 0 }?.takeIf { it > 0 } ?: if (left > 0 && d.tempo > 0) left / d.tempo else 0
                     FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         when {
-                            d.pausiert -> SumChip("Pausiert", Color(0xFFF0B429))
+                            d.pausiert -> SumChip("Pausiert", Status.warn)
                             d.tempo > 0 -> SumChip(speedText(d.tempo), c.accentText, live = true)
                             active.isNotEmpty() -> SumChip("Wartet", null)
                         }
@@ -394,7 +395,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
                     IconBtn(if (x.zustand == "pausiert") Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (x.zustand == "pausiert") "Fortsetzen" else "Pausieren") { onAct(if (x.zustand == "pausiert") "weiter" else "pause") }
                     if (x.zustand == "wartet") IconBtn(Icons.Rounded.VerticalAlignTop, "Als Nächstes laden") { onAct("oben") }
                 }
-                IconBtn(Icons.Rounded.Close, "Löschen", tint = if (confirm) Color(0xFFE5484D) else null) { onAct("loeschen") }
+                IconBtn(Icons.Rounded.Close, "Löschen", tint = if (confirm) Status.bad else null) { onAct("loeschen") }
             }
             x.link?.let { l -> IconBtn(Icons.Rounded.FolderOpen, "In Sonarr/Radarr öffnen") { onLink(l) } }
         }
@@ -403,7 +404,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
                 RsText("Download und Dateien löschen?", Rs.type.body.copy(fontSize = 14.sp), c.text, Modifier.weight(1f))
                 SmallButton("Abbrechen", onClick = onCancel)
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFFE5484D)).rsPressable { onAct("loeschen") }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Status.badFill).rsPressable { onAct("loeschen") }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     RsText("Löschen", Rs.type.button.copy(fontSize = 14.sp), Color.White)
                 }
             }
@@ -423,7 +424,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
             if (n.isNotEmpty()) RsText(n, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 10.dp))
         }
         x.meldung?.takeIf { it.isNotBlank() && (x.zustand == "haengt" || x.zustand == "fehler") }?.let {
-            RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), Color(0xFFF0B429), Modifier.padding(top = 6.dp), maxLines = 3)
+            RsText(it, Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), Status.warn, Modifier.padding(top = 6.dp), maxLines = 3)
         }
     }
 }
@@ -465,12 +466,12 @@ private fun HistRow(x: DlEntry, steuern: Boolean, confirm: Boolean, onRemove: ()
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             RsText(x.titel, Rs.type.button.copy(fontSize = 14.5.sp), c.text)
-            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else x.unter.ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 12.5.sp), if (bad) Color(0xFFE5484D) else c.textDim)
+            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else x.unter.ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 12.5.sp), if (bad) Status.bad else c.textDim)
         }
-        Icon(if (bad) Icons.Rounded.Error else Icons.Rounded.CheckCircle, null, tint = if (bad) Color(0xFFE5484D) else Color(0xFF4CC38A), modifier = Modifier.size(16.dp))
+        Icon(if (bad) Icons.Rounded.Error else Icons.Rounded.CheckCircle, null, tint = if (bad) Status.bad else Status.good, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))
         RsText(ago(x.wann) ?: "", Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
-        if (steuern && x.quelle == "sab") IconBtn(Icons.Rounded.Close, if (confirm) "Wirklich entfernen" else "Aus dem Verlauf entfernen", tint = if (confirm) Color(0xFFE5484D) else null, onClick = onRemove)
+        if (steuern && x.quelle == "sab") IconBtn(Icons.Rounded.Close, if (confirm) "Wirklich entfernen" else "Aus dem Verlauf entfernen", tint = if (confirm) Status.bad else null, onClick = onRemove)
     }
 }
 
@@ -504,12 +505,12 @@ private fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit,
             Column(Modifier.padding(top = 10.dp)) {
                 st.uploads.forEach { u ->
                     Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val (ic, col) = when (u.state) { "ok" -> Icons.Rounded.CheckCircle to Color(0xFF4CC38A); "fehler" -> Icons.Rounded.Error to Color(0xFFE5484D); else -> Icons.Rounded.Description to c.textDim }
+                        val (ic, col) = when (u.state) { "ok" -> Icons.Rounded.CheckCircle to Status.good; "fehler" -> Icons.Rounded.Error to Status.bad; else -> Icons.Rounded.Description to c.textDim }
                         Icon(ic, null, tint = col, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
                             RsText(u.name, Rs.type.body.copy(fontSize = 13.5.sp), c.text)
-                            u.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), Color(0xFFE5484D), maxLines = 2) }
+                            u.msg?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), Status.bad, maxLines = 2) }
                         }
                         RsText(when (u.state) { "ok" -> "Hinzugefügt"; "fehler" -> "Nicht möglich"; else -> "Lädt hoch …" }, Rs.type.cardSub.copy(fontSize = 12.5.sp), c.textDim)
                     }
@@ -708,10 +709,7 @@ private fun SwitchLine(title: String, on: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
     Row(Modifier.fillMaxWidth().rsPressable(onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         RsText(title, Rs.type.body.copy(fontSize = 15.sp), c.text, Modifier.weight(1f))
-        val x by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "an")
-        Box(Modifier.width(44.dp).height(26.dp).clip(CircleShape).background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4C55), c.accentFill, x))) {
-            Box(Modifier.padding(start = 3.dp + 18.dp * x, top = 3.dp).size(20.dp).clip(CircleShape).background(Color.White))
-        }
+        at.romeserver.nativ.design.RsSwitch(on)
     }
 }
 

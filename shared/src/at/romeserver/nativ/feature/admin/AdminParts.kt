@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.admin
 
+import at.romeserver.nativ.design.Status
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -56,10 +57,10 @@ import at.romeserver.nativ.feature.requests.PageHead
  * farbige Zeichen, eine Spalte (breit in der Mitte, wie die anderen Leseseiten).
  */
 
-internal val Ok = Color(0xFF2FBF71)
-internal val Warn = Color(0xFFE2A23B)
-internal val Bad = Color(0xFFE5484D)
-internal val Away = Color(0xFF5B8DEF)
+internal val Ok = Status.good
+internal val Warn = Status.warn
+internal val Bad = Status.bad
+internal val Away = Status.info
 
 /** Seite mit Kopf (Zurück, Titel, Angabe, rechts Knöpfe) und einer Spalte */
 @Composable
@@ -164,16 +165,7 @@ internal fun SwitchRow(title: String, sub: String?, on: Boolean, enabled: Boolea
 }
 
 @Composable
-internal fun Toggle(on: Boolean, enabled: Boolean = true) {
-    val c = Rs.colors
-    val x by animateFloatAsState(if (on) 1f else 0f, tween(200), label = "an")
-    Box(
-        Modifier.width(44.dp).height(26.dp).clip(CircleShape)
-            .background(androidx.compose.ui.graphics.lerp(Color(0xFF4A4C55), c.accentFill, x).copy(alpha = if (enabled) 1f else 0.45f)),
-    ) {
-        Box(Modifier.padding(start = 3.dp + 18.dp * x, top = 3.dp).size(20.dp).clip(CircleShape).background(Color.White.copy(alpha = if (enabled) 1f else 0.7f)))
-    }
-}
+internal fun Toggle(on: Boolean, enabled: Boolean = true) = at.romeserver.nativ.design.RsSwitch(on, enabled)
 
 /** Auswahl aus mehreren Werten als Zeile: Titel links, gewählter Wert rechts – Antippen öffnet die Liste darunter */
 @Composable
@@ -192,7 +184,7 @@ internal fun <T> PickRow(title: String, sub: String?, options: List<Pair<T, Stri
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            options.forEach { (v, l) -> at.romeserver.nativ.design.Chip(l, v == current) { onPick(v); open = false } }
+            options.forEach { (v, l) -> at.romeserver.nativ.design.Chip(l, v == current, onCard = true) { onPick(v); open = false } }
         }
         if (!last) Hairline(12.dp)
     }
