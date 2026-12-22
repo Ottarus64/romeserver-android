@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -95,6 +96,11 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
     private var transport = ""
     @Volatile private var lastKey: String? = null
     private var lastProbe = 0L
+    /** wann zuletzt eine echte Antwort des Servers kam (Reihen, Bilder, Wiedergabe) */
+    @Volatile private var lastOk = 0L
+    private val runLock = Any()
+    private var run: Job? = null
+    private var netGone: Job? = null
     private var loop: Job? = null
     private var debounce: Job? = null
 
@@ -113,7 +119,11 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
         server = s
         val main = platform.prefs("rs-conn")
         val owner = main.getString("owner", null)
+        // ein Profil über die Heim-, das andere über die Tailscale-Adresse angemeldet: derselbe Server, dieselben Wege –
+        // sonst fing die Verbindung bei jedem Profilwechsel von vorn an
+        val same = s == main.getString("local", null) || s == main.getString("tailscale", null)
         val next = when {
+            same -> main
             owner == null -> { main.edit { putString("owner", s) }; main }
             owner == s -> main
             else -> platform.prefs("rs-conn-" + Integer.toHexString(s.hashCode()))
@@ -153,67 +163,88 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
     // ---- Prüfen ----
 
     fun onForeground() {
-        if (enabled && Clock.elapsed() - lastProbe > 20_000) refreshAsync()
+        if (enabled && (_state.value is State.Offline || Clock.elapsed() - lastProbe > 20_000)) refreshAsync()
     }
 
-    /** Eine Anfrage über [base] ist gescheitert → sofort neu prüfen (höchstens alle 1,5 s) */
+    /** Eine Anfrage über [base] ist gescheitert → sofort neu prüfen (höchstens alle 3 s) */
     fun reportFailure(base: String) {
         val s = _state.value
-        if (s is State.Online && s.base == base && Clock.elapsed() - lastProbe > 1_500) refreshAsync()
+        if (s is State.Online && s.base == base && Clock.elapsed() - lastProbe > 3_000) refreshAsync()
     }
 
     /** „Erneut versuchen“: jetzt prüfen und das Ergebnis abwarten (höchstens ein paar Sekunden) */
-    suspend fun checkNow() { if (enabled) withTimeoutOrNull(5_000) { refresh(force = true) } }
+    suspend fun checkNow() { if (enabled) withTimeoutOrNull(6_000) { start(force = true).join() } }
 
-    fun refreshAsync(force: Boolean = false) {
-        if (!enabled) return
-        scope.launch { refresh(force) }
+    fun refreshAsync(force: Boolean = false) { if (enabled) start(force) }
+
+    /**
+     * Es läuft immer nur eine Prüfung. Ein Netzwechsel (force) bricht die laufende ab – sie fragt noch übers alte Netz und
+     * hielte die neue sonst sekundenlang auf.
+     */
+    private fun start(force: Boolean): Job = synchronized(runLock) {
+        run?.takeIf { it.isActive }?.let { if (!force) return it; it.cancel() }
+        scope.launch { refresh() }.also { run = it }
     }
 
-    private suspend fun refresh(force: Boolean = false) {
+    private suspend fun refresh() {
         if (!enabled) { _state.value = State.Off; return }
-        if (lock.isLocked && !force) return
         lock.withLock {
-            lastProbe = Clock.elapsed()
+            val t0 = Clock.elapsed()
+            lastProbe = t0
             val before = _state.value
-            if (before !is State.Online) _state.value = State.Probing
-            val id = prefs.getString("id", null)
-            val where = localWhere()
-            // Heim-Adresse gar nicht erreichbar von hier (mobil, fremdes WLAN ohne passende Route) → nicht fragen, nicht warten
-            val l = local?.takeIf { where != Where.NONE }
-            val t = tailscale
-            val lj = l?.let { scope.async { probe(it, if (where == Where.LINK) 1_500 else 1_800) } }
-            val tj = t?.let { scope.async { probe(it, 3_000) } }
-            // auf die lokale warten – hat Tailscale schon geantwortet, nur noch kurz (liegt sie im WLAN, etwas länger)
-            var lr: Probe? = null
-            if (lj != null) {
-                val end = Clock.elapsed() + 2_000
-                val grace = if (where == Where.LINK) 500L else 200L
-                while (true) {
-                    if (lj.isCompleted) { lr = lj.await(); break }
-                    if (tj != null && tj.isCompleted && tj.await().ok) { lr = withTimeoutOrNull(grace) { lj.await() }; break }
-                    if (Clock.elapsed() > end) break
-                    delay(20)
-                }
-                if (lr == null) lj.cancel()
+            // nur beim allerersten Mal „wird geprüft“ – ist man offline, bleibt es dabei, bis wieder jemand antwortet (kein Hin und Her)
+            if (before is State.Off) _state.value = State.Probing
+            var next = ask(1f)
+            // Eine ausgebliebene Antwort heißt noch nichts: Funkloch, Tailscale wacht gerade auf, das Handy war im Ruhezustand.
+            // Erst wenn mehrere Versuche hintereinander scheitern, gilt der Server als weg.
+            if (before !is State.Offline) for (pause in RETRY) {
+                if (next is State.Online) break
+                delay(pause)
+                next = ask(1.35f)
             }
-            val next: State = if (l != null && lr != null && lr.ok && (id == null || lr.id == id)) {
-                tj?.cancel()
-                learn(lr.id)
-                State.Online(l, Kind.LOCAL, lr.ms)
-            } else {
-                val tr = tj?.await()
-                if (t != null && tr != null && tr.ok && (id == null || tr.id == id)) {
-                    learn(tr.id)
-                    State.Online(t, Kind.TAILSCALE, tr.ms)
-                } else State.Offline
-            }
+            // währenddessen kam eine echte Antwort an → die Leitung steht, nur die Prüfung ging unter
+            if (next is State.Offline && before is State.Online && lastOk > t0) next = before
             (next as? State.Online)?.let { on ->
                 prefs.edit { putString("last", on.base); netKey()?.let { putString("weg-$it", on.kind.name) } }
             }
-            if ((before as? State.Online)?.base != (next as? State.Online)?.base) pool.evictAll()
+            if (next is State.Online && (before as? State.Online)?.base != next.base) pool.evictAll()
             _state.value = next
         }
+    }
+
+    /** beide Wege einmal fragen; [f] streckt die Wartezeiten beim Wiederholen */
+    private suspend fun ask(f: Float): State {
+        val id = prefs.getString("id", null)
+        val where = localWhere()
+        // Heim-Adresse gar nicht erreichbar von hier (mobil, fremdes WLAN ohne passende Route) → nicht fragen, nicht warten
+        val l = local?.takeIf { where != Where.NONE }
+        val t = tailscale
+        val lj = l?.let { scope.async { probe(it, ((if (where == Where.LINK) 1_500 else 1_800) * f).toLong()) } }
+        val tj = t?.let { scope.async { probe(it, (3_000 * f).toLong()) } }
+        // auf die lokale warten – hat Tailscale schon geantwortet, nur noch kurz (liegt sie im WLAN, etwas länger)
+        var lr: Probe? = null
+        if (lj != null) {
+            val end = Clock.elapsed() + (2_000 * f).toLong()
+            val grace = if (where == Where.LINK) 500L else 200L
+            while (true) {
+                if (lj.isCompleted) { lr = lj.await(); break }
+                if (tj != null && tj.isCompleted && tj.await().ok) { lr = withTimeoutOrNull(grace) { lj.await() }; break }
+                if (Clock.elapsed() > end) break
+                delay(20)
+            }
+            if (lr == null) lj.cancel()
+        }
+        if (l != null && lr != null && lr.ok && (id == null || lr.id == id)) {
+            tj?.cancel()
+            learn(lr.id)
+            return State.Online(l, Kind.LOCAL, lr.ms)
+        }
+        val tr = tj?.await()
+        if (t != null && tr != null && tr.ok && (id == null || tr.id == id)) {
+            learn(tr.id)
+            return State.Online(t, Kind.TAILSCALE, tr.ms)
+        }
+        return State.Offline
     }
 
     private fun learn(id: String) {
@@ -266,8 +297,15 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
 
     private fun watchNetwork() {
         _net.value = nw.hasNet()
-        lastKey = nw.key()
-        nw.start(onNet = { _net.value = it }, onChange = ::keyChanged)
+        lastKey = nw.key() + "|" + nw.hasNet()
+        nw.start(onNet = ::netChanged, onChange = ::keyChanged)
+    }
+
+    /** WLAN → mobil: dazwischen ist kurz gar kein Netz da. Erst nach einem Moment ist es wirklich weg. */
+    private fun netChanged(has: Boolean) = synchronized(runLock) {
+        netGone?.cancel()
+        if (has) _net.value = true
+        else netGone = scope.launch { delay(2_500); _net.value = nw.hasNet() }
     }
 
     /** nur reagieren, wenn sich das Netz wirklich geändert hat (anderes WLAN, WLAN weg, mobil dazu, VPN an/aus) */
@@ -282,7 +320,7 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
         pool.evictAll()
         quickSwitch()
         debounce?.cancel()
-        debounce = scope.launch { delay(300); refresh(force = true) }
+        debounce = scope.launch { delay(300); start(force = true) }
     }
 
     /**
@@ -320,18 +358,20 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
     private fun startLoop() {
         if (loop?.isActive == true) return
         loop = scope.launch {
-            var wait = 4_000L
-            while (true) {
-                when (val s = _state.value) {
-                    State.Offline -> { delay(wait); wait = (wait * 3 / 2).coerceAtMost(15_000); if (_state.value == State.Offline) refresh() }
-                    is State.Online -> {
-                        wait = 4_000
+            // jeder Zustandswechsel beginnt den passenden Rhythmus sofort neu (sonst schliefe die Prüfung nach einem Ausfall
+            // noch bis zu 30 s im „alles gut“-Takt weiter)
+            _state.collectLatest { s ->
+                when (s) {
+                    State.Offline -> {
+                        var wait = 2_000L
+                        while (true) { delay(wait); start(force = false).join(); wait = (wait * 3 / 2).coerceAtMost(12_000) }
+                    }
+                    is State.Online -> while (true) {
                         delay(30_000)
                         // über Tailscale: vielleicht wieder zu Hause?
-                        if (s.kind == Kind.TAILSCALE && local != null && _state.value == s) refresh()
+                        if (s.kind == Kind.TAILSCALE && local != null) start(force = false).join()
                     }
-                    State.Off -> return@launch
-                    State.Probing -> delay(500)
+                    State.Off, State.Probing -> Unit
                 }
             }
         }
@@ -352,14 +392,23 @@ class Connection(private val platform: Platform, private val nw: NetWatch) {
             (cur.host != u.host || cur.port != u.port || cur.scheme != u.scheme)
         val out: Request = if (swap) req.newBuilder().url(u.newBuilder().scheme(cur!!.scheme).host(cur.host).port(cur.port).build()).build() else req
         try {
-            chain.proceed(out)
+            chain.proceed(out).also {
+                if (cur != null && out.url.host == cur.host && out.url.port == cur.port) {
+                    lastOk = Clock.elapsed()
+                    // der Server antwortet ja → nicht erst auf die nächste regelmäßige Prüfung warten
+                    if (_state.value is State.Offline) refreshAsync()
+                }
+            }
         } catch (e: IOException) {
-            current()?.let { reportFailure(it) }
+            // abgebrochen (Seite verlassen, Bild aus dem Blick gescrollt, Profil gewechselt) ist kein Verbindungsfehler
+            if (!chain.call().isCanceled()) current()?.let { reportFailure(it) }
             throw e
         }
     }
 
     companion object {
+        /** Pausen vor den weiteren Versuchen, bevor „offline“ gilt */
+        private val RETRY = longArrayOf(400, 900)
         private val LAN = Regex("^(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.|169\\.254\\.)|\\.local$|^localhost$", RegexOption.IGNORE_CASE)
         private val DOCKER = Regex("^172\\.(1[7-9]|2\\d|3[01])\\.")
 

@@ -47,7 +47,7 @@ data class RsColors(
 ) {
     /** mit einer Titel-Stimmung: Akzente und Knopf-Flächen im Ton des Titels, Grund bleibt ruhig */
     fun withMood(m: MoodColors?, buttons: Boolean = true): RsColors = if (m == null) this else
-        copy(accent = m.accent, accentText = m.text, accentFill = m.fill, onAccent = Color.White, button = if (buttons) m.button else button)
+        copy(accent = m.accent, accentText = m.text, accentFill = m.fill, onAccent = m.on, button = if (buttons) m.button else button)
 
     companion object {
         fun of(accent: Palette.Accent, ground: Palette.Ground) = RsColors(

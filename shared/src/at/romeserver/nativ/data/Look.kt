@@ -24,7 +24,7 @@ data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "gr
 /** Aussehen: gewählte Akzentfarbe, Hintergrund, Farbstimmung – und die Stimmungsfarben der Titel (gemerkt im Gerät) */
 class Look(private val platform: Platform) {
     private val prefs = platform.prefs("rs-look")
-    private val moods = platform.prefs("rs-mood-v5")
+    private val moods = platform.prefs("rs-mood-v6")
     private val mem = HashMap<String, MoodColors?>()
 
     private val _prefs = MutableStateFlow(
@@ -38,7 +38,7 @@ class Look(private val platform: Platform) {
     val look: StateFlow<LookPrefs> = _prefs
 
     /** „Überall“: Farbe des zuletzt besuchten Titels (auch nach einem Neustart) */
-    private val _global = MutableStateFlow(MoodColors.unpack(prefs.getString("global", null)))
+    private val _global = MutableStateFlow(MoodColors.unpack(prefs.getString("global-v6", null)))
     val global: StateFlow<MoodColors?> = _global
 
     fun set(p: LookPrefs) {
@@ -53,7 +53,7 @@ class Look(private val platform: Platform) {
 
     private fun setGlobal(m: MoodColors?) {
         _global.value = m
-        prefs.edit { if (m == null) remove("global") else putString("global", m.pack()) }
+        prefs.edit { if (m == null) remove("global-v6") else putString("global-v6", m.pack()) }
     }
 
     fun cached(id: String): MoodColors? = mem[id] ?: MoodColors.unpack(moods.getString(id, null))
@@ -83,15 +83,19 @@ class Look(private val platform: Platform) {
     private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Default)
 
     private suspend fun compute(id: String, backdropUrl: String?, posterUrl: String?): MoodColors? {
+        var got = false
         val m = withContext(Dispatchers.Default) {
             coroutineScope {
                 val bd = async { backdropUrl?.let { small(it.withWidth(48), 32, 18, 1.0) } }
                 val po = async { posterUrl?.let { small(it.withWidth(32), 16, 24, 1.15) } }
                 val px = (bd.await() ?: emptyList()) + (po.await() ?: emptyList())
                 if (px.isEmpty()) return@coroutineScope null
+                got = true
                 Mood.of(px)
             }
         }
+        // Bilder nicht bekommen (Funkloch): nicht als „farblos“ merken, beim nächsten Öffnen neu versuchen
+        if (!got && (backdropUrl != null || posterUrl != null)) return null
         mem[id] = m
         moods.edit { putString(id, m?.pack() ?: "") }
         return m

@@ -568,37 +568,46 @@ fun DetailContent(
     val pad = Rs.layout.pad
     val textW = if (wide) 940.dp else Dp.Infinity
 
+    val long = if (wide) false else rememberLong(d?.overview)
+    val fit = remember { FitState() }
+    // Knöpfe, Fortschritt, Spruch, Beschreibung
+    val meta: @Composable () -> Unit = {
+        if (d != null) Column(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) {
+            Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify)
+            Column(Modifier.padding(horizontal = pad + 7.dp)) {
+                d.tagline?.let {
+                    RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                }
+                // Beschreibung wie bisher: 4 Zeilen, „Mehr anzeigen“ klein in der Akzentfarbe (abgemessen: 17,75 sp / 27 sp)
+                d.overview?.let {
+                    ExpandableText(
+                        it, Modifier.padding(top = if (d.tagline != null) 10.dp else 54.dp), lines = 4,
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                        linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                        long = long,
+                    )
+                }
+                if (d.kind != Kind.SERIES) d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
+                d.airTime?.let { RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
+                LinkChips(d.links, onLink, Modifier.padding(top = if (d.airTime != null) 6.dp else 20.dp))
+            }
+            Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
-            item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop) }
+            if (wide) item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop) }
+            else item(key = "hero") { FitHero(fit, d?.id, meta) { top -> Hero(d, hintTitle, hintImage, hintBackdrop, screenH, top) } }
             if (d == null) {
                 if (st.error != null) item(key = "err") {
                     RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(16.dp), maxLines = 3)
                 }
                 return@LazyColumn
             }
-            item(key = "meta") {
+            if (wide) item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                Column(Modifier.widthIn(max = textW + pad * 2).fillMaxWidth()) {
-                    Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = pad, end = pad, top = if (wide) 24.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify)
-                    Column(Modifier.padding(horizontal = pad + 7.dp)) {
-                        d.tagline?.let {
-                            RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
-                        }
-                        // Beschreibung wie bisher: 4 Zeilen, „Mehr anzeigen“ klein in der Akzentfarbe (abgemessen: 17,75 sp / 27 sp)
-                        d.overview?.let {
-                            ExpandableText(
-                                it, Modifier.padding(top = if (d.tagline != null) 10.dp else 54.dp), lines = 4,
-                                style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                                linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
-                            )
-                        }
-                        if (d.kind != Kind.SERIES) d.genres?.let { RsText(it, Rs.type.body, c.textDim, Modifier.padding(top = 14.dp)) }
-                        d.airTime?.let { RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 24.sp), c.textDim, Modifier.padding(top = 20.dp)) }
-                        LinkChips(d.links, onLink, Modifier.padding(top = if (d.airTime != null) 6.dp else 20.dp))
-                    }
-                    Spacer(Modifier.height(if (d.kind == Kind.SERIES) 27.dp else 30.dp))
-                }
+                    meta()
                             }
 }
             if (d.kind == Kind.SERIES && d.seasons.isNotEmpty()) {
@@ -651,6 +660,68 @@ fun DetailContent(
 @Composable
 fun detailPosterTop(screenH: Dp): Dp =
     if (Rs.layout.wide) (screenH * 0.40f).coerceIn(280.dp, 520.dp) else (screenH * 0.505f).coerceIn(300.dp, 560.dp)
+
+/** Beschreibung der Detailseiten: vier Zeilen (abgemessen: 17,75 sp / 27 sp) */
+private const val OVERVIEW_LINES = 4
+
+/** Ist der Text länger als die vier Zeilen? Gleich beim Aufbau gemessen, nicht erst nach dem ersten Bild. */
+@Composable
+fun rememberLong(text: String?): Boolean {
+    if (text.isNullOrBlank()) return false
+    val m = androidx.compose.ui.text.rememberTextMeasurer(1)
+    val density = LocalDensity.current
+    val w = with(density) { (at.romeserver.nativ.platform.screenDp().width - (Rs.layout.pad + 7.dp) * 2).roundToPx() }
+    val family = RsFont.family
+    return remember(text, w, density) {
+        m.measure(
+            text, TextStyle(fontFamily = family, fontSize = 17.75.sp, lineHeight = 27.sp), maxLines = OVERVIEW_LINES,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, constraints = androidx.compose.ui.unit.Constraints(maxWidth = w.coerceAtLeast(1)),
+        ).hasVisualOverflow
+    }
+}
+
+/** gemerkte Lage je Titel – beim Aufklappen des Textes bleibt das Bild, wie es war */
+class FitState { internal var id: String? = null; internal var top = -1 }
+
+/**
+ * Kopf und Angaben am Handy als eins: Das Bild ist gerade so hoch, dass die Beschreibung mit „Mehr anzeigen“ am unteren
+ * Bildschirmrand abschließt, statt mitten in der Zeile abzureißen. Je nach Titel stehen Fortschritt und Spruch dazwischen –
+ * dann wird das Bild um dieses Stück kürzer (höchstens ein Achtel), nie höher als sonst. Alles im selben Durchgang gemessen,
+ * nichts rückt nach.
+ */
+@Composable
+fun FitHero(state: FitState, id: String?, meta: @Composable () -> Unit, frozen: Boolean = false, hero: @Composable (Dp) -> Unit) {
+    val screenH = at.romeserver.nativ.platform.screenDp().height
+    val normal = detailPosterTop(screenH)
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // mit Wischgeste ist unten nur der dünne Strich, der Text darf fast bis zum Rand; drei Tasten brauchen ihren Platz
+    val margin = if (nav <= 32.dp) 14.dp else nav + 6.dp
+    // Angaben kamen erst nach dem Öffnen (langsame Leitung): weich hineingleiten statt rucken
+    val f = remember { androidx.compose.animation.core.Animatable(if (id == null) 0f else 1f) }
+    androidx.compose.runtime.LaunchedEffect(id != null) { if (id != null) f.animateTo(1f, tween(280, easing = at.romeserver.nativ.design.RsMotion.standard)) }
+    androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxWidth()) { k ->
+        val loose = k.copy(minHeight = 0)
+        val body = subcompose("meta") { Box(Modifier.graphicsLayer { alpha = f.value }) { meta() } }.map { it.measure(loose) }
+        val def = normal.roundToPx()
+        val least = def - (normal + 150.dp).roundToPx() / 8
+        if (state.id != id) { state.id = id; state.top = -1 }
+        val line = body.firstOrNull()?.get(at.romeserver.nativ.design.TextEnd) ?: androidx.compose.ui.layout.AlignmentLine.Unspecified
+        if (line != androidx.compose.ui.layout.AlignmentLine.Unspecified && !(frozen && state.top >= 0)) {
+            state.top = ((screenH - margin).roundToPx() - line - POSTER_H.roundToPx()).coerceIn(least, def)
+        }
+        val want = if (state.top >= 0) state.top else def
+        val top = def + ((want - def) * f.value).toInt()
+        val head = subcompose("hero") { hero(top.toDp()) }.map { it.measure(loose) }
+        val hh = head.maxOfOrNull { it.height } ?: 0
+        layout(k.maxWidth, hh + (body.maxOfOrNull { it.height } ?: 0)) {
+            head.forEach { it.place(0, 0) }
+            body.forEach { it.place(0, hh) }
+        }
+    }
+}
+
+/** Höhe des Posters am Handy */
+private val POSTER_H = 219.dp
 
 /** Oben: Zurück, Romeserver-Zeichen, Profilbild – schweben über dem Bild; weiter unten liegt ein ruhiger Streifen dahinter */
 @Composable
@@ -715,7 +786,7 @@ fun DetailHero(
     // etwas größer als bisher (134 × 201); breit deutlich größer
     val wide = Rs.layout.wide
     val posterW = if (wide) 200.dp else 146.dp
-    val posterH = if (wide) 300.dp else 219.dp
+    val posterH = if (wide) 300.dp else POSTER_H
     val imgH = posterTop + if (wide) 210.dp else 150.dp
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {

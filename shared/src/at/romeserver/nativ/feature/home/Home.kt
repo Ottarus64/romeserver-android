@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.home
 
+import kotlinx.coroutines.isActive
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -146,7 +147,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
             if (!graph.conn.net.value) { fail("Kein Netz"); return@launch }
             val quick = launch {
                 val base = graph.conn.current() ?: s.server
-                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { graph.conn.probe(base, 2_500).ok }
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { graph.conn.probe(base, 2_500).ok || graph.conn.probe(graph.conn.current() ?: s.server, 4_000).ok }
                 if (!ok && _state.value.sections.isEmpty()) fail("Server nicht erreichbar")
             }
             runCatching { graph.repo.home(s, rows(), graph.prefs) }
@@ -159,6 +160,8 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
                 .onFailure {
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     quick.cancel()
+                    // abgelöst (Profilwechsel, neuer Versuch): der Abbruch kommt manchmal als Netzfehler an – keine Meldung wert
+                    if (!coroutineContext.isActive) return@launch
                     fail(it.message ?: "Server nicht erreichbar")
                 }
         }.also { loadJob = it }

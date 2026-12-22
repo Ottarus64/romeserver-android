@@ -467,20 +467,56 @@ fun SeerrPageContent(
     val list = rememberLazyListState()
     val serie = r.art == "serie"
     val st = d?.status ?: r.status
+    val wide = Rs.layout.wide
+    val fit = remember { at.romeserver.nativ.feature.detail.FitState() }
+    val long = if (wide) false else at.romeserver.nativ.feature.detail.rememberLong(d?.text)
+    val head: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { posterTop ->
+        val meta = seerrMeta(d, serie)
+        val label = when {
+            st.isEmpty() -> if (d == null) null else "Nicht in deiner Bibliothek"
+            else -> seerrStatusText(st)
+        }
+        DetailHero(
+            backdrop = d?.hinterGross ?: d?.hinter ?: r.hinter, hintBackdrop = r.hinter, poster = d?.poster ?: r.poster, logo = null,
+            title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
+            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText),
+        )
+    }
+    // Knöpfe, Spruch, Beschreibung, Fakten
+    val info: @Composable () -> Unit = {
+        // breit: Text in einer ruhigen Spalte (wie die Detailseite)
+        if (d != null) Column(Modifier.widthIn(max = if (Rs.layout.wide) 940.dp + Rs.layout.pad * 2 else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
+            SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = if (Rs.layout.wide) 24.dp else 17.dp))
+            Column(Modifier.padding(horizontal = Rs.layout.pad + 7.dp)) {
+                ui.msg?.let { m ->
+                    LaunchedEffect(m) { delay(4_000); onMsgShown() }
+                    RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
+                }
+                if (d.tagline.isNotBlank()) {
+                    RsText(d.tagline, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
+                }
+                if (d.text.isNotBlank()) ExpandableText(
+                    d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
+                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                    long = long,
+                )
+                if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
+                Facts(d, serie, Modifier.padding(top = 18.dp))
+                val links = buildList {
+                    d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
+                    add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
+                    d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
+                }
+                LinkChips(links, onLink, Modifier.padding(top = 20.dp))
+            }
+            Spacer(Modifier.height(30.dp))
+        }
+    }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
-            item(key = "hero") {
-                val meta = seerrMeta(d, serie)
-                val label = when {
-                    st.isEmpty() -> if (d == null) null else "Nicht in deiner Bibliothek"
-                    else -> seerrStatusText(st)
-                }
-                DetailHero(
-                    backdrop = d?.hinterGross ?: d?.hinter ?: r.hinter, hintBackdrop = r.hinter, poster = d?.poster ?: r.poster, logo = null,
-                    title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
-                    labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText),
-                )
-            }
+            if (wide) item(key = "hero") { head(posterTop) }
+            else item(key = "hero") { at.romeserver.nativ.feature.detail.FitHero(fit, d?.tmdb?.toString(), info, frozen = ui.msg != null, hero = head) }
             if (d == null) {
                 item(key = "wait") {
                     if (ui.err != null) RsText(ui.err, Rs.type.body, c.textDim, Modifier.padding(horizontal = 22.dp, vertical = 24.dp), maxLines = 4)
@@ -491,35 +527,9 @@ fun SeerrPageContent(
                 }
                 return@LazyColumn
             }
-            item(key = "meta") {
+            if (wide) item(key = "meta") {
                 Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
-                // breit: Text in einer ruhigen Spalte (wie die Detailseite)
-                Column(Modifier.widthIn(max = if (Rs.layout.wide) 940.dp + Rs.layout.pad * 2 else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
-                    SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = if (Rs.layout.wide) 24.dp else 17.dp))
-                    Column(Modifier.padding(horizontal = Rs.layout.pad + 7.dp)) {
-                        ui.msg?.let { m ->
-                            LaunchedEffect(m) { delay(4_000); onMsgShown() }
-                            RsText(m, Rs.type.cardSub.copy(fontSize = 13.5.sp), c.textDim, Modifier.padding(top = 12.dp), maxLines = 3)
-                        }
-                        if (d.tagline.isNotBlank()) {
-                            RsText(d.tagline, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = 30.dp), maxLines = 3)
-                        }
-                        if (d.text.isNotBlank()) ExpandableText(
-                            d.text, Modifier.padding(top = if (d.tagline.isNotBlank()) 10.dp else 30.dp), lines = 4,
-                            style = TextStyle(fontFamily = RsFont.family, fontSize = 17.75.sp, lineHeight = 27.sp, color = c.text.copy(alpha = 0.95f)),
-                            linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
-                        )
-                        if (d.genres.isNotEmpty()) RsText(d.genres.joinToString(" • "), Rs.type.body, c.textDim, Modifier.padding(top = 14.dp))
-                        Facts(d, serie, Modifier.padding(top = 18.dp))
-                        val links = buildList {
-                            d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
-                            add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
-                            d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
-                        }
-                        LinkChips(links, onLink, Modifier.padding(top = 20.dp))
-                    }
-                    Spacer(Modifier.height(30.dp))
-                }
+                    info()
                             }
 }
             // Anfragen zu diesem Titel (wer, wann, welche Staffeln – Verwalter: genehmigen, ablehnen, löschen)

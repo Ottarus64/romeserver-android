@@ -1,5 +1,8 @@
 package at.romeserver.nativ.ui
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
+import androidx.lifecycle.repeatOnLifecycle
 import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -609,42 +612,40 @@ fun MainScaffold(graph: AppGraph) {
 }
 
 /**
- * Eine Meldung oben für alle Wechsel (vorher zwei getrennte – Pille oben und Hinweis unten – meldeten dasselbe doppelt):
- * weg → „Offline“ (erst nach 1,5 s, kurzes Prüfen blitzt nicht auf; auf der Startseite zeigt die Seite es selbst),
- * zurück → „Wieder verbunden · Heimnetz/Tailscale“, Wegwechsel → „Über Tailscale verbunden“ / „Wieder im Heimnetz“.
- * Der Text wechselt in der Pille weich, statt dass sie raus- und wieder hereinfährt.
+ * Verbindungsmeldung oben – nur, wenn es wirklich etwas zu sagen gibt: der Server ist länger weg, oder er ist nach so einer
+ * Meldung wieder da. Wechsel Heimnetz ↔ Tailscale, Profilwechsel, kurze Aussetzer und alles, was im Hintergrund passiert,
+ * bleiben still (den Weg zeigt das Zeichen am Profilbild). Auf der Startseite zeigt die Seite „offline“ selbst.
  */
 @Composable
 private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boolean = false) {
-    val st by graph.conn.state.collectAsStateWithLifecycle()
-    val net by graph.conn.net.collectAsStateWithLifecycle()
-    val down by graph.serverDown.collectAsStateWithLifecycle()
-    val off = !net || st is at.romeserver.nativ.data.Connection.State.Offline || (st is at.romeserver.nativ.data.Connection.State.Off && down)
-    val kind = (st as? at.romeserver.nativ.data.Connection.State.Online)?.kind
     var note by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    var wasOff by remember { mutableStateOf(false) }
-    var lastKind by remember { mutableStateOf<at.romeserver.nativ.data.Connection.Kind?>(null) }
-    val ts = at.romeserver.nativ.data.Connection.Kind.TAILSCALE
-    androidx.compose.runtime.LaunchedEffect(off, kind) {
-        if (off) {
-            kotlinx.coroutines.delay(1_500)
-            wasOff = true
-            note = (if (!net) "Kein Netz" else "Server nicht erreichbar") to 3
-            return@LaunchedEffect
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val session by graph.sessions.session.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(owner, session?.server, session?.userId) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            note = null
+            // je Sitzung im Vordergrund neu: was in der Hosentasche passiert ist, interessiert beim Öffnen niemanden
+            var told = false
+            kotlinx.coroutines.flow.combine(graph.conn.state, graph.conn.net, graph.serverDown) { s, net, down ->
+                val off = !net || s is at.romeserver.nativ.data.Connection.State.Offline || (s is at.romeserver.nativ.data.Connection.State.Off && down)
+                if (!off) null else if (!net) "Kein Netz" else "Server nicht erreichbar"
+            }.distinctUntilChanged().collectLatest { why ->
+                if (why != null) {
+                    if (!told) kotlinx.coroutines.delay(2_500)
+                    told = true
+                    note = why to 3
+                } else {
+                    if (told) {
+                        told = false
+                        // steht die Verbindung auch einen Moment später noch? sonst flackert „weg/da/weg“
+                        kotlinx.coroutines.delay(500)
+                        note = "Wieder verbunden" to 1
+                        kotlinx.coroutines.delay(2_400)
+                    }
+                    note = null
+                }
+            }
         }
-        if (st is at.romeserver.nativ.data.Connection.State.Probing) return@LaunchedEffect
-        val before = lastKind
-        if (kind != null) lastKind = kind
-        // nur der Weg, kein Satz drumherum – das Zeichen sagt den Rest
-        val text = when {
-            wasOff || (kind != null && before != null && before != kind) -> if (kind == ts) "Tailscale" else if (kind != null) "Heimnetz" else "Verbunden"
-            else -> null
-        }
-        wasOff = false
-        if (text == null) { note = null; return@LaunchedEffect }
-        note = text to (if (kind == ts) 2 else 1)
-        kotlinx.coroutines.delay(2_000)
-        note = null
     }
     val n = note?.takeUnless { homeShown && it.second == 3 }
     ConnectionPill(n?.first, n?.second ?: 0, modifier)
@@ -652,7 +653,7 @@ private fun ConnectionNotice(graph: AppGraph, modifier: Modifier, homeShown: Boo
 
 /**
  * Die Meldung selbst (zustandslos): kleine dunkle Kapsel wie die Hinweise des Systems – dasselbe Zeichen wie am Profilbild
- * (WLAN grün, Tailscale-Punkte blau, Wolke rot) und ein Wort. Taucht leicht vergrößert auf, nichts rutscht über den Rand.
+ * (WLAN grün, Tailscale-Punkte blau, Wolke rot) und ein Wort. Blendet sanft ein und aus.
  */
 @Composable
 fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
@@ -662,8 +663,9 @@ fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(50)
     androidx.compose.animation.AnimatedVisibility(
         text != null, modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 6.dp),
-        enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(0.8f, 500f), initialScale = 0.86f) + fadeIn(tween(160)),
-        exit = androidx.compose.animation.scaleOut(tween(180, easing = RsMotion.exit), targetScale = 0.92f) + fadeOut(tween(160)),
+        // ruhig: blendet ein und sinkt dabei ein paar Pixel, statt hineinzuspringen
+        enter = fadeIn(tween(360, easing = RsMotion.standard)) + slideInVertically(tween(420, easing = RsMotion.standard)) { -it / 3 },
+        exit = fadeOut(tween(300, easing = RsMotion.standard)) + slideOutVertically(tween(360, easing = RsMotion.standard)) { -it / 4 },
     ) {
         androidx.compose.foundation.layout.Row(
             Modifier.shadow(6.dp, shape, ambientColor = androidx.compose.ui.graphics.Color.Black, spotColor = androidx.compose.ui.graphics.Color.Black)

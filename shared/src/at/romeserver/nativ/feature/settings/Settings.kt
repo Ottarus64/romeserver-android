@@ -172,7 +172,17 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     val all by graph.sessions.accounts.collectAsStateWithLifecycle()
     val avatar by produceState<String?>(null, session) { value = session?.let { runCatching { graph.repo.userImage(it) }.getOrNull() } }
     // Server verwalten: fragt Jellyfin selbst (geht auch ohne rs-api)
-    val serverAdmin by produceState(false, session) { value = session?.let { graph.repo.isAdmin(it) } ?: false }
+    // Das letzte Wissen gilt sofort (die Zeile ploppt nicht erst nach) und auch, wenn der Server gerade nicht antwortet.
+    val adminKey = "server-admin-${session?.server}|${session?.userId}"
+    val epoch by graph.netEpoch.collectAsStateWithLifecycle()
+    val serverAdmin by produceState(graph.prefs.getBoolean(adminKey, false), session, epoch) {
+        value = graph.prefs.getBoolean(adminKey, false)
+        val s = session ?: return@produceState
+        repeat(3) { i ->
+            graph.repo.adminOrNull(s)?.let { a -> value = a; graph.prefs.edit().putBoolean(adminKey, a).apply(); return@produceState }
+            kotlinx.coroutines.delay(1_500L * (i + 1))
+        }
+    }
     val play by graph.play.state.collectAsStateWithLifecycle()
     val update by graph.updater.state.collectAsStateWithLifecycle()
     val lang by graph.lang.state.collectAsStateWithLifecycle()
@@ -208,7 +218,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         quickBusy = quickBusy,
         onDeviceSub = if (offMine.isEmpty()) null else "${offMine.size} auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${at.romeserver.nativ.feature.offline.bytesDe(graph.offline.usedBytes(offMine))}",
         onDevice = onDevice,
-        onAdmin = if (serverAdmin) onAdmin else null,
+        onAdmin = if (serverAdmin || admin) onAdmin else null,
         onReport = {
             val s = graph.sessions.session.value
             // App-Version und Gerät ergänzt die Plattform
@@ -370,7 +380,7 @@ fun SettingsContent(
     val overview: @Composable (String?) -> Unit = { sel -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin, sel) }
     if (Rs.layout.wide) {
         // Rechner: links die Bereiche, rechts der gewählte – ein Klick statt hin und zurück
-        val shown = page ?: SettingsPage.PLAY
+        val shown = page ?: SettingsPage.LOOK
         Row(Modifier.fillMaxSize().background(c.bg).padding(horizontal = Rs.layout.pad - 14.dp), horizontalArrangement = Arrangement.Center) {
             Column(Modifier.width(400.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
                 Head("Einstellungen", back)
@@ -438,17 +448,15 @@ private fun Overview(
         }
     }
 
-    // Bereiche: je eine Zeile mit dem, was gerade gilt – erst das Schauen, dann die App
+    // Bereiche: je eine Zeile mit dem, was gerade gilt – alles in einem Block, Aussehen zuerst
     Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
+        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite", selected = sel == SettingsPage.LOOK) { onPage(SettingsPage.LOOK) }
         NavRow(Icons.Rounded.PlayCircle, at.romeserver.nativ.design.Palette.tile(155), "Wiedergabe",
             listOf(if (play.skipIntro == SkipMode.AUTO) "Intro überspringen automatisch" else "Intro: ${play.skipIntro.label}", if (play.autoNext) "Nächste Folge automatisch" else null).filterNotNull().joinToString(" · "), selected = sel == SettingsPage.PLAY) { onPage(SettingsPage.PLAY) }
         NavRow(Icons.Rounded.Translate, at.romeserver.nativ.design.Palette.tile(235), "Sprache & Untertitel",
             lang.rules.firstOrNull()?.let { r -> at.romeserver.nativ.player.LangMemory.langName(r.audio) + ", " + at.romeserver.nativ.player.LangMemory.subName(r.sub) + if (lang.rules.size > 1) " (+${lang.rules.size - 1})" else "" }
                 ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus", selected = sel == SettingsPage.LANG) { onPage(SettingsPage.LANG) }
-        NavRow(Icons.Rounded.DownloadForOffline, at.romeserver.nativ.design.Palette.tile(135), "Downloads", devices ?: "Filme und Folgen fürs Offline-Schauen", last = true, onClick = onDevice)
-    }
-    Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
-        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite", selected = sel == SettingsPage.LOOK) { onPage(SettingsPage.LOOK) }
+        NavRow(Icons.Rounded.DownloadForOffline, at.romeserver.nativ.design.Palette.tile(135), "Downloads", devices ?: "Filme und Folgen fürs Offline-Schauen", onClick = onDevice)
         NavRow(Icons.Rounded.Wifi, at.romeserver.nativ.design.Palette.tile(272), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null }, selected = sel == SettingsPage.CONN) { onPage(SettingsPage.CONN) }
         NavRow(Icons.Rounded.QrCode2, at.romeserver.nativ.design.Palette.tile(195), "Quick Connect", "Geräte ohne Passwort anmelden", selected = sel == SettingsPage.QUICK) { onPage(SettingsPage.QUICK) }
         NavRow(Icons.Rounded.SystemUpdate, at.romeserver.nativ.design.Palette.tile(320), "App & Updates",

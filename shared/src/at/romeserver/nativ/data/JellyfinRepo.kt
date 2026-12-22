@@ -212,9 +212,12 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     private val adminCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     /** Admin am Server? (je Konto einmal gefragt) */
-    suspend fun isAdmin(s: Session): Boolean = adminCache["${s.server}|${s.userId}"] ?: withContext(Dispatchers.IO) {
+    suspend fun isAdmin(s: Session): Boolean = adminOrNull(s) ?: false
+
+    /** wie [isAdmin], aber null = gerade nicht zu erfahren (keine Antwort) – das ist kein „nein“ */
+    suspend fun adminOrNull(s: Session): Boolean? = adminCache["${s.server}|${s.userId}"] ?: withContext(Dispatchers.IO) {
         runCatching { api(s).userApi.getCurrentUser().content.policy?.isAdministrator == true }.getOrNull()
-            ?.also { adminCache["${s.server}|${s.userId}"] = it } ?: false
+            ?.also { if (it) adminCache["${s.server}|${s.userId}"] = true }
     }
 
     /** Transkodier-Einstellungen des Servers (nur Admins) – roh, damit beim Zurückschreiben nichts verloren geht */

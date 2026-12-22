@@ -2,6 +2,7 @@ package at.romeserver.nativ.design
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -14,6 +15,9 @@ import kotlin.math.pow
 /** Farben einer Titel-Stimmung: Akzent, gefüllter Akzent (Abspielen), helle Schrift, Knopf-Fläche */
 @Immutable
 data class MoodColors(val accent: Color, val fill: Color, val text: Color, val button: Color) {
+    /** Schrift auf [fill]: weiß – nur auf hellem Gold dunkel (wie beim Akzent Bernstein) */
+    val on: Color get() = if (1.05f / (fill.luminance() + 0.05f) >= 4.4f) Color.White else Color(0xFF1D1505)
+
     fun pack(): String = listOf(accent, fill, text, button).joinToString(",") { it.value.toString() }
 
     companion object {
@@ -25,7 +29,7 @@ data class MoodColors(val accent: Color, val fill: Color, val text: Color, val b
 }
 
 /**
- * Farbstimmung – 1:1 aus dem Web-Theme (15-14-farbstimmung, Farberkennung v2):
+ * Farbstimmung – Erkennung aus dem Web-Theme (15-14-farbstimmung, v2), die Töne passend zu den Akzentfarben der App:
  *  1. jedes Pixel in OKLab; fast schwarze/weiße und graue weg
  *  2. Gewicht je Pixel: Farbigkeit × Eignung der Helligkeit (× Quelle: Poster zählt etwas mehr als das Hintergrundbild)
  *  3. 5 Gruppen (k-means, Helligkeit schwächer gewichtet als Farbe)
@@ -122,7 +126,7 @@ object Mood {
 
     //        Ton   Hell  Chroma Knopf-Hell Knopf-Ton
     private val CUR = listOf(
-        doubleArrayOf(12.0, 0.66, 0.175, 0.56), doubleArrayOf(32.0, 0.70, 0.16, 0.58), doubleArrayOf(55.0, 0.75, 0.14, 0.62), doubleArrayOf(82.0, 0.82, 0.135, 0.655, 70.0),
+        doubleArrayOf(12.0, 0.66, 0.175, 0.56), doubleArrayOf(32.0, 0.70, 0.16, 0.58), doubleArrayOf(55.0, 0.75, 0.14, 0.62), doubleArrayOf(82.0, 0.82, 0.135, 0.77, 78.0),
         doubleArrayOf(152.0, 0.76, 0.15, 0.60), doubleArrayOf(188.0, 0.77, 0.115, 0.60), doubleArrayOf(225.0, 0.76, 0.12, 0.60), doubleArrayOf(255.0, 0.70, 0.15, 0.58),
         doubleArrayOf(280.0, 0.68, 0.15, 0.56), doubleArrayOf(305.0, 0.68, 0.17, 0.56), doubleArrayOf(335.0, 0.70, 0.175, 0.58), doubleArrayOf(358.0, 0.74, 0.14, 0.60),
     )
@@ -147,7 +151,10 @@ object Mood {
         val e = CUR.minBy { hueDist(it[0], h) }
         var k = max(0.45, min(1.0, (if (c > 0) c else 0.1) / 0.13))
         if (muted) k = min(k, 0.6)
-        val hh = e[0]; val l = e[1]; val cc = e[2] * (0.4 + 0.45 * k); val fl = e[3]; val fh = if (e.size > 4) e[4] else hh
+        val hh = e[0]; val l = e[1]; val cc = e[2] * (0.42 + 0.5 * k); val fh = if (e.size > 4) e[4] else hh
+        // Knopf so hell wie möglich, aber weiße Schrift bleibt gut lesbar (4,5 : 1); Gold bleibt hell und bekommt dunkle Schrift
+        var fl = e[3]
+        if (fl < 0.7) while (fl > 0.45 && 1.05f / (Palette.oklch(fl, cc, fh).luminance() + 0.05f) < 4.55f) fl -= 0.005
         return MoodColors(
             accent = Palette.oklch(l, cc, hh),
             fill = Palette.oklch(fl, cc, fh),

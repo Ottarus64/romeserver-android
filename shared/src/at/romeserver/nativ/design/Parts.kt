@@ -1,5 +1,6 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -144,6 +145,9 @@ fun PlayButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, o
     }
 }
 
+/** Unterkante des zugeklappten Textes – danach richtet [at.romeserver.nativ.feature.detail.FitHero] die Bildhöhe */
+val TextEnd = androidx.compose.ui.layout.HorizontalAlignmentLine(::minOf)
+
 /** Text mit „Mehr anzeigen“: gleitet weich auf statt zu springen */
 @Composable
 fun ExpandableText(
@@ -152,11 +156,15 @@ fun ExpandableText(
     lines: Int = 4,
     style: TextStyle = Rs.type.body.copy(color = Rs.colors.text.copy(alpha = 0.9f)),
     linkStyle: TextStyle = Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold, color = Rs.colors.textDim),
+    /** schon vorher ausgemessen, ob der Text länger ist – dann steht „Mehr anzeigen“ vom ersten Bild an da */
+    long: Boolean = false,
 ) {
     var open by rememberSaveable(text) { mutableStateOf(false) }
-    var overflow by rememberSaveable(text) { mutableStateOf(false) }
+    var overflow by rememberSaveable(text) { mutableStateOf(long) }
     val c = Rs.colors
-    Column(modifier.animateContentSize(tween(260, easing = RsMotion.standard))) {
+    // zugeklappt meldet der Text sein Ende (TextEnd) – innerhalb der Animation, also sofort die endgültige Höhe
+    val end = if (open) Modifier else Modifier.layout { m, k -> val p = m.measure(k); layout(p.width, p.height, mapOf(TextEnd to p.height)) { p.place(0, 0) } }
+    Column(modifier.animateContentSize(tween(260, easing = RsMotion.standard)).then(end)) {
         BasicText(
             text,
             style = style,
