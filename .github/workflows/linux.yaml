@@ -28,6 +28,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # optional signieren: nur, wenn das Secret FLATPAK_GPG_KEY (privater Schlüssel) hinterlegt ist. Gleich am Anfang, damit
+      # ein falsch eingefügter Schlüssel sofort auffällt und nicht erst nach dem halben Bau
+      - name: Signierschlüssel
+        id: gpg
+        env:
+          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
+        run: |
+          if [ -z "$FLATPAK_GPG_KEY" ]; then echo "ok=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
+          ID=$(linux/schluessel.sh)
+          gpg --export "$ID" | base64 -w0 > "$RUNNER_TEMP/pub.b64"
+          { echo "id=$ID"; echo "home=$GNUPGHOME"; echo "ok=1"; } >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -59,21 +72,6 @@ jobs:
           path: .flatpak-builder
           key: flatpak-${{ hashFiles('linux/at.romeserver.Romeserver.yml') }}-${{ github.run_number }}
           restore-keys: flatpak-${{ hashFiles('linux/at.romeserver.Romeserver.yml') }}-
-
-      # optional signieren: nur, wenn das Secret FLATPAK_GPG_KEY (privater Schlüssel, ASCII) hinterlegt ist
-      - name: Signierschlüssel
-        id: gpg
-        env:
-          FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
-        run: |
-          if [ -z "$FLATPAK_GPG_KEY" ]; then echo "ok=0" >> "$GITHUB_OUTPUT"; exit 0; fi
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
-          echo "$FLATPAK_GPG_KEY" | gpg --batch --import
-          ID=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/ {print $5; exit}')
-          echo "id=$ID" >> "$GITHUB_OUTPUT"
-          echo "home=$GNUPGHOME" >> "$GITHUB_OUTPUT"
-          gpg --export "$ID" | base64 -w0 > "$RUNNER_TEMP/pub.b64"
-          echo "ok=1" >> "$GITHUB_OUTPUT"
 
       - name: Flatpak bauen
         run: |
