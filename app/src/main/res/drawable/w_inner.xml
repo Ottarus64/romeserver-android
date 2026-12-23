@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bild innerhalb der Karte: Ecken eine Stufe kleiner, passend zum äußeren Bogen -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#FF2B2E36" /><corners android:radius="@android:dimen/system_app_widget_inner_radius" /></shape>

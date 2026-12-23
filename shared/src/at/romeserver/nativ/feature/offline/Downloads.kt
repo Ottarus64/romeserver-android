@@ -207,7 +207,7 @@ fun DownloadSheet(
 private fun durationDe(ms: Long): String? {
     if (ms <= 0) return null
     val m = (ms / 60_000).toInt()
-    return if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min."
+    return at.romeserver.nativ.data.dauer(m)
 }
 
 /** eine Wahl: Name, was es ist, Größe – ausgewählt mit Akzent-Rand */

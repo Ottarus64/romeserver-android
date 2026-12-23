@@ -97,7 +97,7 @@ fun transcodeLine(t: TranscodeNow, elapsedMs: Long, runMs: Long): String {
     val left = pct?.let { ((elapsedMs * (100 - it) / it) / 60_000.0) }
     return listOfNotNull(
         if (t.direct) "Bild wird übernommen" else factor?.let { "${if (it >= 10) it.toInt().toString() else "%.1f".format(java.util.Locale.GERMAN, it)}× Echtzeit" },
-        left?.let { if (it < 1) "gleich fertig" else "noch ${kotlin.math.ceil(it).toInt()} Min." },
+        left?.let { if (it < 1) "gleich fertig" else "noch " + dauer(kotlin.math.ceil(it).toInt()) },
         when (t.hw) { null -> null; "none" -> "ohne Hardware"; else -> t.hw.uppercase() },
     ).joinToString(" · ")
 }

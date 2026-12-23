@@ -947,7 +947,7 @@ fun DetailHero(
                 }
                 if (metaSlot != null) metaSlot()
                 else if (meta.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(17.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp)) {
                         meta.forEach { m -> DetailMetaItem(m) }
                     }
                 }
@@ -1164,7 +1164,7 @@ private fun Actions(
 
 /** Text unter der Leiste: links, was sie misst; rechts, womit es weitergeht (Serie) */
 private fun progressCaption(d: Detail): Pair<String?, String?> {
-    fun rest(m: Int) = if (m >= 60) "noch ${m / 60} Std. ${m % 60} Min." else "noch $m Min."
+    fun rest(m: Int) = "noch " + at.romeserver.nativ.data.dauer(m)
     return if (d.kind == Kind.SERIES) {
         val left = if (d.total != null && d.seen != null && d.seen > 0) "${d.seen} von ${d.total} Folgen gesehen" else null
         val right = d.nextLabel?.takeIf { left != null || d.remainMin != null }?.let { n -> "Weiter mit $n" + (d.remainMin?.let { " · ${rest(it)}" } ?: "") }

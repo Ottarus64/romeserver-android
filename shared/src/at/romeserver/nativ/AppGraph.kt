@@ -48,6 +48,12 @@ class AppGraph(
     val server = at.romeserver.nativ.data.ServerRepo(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
+    /** was eine Benachrichtigung wert ist */
+    val news = at.romeserver.nativ.data.NewsRepo(this)
+    /** Seite, die von außen geöffnet werden soll (Benachrichtigung, Widget); Root holt sie ab */
+    val wanted = kotlinx.coroutines.flow.MutableStateFlow<at.romeserver.nativ.ui.Route?>(null)
+    /** nach der ersten Anfrage: jetzt ergibt die Frage nach Benachrichtigungen Sinn */
+    val askNotes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
 
     /** Downloads aufs Gerät (auch umgewandelt, kleiner) – offline abspielbar */

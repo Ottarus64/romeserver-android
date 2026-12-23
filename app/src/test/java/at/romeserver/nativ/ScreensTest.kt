@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -150,7 +152,7 @@ class ScreensTest {
 
 
     @Test fun settings() = shot("16-einstellungen") {
-        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {},
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {}, onWidget = {}, notes = at.romeserver.nativ.feature.settings.NotesUi(at.romeserver.nativ.data.NewsPrefs(), true, true),
             conn = ConnUi(status = "Im Heimnetz · 12 ms", kind = 1),
             lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
     }
@@ -336,6 +338,42 @@ class ScreensTest {
     }
 
     @Test fun seerrFilmHere() = shot("46b-anfragen-film-da") { seerrPage(filmHere) }
+
+    /** Widget in echten Größen (dp) auf einem Startbildschirm-Grund; die Ecken schneidet Compose nach, wie sonst der Launcher */
+    private fun widget(name: String, w: Int, h: Int, make: (android.content.Context) -> android.widget.RemoteViews) = shot(name) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color(0xFF5B7A94), androidx.compose.ui.graphics.Color(0xFFB59A86)))), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                { ctx -> android.widget.FrameLayout(ctx).apply { addView(make(ctx).apply(ctx, this)) } },
+                Modifier.requiredSize(w.dp, h.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp)),
+            )
+        }
+    }
+
+    private fun wBmp(a: Int, b: Int) = Bitmap.createScaledBitmap(fakeImage(a, b), 960, 540, true)
+    /** erfundenes Logo: breiter Schriftzug mit leerem Rand */
+    private fun wLogo(): Bitmap = Bitmap.createBitmap(640, 260, Bitmap.Config.ARGB_8888).also { b ->
+        Canvas(b).drawText("SEVERANCE", 40f, 160f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 92f; isFakeBoldText = true; letterSpacing = 0.08f })
+    }
+    private fun wTitles(logo: Boolean = true, progress: Boolean = true): List<at.romeserver.nativ.widget.WidgetTitle> {
+        val a = at.romeserver.nativ.design.Palette.accent("Smaragd"); val g = at.romeserver.nativ.design.Palette.oklch(0.32, 0.045, 160.0)
+        fun t(i: Int, title: String, line: String, p: Float?, c1: Int, c2: Int) = at.romeserver.nativ.widget.WidgetTitle(
+            at.romeserver.nativ.data.ContinueItem("$i", title, line, p, true), wBmp(c1, c2), wBmp(c1, c2), if (logo && i == 0) wLogo() else null, a.fill, a.on, a.text, g)
+        return listOf(t(0, "Severance", "S2:E4 · noch 23 min", if (progress) 0.56f else null, 0xFF6FB7A8.toInt(), 0xFF2F5E57.toInt()),
+            t(1, "Dune: Part Two", "noch 1 h 4 min", 0.4f, 0xFFD9A066.toInt(), 0xFF7A4B3A.toInt()), t(2, "The Bear", "S4:E5 · 34 min", null, 0xFF7E92C8.toInt(), 0xFF39456E.toInt()))
+    }
+    @Test fun widgetWide() = widget("110-widget-breit", 364, 190) { at.romeserver.nativ.widget.WidgetViews.wide(it, wTitles(), "u") }
+    @Test fun widgetWideNoLogo() = widget("111-widget-breit-ohne-logo", 364, 170) { at.romeserver.nativ.widget.WidgetViews.wide(it, wTitles(logo = false, progress = false), "u") }
+    @Test fun widgetLarge() = widget("112-widget-gross", 364, 396) { at.romeserver.nativ.widget.WidgetViews.large(it, wTitles(), "u") }
+    @Test fun widgetLargeLow() = widget("113-widget-gross-niedrig", 330, 290) { at.romeserver.nativ.widget.WidgetViews.large(it, wTitles(), "u") }
+    @Test fun widgetSmall() = widget("114-widget-klein", 170, 180) { at.romeserver.nativ.widget.WidgetViews.small(it, wTitles(), "u") }
+    @Test fun widgetBar() = widget("115-widget-zeile", 364, 84) { at.romeserver.nativ.widget.WidgetViews.bar(it, wTitles(), "u") }
+    @Test fun widgetEmpty() = widget("116-widget-leer", 364, 190) { at.romeserver.nativ.widget.WidgetViews.empty(it, "Gerade nichts angefangen") }
+    @Test fun widgetPreview() = widget("117-widget-vorschau", 364, 190) { android.widget.RemoteViews(it.packageName, R.layout.widget_preview) }
+
+    @Composable private fun settingsNotes(ok: Boolean) = SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "hinweise",
+        notes = at.romeserver.nativ.feature.settings.NotesUi(at.romeserver.nativ.data.NewsPrefs(), ok, true))
+    @Test fun settingsNotes() = shot("118-benachrichtigungen") { settingsNotes(true) }
+    @Test fun settingsNotesOff() = shot("119-benachrichtigungen-aus") { settingsNotes(false) }
 
     @Test fun randomNone() = shot("41b-zufall-nichts") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
@@ -625,7 +663,7 @@ class ScreensTest {
             coil3.compose.AsyncImage(model = "img://21", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             val eps = (1..9).map { n ->
                 at.romeserver.nativ.player.EpisodeEntry("e$n", if (n <= 4) "s1" else "s2", if (n <= 4) "Staffel 1" else "Staffel 2", "S${if (n <= 4) 1 else 2}:E$n",
-                    listOf("Hallo, Frau Cobel", "Goodbye, Mrs. Selvig", "Who Is Alive?", "Woe's Hollow", "Trojan's Horse")[n % 5], "img://${n + 3}", "${45 + n} Min.",
+                    listOf("Hallo, Frau Cobel", "Goodbye, Mrs. Selvig", "Who Is Alive?", "Woe's Hollow", "Trojan's Horse")[n % 5], "img://${n + 3}", "${45 + n} min",
                     if (n == 6) 0.4f else null, n < 6, rating = 7.6f + n * 0.1f,
                     overview = "Mark und seine Kollegen stellen sich den Folgen ihres Aufstands, drinnen wie draußen. Helly ringt mit einer Entscheidung.")
             }
@@ -651,7 +689,7 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
             coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
             at.romeserver.nativ.player.ShuffleCard(
-                at.romeserver.nativ.player.EpisodeEntry("e7", "s2", "Staffel 2", "S2:E7", "Die Wahl", "img://12", "44 Min.", null, false,
+                at.romeserver.nativ.player.EpisodeEntry("e7", "s2", "Staffel 2", "S2:E7", "Die Wahl", "img://12", "44 min", null, false,
                     overview = "Mark muss sich entscheiden, wem er noch trauen kann. Im Büro verschwindet eine Akte, und Helly stellt Fragen, die keiner beantworten will."),
             ) {}
         }
@@ -715,7 +753,7 @@ class ScreensTest {
         at.romeserver.nativ.feature.offline.DownloadsContent(
             listOf(
                 dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
-                dl("2", "film", "Interstellar", "laedt", "hoch").copy(speed = "12× Echtzeit · noch 4 Min. · QSV"),
+                dl("2", "film", "Interstellar", "laedt", "hoch").copy(speed = "12× Echtzeit · noch 4 min · QSV"),
                 dl("3", "folge", "Hallo, Ms. Cobel", "fertig", "klein", 2, 1, "Severance", played = true),
                 dl("4", "folge", "Goodbye, Mrs. Selvig", "fehler", "klein", 2, 2, "Severance"),
                 dl("5", "folge", "Das magische Xylophon", "laedt", "original", 1, 1, "Bluey"),

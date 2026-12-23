@@ -442,7 +442,8 @@ fun RsButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = tru
     Box(
         modifier
             .height(50.dp)
-            .clip(RoundedCornerShape(14.dp))
+            // Kapsel wie Abspielen und Anfragen – eine Knopfform in der ganzen App
+            .clip(RsShapes.pill)
             .background(bg)
             .then(if (enabled) Modifier.rsPressable(onClick) else Modifier),
         contentAlignment = Alignment.Center,

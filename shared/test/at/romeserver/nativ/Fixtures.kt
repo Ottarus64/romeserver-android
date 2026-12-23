@@ -63,7 +63,7 @@ internal fun card(i: Int, title: String, sub: String?, progress: Float? = null, 
 
 internal val sections = listOf(
     HomeSection("library", "Meine Medien", CardStyle.LIBRARY, listOf(card(30, "Filme", null), card(31, "Serien", null), card(32, "Dokus", null))),
-    HomeSection("resume", "Weiterschauen", CardStyle.WIDE, listOf(
+    HomeSection("resume", "Weiter ansehen", CardStyle.WIDE, listOf(
         card(0, "Breaking Bad", "S1:E2 · Die Katze ist im Sack", 0.35f, playable = true),
         card(1, "Vikings", "S1:E3 · Der Zorn der Nordmänner", 0.7f, playable = true),
         card(2, "Tenet", "2020", 0.2f, playable = true),
@@ -88,7 +88,7 @@ internal val spot = listOf(
 
 internal val movie = Detail(
     id = "m1", kind = Kind.MOVIE, title = "You Can See Everything", backdropUrl = "img://20", logoUrl = null, posterUrl = "img://3",
-    meta = listOf(Meta.Text("2026"), Meta.Text("2h 54m"), Meta.Stars(8.7f), Meta.Critics(97)),
+    meta = listOf(Meta.Text("2026"), Meta.Text("2 h 54 min"), Meta.Stars(8.7f), Meta.Critics(97)),
     tagline = "Die Wahrheit hat ihren Preis.",
     media = MediaInfo(listOf(
         "res" to "4K", "hdr" to "Dolby Vision", "video" to "HEVC 10 Bit", "audio" to "Dolby TrueHD Atmos 7.1",
@@ -129,7 +129,7 @@ internal val episode = movie.copy(
         "lang" to "DE · EN", "subs" to "UT DE · EN", "rate" to "18,4 Mbit/s", "size" to "6,1 GB", "group" to "FLUX",
     )),
     ep = EpisodeInfo(
-        seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S02E02", still = "img://24", clock = "49:12",
+        seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S2:E2", still = "img://24", clock = "49:12",
         date = "24.01.2025", minutes = 49, rating = 8.1f, quality = "4K", positionMs = 1_800_000, runtimeMs = 2_952_000,
         tech = listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "18,4 Mbps", "UT", "6,1 GB"),
         audio = listOf(TrackChoice(1, "Deutsch - Dolby Digital+ - 5.1 - Standard"), TrackChoice(2, "Englisch - Dolby Digital+ - 5.1")),
@@ -160,7 +160,7 @@ internal val rel = at.romeserver.nativ.update.Release(
 )
 
 internal val rndPick = at.romeserver.nativ.data.RandomItem(
-    id = "r1", title = "Arrival", kind = Kind.MOVIE, year = 2016, rating = 7.9f, extent = "1 Std 56 Min", official = "12",
+    id = "r1", title = "Arrival", kind = Kind.MOVIE, year = 2016, rating = 7.9f, extent = "1 h 56 min", official = "12",
     genres = listOf("Science-Fiction", "Drama", "Mystery"),
     overview = "Als weltweit zwölf rätselhafte Raumschiffe landen, soll die Sprachwissenschaftlerin Louise Banks herausfinden, " +
         "ob die Besucher in friedlicher Absicht gekommen sind – und stößt dabei auf eine Sprache, die alles verändert.",

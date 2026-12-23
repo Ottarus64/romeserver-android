@@ -215,7 +215,7 @@ fun AdminHomeContent(
             item(key = "tech") {
                 Label("Technik")
                 Panel {
-                    NavLine(Icons.Rounded.Tune, at.romeserver.nativ.design.Palette.tile(215), "Server-Einstellungen", "Name, Weiterschauen, Umwandeln") { open(Route.AdminServer) }
+                    NavLine(Icons.Rounded.Tune, at.romeserver.nativ.design.Palette.tile(215), "Server-Einstellungen", "Name, Weiter ansehen, Umwandeln") { open(Route.AdminServer) }
                     NavLine(Icons.Rounded.Extension, at.romeserver.nativ.design.Palette.tile(272), "Plugins", ov.plugins?.let { "$it installiert · Updates, Katalog" } ?: "Updates, Katalog") { open(Route.AdminPlugins) }
                     NavLine(
                         Icons.Rounded.Schedule, at.romeserver.nativ.design.Palette.tile(32), "Aufgaben",

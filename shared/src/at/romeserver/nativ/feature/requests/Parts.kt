@@ -202,8 +202,8 @@ fun ago(t: Long?): String? {
     val s = (System.currentTimeMillis() - t) / 1000
     return when {
         s < 60 -> "gerade eben"
-        s < 3600 -> "vor ${s / 60} Min"
-        s < 86400 -> "vor ${s / 3600} Std"
+        s < 3600 -> "vor ${s / 60} min"
+        s < 86400 -> "vor ${s / 3600} h"
         s < 2 * 86400 -> "gestern"
         s < 30 * 86400 -> "vor ${s / 86400} Tagen"
         else -> java.text.SimpleDateFormat("d. MMM yyyy", java.util.Locale.GERMAN).format(java.util.Date(t))
@@ -394,14 +394,13 @@ fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Anfragen-Seite: Kapitelköpfe, der Weg einer Anfrage, „Neu für dich da“
 
-/** Kapitelkopf: kleine Zeile in Versalien (Akzent der Woche) über der großen Überschrift – gibt der Seite ihren Takt */
+/** Kapitelkopf: die Überschrift, darunter höchstens ein kurzer Satz, rechts „Alle“ */
 @Composable
-fun ChapterHeader(eyebrow: String, title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", end: @Composable () -> Unit = {}) {
+fun ChapterHeader(title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", end: @Composable () -> Unit = {}) {
     val c = Rs.colors
     Row(modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(1f)) {
-            RsText(eyebrow.uppercase(), Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 14.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold), c.accentText)
-            RsText(title, Rs.type.sectionTitle, c.text, Modifier.padding(top = 3.dp), maxLines = 1)
+            RsText(title, Rs.type.sectionTitle, c.text, maxLines = 1)
             caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1) }
         }
         if (onAll != null) Row(Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onAll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -414,10 +413,10 @@ fun ChapterHeader(eyebrow: String, title: String, modifier: Modifier = Modifier,
 
 /** Reihe mit Kapitelkopf */
 @Composable
-fun <T> Chapter(eyebrow: String, title: String, list: List<T>, key: (T) -> Any, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", gap: Dp = 19.dp, item: @Composable (T) -> Unit) {
+fun <T> Chapter(title: String, list: List<T>, key: (T) -> Any, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", gap: Dp = 19.dp, item: @Composable (T) -> Unit) {
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-        ChapterHeader(eyebrow, title, caption = caption, onAll = onAll, allLabel = allLabel)
+        ChapterHeader(title, caption = caption, onAll = onAll, allLabel = allLabel)
         val row = androidx.compose.foundation.lazy.rememberLazyListState()
         at.romeserver.nativ.design.HoverRow(row) {
             androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -441,7 +440,7 @@ fun journeyText(r: RsRequest, pct: Double?, eta: Long?): String = when (r.status
     "wartet" -> "Wartet auf Genehmigung"
     "genehmigt" -> "Genehmigt, wird gesucht"
     "demnaechst" -> r.erscheint?.let { "Erscheint am " + dateDe(it) } ?: "Genehmigt, erscheint bald"
-    "laedt" -> listOfNotNull("Wird geladen", pct?.let { "${it.toInt()} %" }, eta?.takeIf { it > 0 }?.let { if (it < 3600) "noch ${(it / 60).coerceAtLeast(1)} Min." else "noch ${it / 3600} Std." }).joinToString(" · ")
+    "laedt" -> listOfNotNull("Wird geladen", pct?.let { "${it.toInt()} %" }, eta?.takeIf { it > 0 }?.let { etaText(it) }).joinToString(" · ")
     "teilweise" -> "Teilweise da"
     "verfuegbar" -> "In deiner Bibliothek"
     else -> r.statusText.ifEmpty { seerrStatusText(r.status) ?: "" }

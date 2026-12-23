@@ -419,7 +419,7 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.offline.DownloadsContent(
             listOf(
                 dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
-                dl("2", "film", "Interstellar", "laedt", "hoch").copy(speed = "12× Echtzeit · noch 4 Min. · QSV"),
+                dl("2", "film", "Interstellar", "laedt", "hoch").copy(speed = "12× Echtzeit · noch 4 min · QSV"),
                 dl("3", "folge", "Hallo, Ms. Cobel", "fertig", "klein", 2, 1, "Severance", played = true),
                 dl("4", "folge", "Goodbye, Mrs. Selvig", "fehler", "klein", 2, 2, "Severance"),
                 dl("5", "folge", "Das magische Xylophon", "laedt", "original", 1, 1, "Bluey"),

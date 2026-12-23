@@ -542,7 +542,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     private fun runtime(ticks: Long?): String? {
         val min = ((ticks ?: return null) / 600_000_000L).toInt()
         if (min <= 0) return null
-        return if (min >= 60) "${min / 60}h ${min % 60}m" else "${min}m"
+        return dauer(min)
     }
 
     /** Detailseite: Eintrag, bei Serien Staffeln (+ Staffel der nächsten Folge), Besetzung, ähnliche Titel */
@@ -716,7 +716,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 id = i.id.toString(), title = i.name.orEmpty(), kind = kindOf(i),
                 year = i.productionYear, rating = i.communityRating?.takeIf { it > 0f },
                 extent = if (i.type == BaseItemKind.SERIES) i.childCount?.takeIf { it > 0 }?.let { if (it == 1) "1 Staffel" else "$it Staffeln" } ?: "Serie"
-                    else mins?.let { if (it >= 60) "${it / 60} Std" + (if (it % 60 > 0) " ${it % 60} Min" else "") else "$it Min" },
+                    else mins?.let { dauer(it) },
                 official = i.officialRating?.ifBlank { null },
                 genres = i.genres.orEmpty().take(3),
                 overview = i.overview?.replace(Regex("\\s+"), " ")?.trim()?.ifEmpty { null },
@@ -1338,6 +1338,61 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
 
     /** Rechner: Karten und Titelbilder sind dort viel größer als am Handy – entsprechend größere Bilder holen */
     private fun sharp(w: Int): Int = if (!platform.isDesktop) w else when { w >= 1280 -> 2560; w >= 640 -> 1080; w >= 420 -> 720; else -> w * 2 }
+
+    private fun java.time.LocalDateTime.ms() = atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    /** „Als Nächstes“ mit dem Zeitpunkt, seit dem die Folge da ist (für „Neue Folge“) */
+    suspend fun nextEpisodes(s: Session): List<NextEpisode> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.tvShowsApi.getNextUp(GetNextUpRequest(userId = UUID.fromString(s.userId), limit = 200, fields = listOf(ItemFields.DATE_CREATED), enableResumable = false, enableRewatching = false))
+            .content.items.orEmpty().mapNotNull { i ->
+                NextEpisode(
+                    i.id.toString(), i.seriesId?.toString() ?: return@mapNotNull null, i.seriesName ?: return@mapNotNull null, i.parentIndexNumber, i.indexNumber, i.name,
+                    i.dateCreated?.ms() ?: 0L, wideImage(api, i, own = true), backdrop(api, i),
+                )
+            }
+    }
+
+    /** wann zuletzt eine Folge dieser Serie geschaut wurde */
+    suspend fun lastPlayed(s: Session, seriesId: String): Long? = withContext(Dispatchers.IO) {
+        api(s).itemsApi.getItems(GetItemsRequest(
+            userId = UUID.fromString(s.userId), parentId = UUID.fromString(seriesId), recursive = true, includeItemTypes = listOf(BaseItemKind.EPISODE), filters = listOf(ItemFilter.IS_PLAYED),
+            sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 1, enableImages = false, enableTotalRecordCount = false,
+        )).content.items.orEmpty().firstOrNull()?.userData?.lastPlayedDate?.ms()
+    }
+
+    private fun backdrop(api: ApiClient, i: BaseItemDto, w: Int = 1280): String? {
+        i.backdropImageTags?.firstOrNull()?.let { return img(api, i.id, ImageType.BACKDROP, it, w) }
+        val id = i.parentBackdropItemId ?: return null
+        return i.parentBackdropImageTags?.firstOrNull()?.let { img(api, id, ImageType.BACKDROP, it, w) }
+    }
+
+    /** fürs Widget: Angefangenes, danach die nächsten Folgen; Ausgeblendetes fehlt wie auf der Startseite */
+    suspend fun continueItems(s: Session, hidden: (String, MediaCard) -> Boolean): List<ContinueItem> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        val uid = UUID.fromString(s.userId)
+        coroutineScope {
+            val a = async { api.itemsApi.getResumeItems(userId = uid, limit = 8, mediaTypes = listOf(org.jellyfin.sdk.model.api.MediaType.VIDEO)).content.items.orEmpty() }
+            val b = async { runCatching { api.tvShowsApi.getNextUp(GetNextUpRequest(userId = uid, limit = 8, enableResumable = false, enableRewatching = false)).content.items.orEmpty() }.getOrDefault(emptyList()) }
+            (a.await().filter { !hidden("resume", wideCard(api, it, own = true)) } + b.await().filter { !hidden("nextup", wideCard(api, it, own = true)) }).distinctBy { it.seriesId ?: it.id }.take(4).map { i ->
+                val ep = i.type == BaseItemKind.EPISODE
+                val all = ((i.runTimeTicks ?: 0L) / 600_000_000L).toInt()
+                val at = ((i.userData?.playbackPositionTicks ?: 0L) / 600_000_000L).toInt()
+                val time = if (all <= 0) null else if (at > 0) "noch " + dauer((all - at).coerceAtLeast(1)) else dauer(all)
+                val sn = i.parentIndexNumber; val en = i.indexNumber
+                val logoId = if (ep) i.parentLogoItemId else i.id
+                val logoTag = if (ep) i.parentLogoImageTag else i.imageTags?.get(ImageType.LOGO)
+                ContinueItem(
+                    id = i.id.toString(), title = (if (ep) i.seriesName else i.name).orEmpty(),
+                    line = listOfNotNull(if (ep && sn != null && en != null) "S$sn:E$en" else null, time ?: i.productionYear?.toString()).joinToString(" · "),
+                    progress = i.userData?.playedPercentage?.let { (it / 100).toFloat() }?.takeIf { it > 0f && it < 1f }, episode = ep,
+                    art = backdrop(api, i) ?: wideImage(api, i), still = wideImage(api, i, own = true),
+                    logo = if (logoId != null && logoTag != null) img(api, logoId, ImageType.LOGO, logoTag, 640) else null,
+                    moodId = (i.seriesId ?: i.id).toString(),
+                )
+            }
+        }
+    }
 
     /** Bild für Querformat-Karten wie im Web: bei Folgen (own) das eigene Thumb/Standbild, sonst Thumb → Hintergrund → Poster */
     private fun wideImage(api: ApiClient, i: BaseItemDto, own: Boolean = false): String? {

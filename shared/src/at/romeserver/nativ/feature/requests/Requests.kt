@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -393,6 +394,8 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
     val st = remember(raw) { vm.derive(raw) }
+    // hier gesehen → keine Benachrichtigung mehr dafür
+    LaunchedEffect(st.arrived) { if (st.arrived.isNotEmpty()) graph.news.seen(st.arrived.map { it.id }) }
     // lädt etwas Angefragtes: Fortschritt alle 5 s still nachladen (nur solange die Seite offen ist)
     val loading = st.req?.eintraege?.any { it.status == "laedt" } == true
     LaunchedEffect(loading) { while (loading) { kotlinx.coroutines.delay(5_000); vm.pollDownloads() } }
@@ -532,7 +535,7 @@ fun RequestsContent(
             if (rq != null) {
                 if (rq.eintraege.isNotEmpty()) item(key = "req") {
                     Chapter(
-                        "Stand", if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
+                        if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", rq.eintraege, key = { it.id },
                         caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet auf dich" else "$it warten auf dich" }, onAll = onAllRequests, gap = 12.dp,
                     ) { r ->
                         val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
@@ -551,7 +554,7 @@ fun RequestsContent(
                 TastePrompt(fyItems.mapNotNull { it.poster }.take(3), onTaste, Modifier.padding(bottom = 30.dp))
             }
             if (fyItems.isNotEmpty()) item(key = "fy") {
-                Chapter("Persönlich", "Für dich", fyItems, key = { it.art + it.tmdb }, onAll = if (st.picked > 0) onTaste else null, allLabel = "Anpassen") { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } }
+                Chapter("Für dich", fyItems, key = { it.art + it.tmdb }, onAll = if (st.picked > 0) onTaste else null, allLabel = "Anpassen") { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } }
             } else if (seerrOn && fy == null) item(key = "sk1") { ShelfSkeleton() }
             // „Weil du …“: was oben schon steht (Empfehlung, die ersten von „Für dich“, die Reihe davor), nicht noch einmal
             val seen = HashSet<String>().apply { heroKey?.let(::add); fyItems.take(10).forEach { add(it.art + it.tmdb) } }
@@ -575,19 +578,19 @@ fun RequestsContent(
             // neue Staffeln: unter der Karte, bis wohin man sie hat – die Marke oben sagt, was neu ist
             val seasonNote: (LibraryGaps.NewSeason) -> String = { n -> if (n.from <= 2) "Du hast Staffel 1" else "Du hast bis Staffel ${n.from - 1}" }
             if (ns.isNotEmpty()) item(key = "staffeln") {
-                Chapter("Aus deiner Bibliothek", "Neue Staffeln deiner Serien", ns, key = { "ns" + it.item.tmdb }) { n ->
+                Chapter("Neue Staffeln deiner Serien", ns, key = { "ns" + it.item.tmdb }) { n ->
                     SeerrCard(n.item, 142.dp * Rs.layout.cards, note = seasonNote(n), badge = if (n.from == n.to) "Neu · S${n.from}" else "Neu · S${n.from}–${n.to}") { onGap(n.item) }
                 }
             }
             // Lieblingsgenre: nur, was viele bewertet haben (sonst stehen kaum bekannte Titel mit 9,0 vorne)
             fy?.gen?.let { g0 -> g0.copy(items = g0.items.filter { it.stimmen >= 500 }) }?.takeIf { it.items.size >= 4 }?.let { g ->
-                item(key = "gen") { Chapter("Dein Lieblingsgenre", "Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } } }
+                item(key = "gen") { Chapter("Top bewertet: ${g.name}", g.items, key = { it.art + it.tmdb }, onAll = { onList(g.list, g.name) }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } } }
             }
             // 5) genau eine Reihe „Gerade angesagt“
             if (seerrOn) item(key = "rank") {
                 val l = if (st.rank == "serie") st.rankSerien else st.rankFilme
                 Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-                    ChapterHeader("Trends", "Gerade angesagt") {
+                    ChapterHeader("Gerade angesagt") {
                         Box(Modifier.padding(bottom = 2.dp)) { at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), if (st.rank == "serie") "serie" else "film", onRank) }
                     }
                     androidx.compose.animation.AnimatedContent(
@@ -622,7 +625,7 @@ fun RequestsContent(
             if ((bf?.size ?: 0) >= 4 || (bs?.size ?: 0) >= 4) item(key = "best") {
                 val kind = if ((st.topArt == "serie" && (bs?.size ?: 0) >= 4) || (bf?.size ?: 0) < 4) "serie" else "film"
                 Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-                    ChapterHeader("Bestenliste", "Top bewertet") {
+                    ChapterHeader("Top bewertet") {
                         Box(Modifier.padding(bottom = 2.dp)) { at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onTopArt) }
                     }
                     androidx.compose.animation.AnimatedContent(
@@ -645,7 +648,7 @@ fun RequestsContent(
             g?.film?.takeIf { it.isNotEmpty() }?.let { l ->
                 item(key = "gf") {
                     val cols = remember(l) { at.romeserver.nativ.data.genreColors(l.map { it.name }) }
-                    Chapter("Stöbern", "Film-Genres", l.withIndex().toList(), key = { it.value.id }, gap = 12.dp) { (i, x) -> GenreTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f), cols[i]) { onList("gf-${x.id}", x.name) } }
+                    Chapter("Film-Genres", l.withIndex().toList(), key = { it.value.id }, gap = 12.dp) { (i, x) -> GenreTile(x, at.romeserver.nativ.design.tileDp(240.dp, 0.78f), cols[i]) { onList("gf-${x.id}", x.name) } }
                 }
             }
             g?.serie?.takeIf { it.isNotEmpty() }?.let { l -> item(key = "gs") { GenreShelf("Serien-Genres", l) { x -> onList("gs-${x.id}", x.name) } } }
@@ -658,11 +661,11 @@ fun RequestsContent(
         val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
         val a by androidx.compose.animation.core.animateFloatAsState(if (past || !seerrOn) 1f else 0f, androidx.compose.animation.core.tween(200), label = "kopf")
         val bg = c.bg
-        // wie auf der Startseite: hinter der Statusleiste deckend, hinter den Kreisen halb, dann weich aus (deckend war zu schwer)
+        // reicht unter die Kreise hinaus: Überschriften verschwinden darin, statt von den Kreisen angeschnitten zu werden
         val k = androidx.compose.ui.graphics.lerp(bg, androidx.compose.ui.graphics.Color.Black, 0.35f)
         Box(
-            Modifier.fillMaxWidth().height(top + 80.dp).graphicsLayer { alpha = a }
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.4f to k.copy(alpha = 0.9f), 0.75f to k.copy(alpha = 0.45f), 1f to k.copy(alpha = 0f))),
+            Modifier.fillMaxWidth().height(top + 112.dp).graphicsLayer { alpha = a }
+                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to k, 0.5f to k.copy(alpha = 0.97f), 0.66f to k.copy(alpha = 0.74f), 0.84f to k.copy(alpha = 0.26f), 1f to k.copy(alpha = 0f))),
         )
         val wide = Rs.layout.wide
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = if (wide) Rs.layout.pad else 14.dp, end = if (wide) Rs.layout.pad - 4.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -997,12 +1000,12 @@ private fun RequestRow(q: RsRequest, showWho: Boolean, manage: Boolean, busy: Bo
     val canDecide = manage && q.status == "wartet"
     val canRetry = manage && q.status == "fehler"
     val canDelete = manage || (q.eigen && q.status == "wartet")
-    // Verwalter: Wartendes genehmigen/ablehnen, Fehlgeschlagenes wiederholen; löschen (auch die eigene, solange sie wartet)
+    // Verwalter: Wartendes genehmigen/ablehnen, Fehlgeschlagenes wiederholen. Löschen liegt im Menü (⋯) – ein Knopf in
+    // jeder Zeile machte die Liste schwer
     val buttons: @Composable (Modifier) -> Unit = { m ->
-        if (canDecide || canRetry || canDelete) Row(m.graphicsLayer { alpha = if (busy) 0.5f else 1f }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canDecide || canRetry) Row(m.graphicsLayer { alpha = if (busy) 0.5f else 1f }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canDecide) { SmallButton("Genehmigen", primary = true) { if (!busy) onAct("genehmigen") }; SmallButton("Ablehnen") { if (!busy) onAct("ablehnen") } }
             if (canRetry) SmallButton("Wiederholen") { if (!busy) onAct("wiederholen") }
-            if (canDelete) SmallButton(if (!manage) "Zurückziehen" else "Löschen") { if (!busy) onAct("loeschen") }
         }
     }
     Column(
@@ -1018,6 +1021,15 @@ private fun RequestRow(q: RsRequest, showWho: Boolean, manage: Boolean, busy: Bo
                 RsText(listOfNotNull(if (showWho) q.von.name.ifBlank { null } else null, ago(q.wann)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
                 StatusPill(q.status, Modifier.padding(top = if (wide) 9.dp else 6.dp), text = statusLine(q))
                 if (wide) buttons(Modifier.padding(top = 12.dp))
+            }
+            if (canDelete) Box {
+                var menu by remember { mutableStateOf(false) }
+                Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable { if (!busy) menu = true }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MoreHoriz, "Mehr", tint = c.textDim, modifier = Modifier.size(22.dp))
+                }
+                androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                    androidx.compose.material.DropdownMenuItem({ menu = false; onAct("loeschen") }) { RsText(if (manage) "Anfrage löschen" else "Anfrage zurückziehen", Rs.type.body, Rs.colors.danger) }
+                }
             }
         }
         if (!wide) buttons(Modifier.padding(start = 72.dp, top = 8.dp))

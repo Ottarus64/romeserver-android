@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Romeserver</string>
+    <string name="widget_name">Weiter ansehen</string>
+    <string name="widget_text">Dort weiterschauen, wo du aufgehört hast</string>
 </resources>

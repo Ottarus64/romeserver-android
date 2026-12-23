@@ -677,7 +677,7 @@ class PlayerController(
                 },
                 title = e.name.orEmpty(),
                 imageUrl = e.imageTags?.get(ImageType.PRIMARY)?.let { tag -> api.imageApi.getItemImageUrl(itemId = e.id, imageType = ImageType.PRIMARY, tag = tag, maxWidth = 400) },
-                runtime = e.runTimeTicks?.let { t -> (t / 600_000_000L).toInt().takeIf { it > 0 }?.let { "$it Min." } },
+                runtime = e.runTimeTicks?.let { t -> (t / 600_000_000L).toInt().takeIf { it > 0 }?.let { at.romeserver.nativ.data.dauer(it) } },
                 progress = e.userData?.playedPercentage?.let { (it / 100.0).toFloat() }?.takeIf { it > 0f },
                 played = e.userData?.played == true,
                 rating = e.communityRating?.takeIf { it > 0f },

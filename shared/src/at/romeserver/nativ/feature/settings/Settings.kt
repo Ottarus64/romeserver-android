@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Translate
@@ -58,6 +59,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ManageAccounts
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Dns
@@ -126,7 +128,8 @@ object SettingsPage {
     const val APP = "app"
     const val USERS = "konto"
     const val QUICK = "quick"
-    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; QUICK -> "Quick Connect"; else -> "App & Updates" }
+    const val NOTES = "hinweise"
+    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; QUICK -> "Quick Connect"; NOTES -> "Benachrichtigungen"; else -> "App & Updates" }
 }
 
 @Composable
@@ -199,6 +202,10 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         quickUsers = if (admin && me != null) runCatching { graph.repo.users(me) }.getOrNull() else null
     }
     var quickMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val news by graph.news.on.collectAsStateWithLifecycle()
+    val askNotes = at.romeserver.nativ.platform.LocalPlatformUi.current.rememberNotificationAsk()
+    // zurück aus den System-Einstellungen: gleich der neue Stand
+    val notesOk by produceState(platform.notesAllowed(), page) { while (page == SettingsPage.NOTES) { value = platform.notesAllowed(); kotlinx.coroutines.delay(700) } }
     SettingsContent(
         page = page,
         onPage = { if (it == null && start != null) back() else page = it },
@@ -292,6 +299,14 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         onUpdateNotify = graph.updater::setNotify,
         onUpdateStart = graph.updater::start,
         onUpdateCancel = graph.updater::cancel,
+        notes = if (platform.hasNotes) NotesUi(news, notesOk, admin) else null,
+        onNotes = graph.news::set,
+        onNotesAllow = {
+            // einmal fragt Android selbst; danach geht es nur noch über die Einstellungen des Systems
+            if (graph.prefs.getBoolean("notes-gefragt", false)) platform.openNotesSettings()
+            else { graph.prefs.edit().putBoolean("notes-gefragt", true).apply(); askNotes() }
+        },
+        onWidget = platform.pinWidget,
     )
 }
 
@@ -346,6 +361,12 @@ fun SettingsContent(
     onDevice: () -> Unit = {},
     /** nur für Admins: Server verwalten */
     onAdmin: (() -> Unit)? = null,
+    /** Benachrichtigungen (nur Android; null = gibt es hier nicht) */
+    notes: NotesUi? = null,
+    onNotes: (at.romeserver.nativ.data.NewsPrefs) -> Unit = {},
+    onNotesAllow: () -> Unit = {},
+    /** Widget auf den Startbildschirm legen */
+    onWidget: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -358,6 +379,7 @@ fun SettingsContent(
             SettingsPage.PLAY -> PlayPage(play, onPlay)
             SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
             SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows)
+            SettingsPage.NOTES -> if (notes != null) NotesPage(notes, onNotes, onNotesAllow)
             SettingsPage.CONN -> ConnPage(conn, onLocal, onTailscale, onApi, onCheck)
             else -> {
                 Spacer(Modifier.height(22.dp))
@@ -377,7 +399,7 @@ fun SettingsContent(
             }
         }
     }
-    val overview: @Composable (String?) -> Unit = { sel -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin, sel) }
+    val overview: @Composable (String?) -> Unit = { sel -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin, sel, notes, onWidget) }
     if (Rs.layout.wide) {
         // Rechner: links die Bereiche, rechts der gewählte – ein Klick statt hin und zurück
         val shown = page ?: SettingsPage.LOOK
@@ -432,6 +454,7 @@ private fun Overview(
     devices: String? = null, onDevice: () -> Unit = {}, onAdmin: (() -> Unit)? = null,
     /** breit: der rechts gezeigte Bereich (leicht hinterlegt) */
     sel: String? = null,
+    notes: NotesUi? = null, onWidget: (() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
@@ -457,11 +480,18 @@ private fun Overview(
             lang.rules.firstOrNull()?.let { r -> at.romeserver.nativ.player.LangMemory.langName(r.audio) + ", " + at.romeserver.nativ.player.LangMemory.subName(r.sub) + if (lang.rules.size > 1) " (+${lang.rules.size - 1})" else "" }
                 ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus", selected = sel == SettingsPage.LANG) { onPage(SettingsPage.LANG) }
         NavRow(Icons.Rounded.DownloadForOffline, at.romeserver.nativ.design.Palette.tile(135), "Downloads", devices ?: "Filme und Folgen fürs Offline-Schauen", onClick = onDevice)
+        if (notes != null) NavRow(Icons.Rounded.Notifications, at.romeserver.nativ.design.Palette.tile(75), "Benachrichtigungen",
+            if (!notes.allowed || !notes.on.any) "Aus" else listOfNotNull("Anfragen".takeIf { notes.on.da || (notes.admin && notes.on.antrag) }, "Neue Folgen".takeIf { notes.on.folge }).joinToString(" · ").ifEmpty { "Aus" },
+            selected = sel == SettingsPage.NOTES) { onPage(SettingsPage.NOTES) }
         NavRow(Icons.Rounded.Wifi, at.romeserver.nativ.design.Palette.tile(272), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null }, selected = sel == SettingsPage.CONN) { onPage(SettingsPage.CONN) }
         NavRow(Icons.Rounded.QrCode2, at.romeserver.nativ.design.Palette.tile(195), "Quick Connect", "Geräte ohne Passwort anmelden", selected = sel == SettingsPage.QUICK) { onPage(SettingsPage.QUICK) }
         NavRow(Icons.Rounded.SystemUpdate, at.romeserver.nativ.design.Palette.tile(320), "App & Updates",
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${AppInfo.version}" },
             dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true, selected = sel == SettingsPage.APP) { onPage(SettingsPage.APP) }
+    }
+
+    if (onWidget != null) Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
+        NavRow(Icons.Rounded.Widgets, at.romeserver.nativ.design.Palette.tile(195), "Widget hinzufügen", "Weiter ansehen am Startbildschirm", last = true, onClick = onWidget)
     }
 
     // Admins: eigener Block, damit das Verwalten nicht zwischen den eigenen Einstellungen untergeht
@@ -998,6 +1028,31 @@ private fun ConnField(label: String, value: String, hint: String, result: Pair<B
 }
 
 /** Zeile mit Titel, Erklärung und Schalter – die ganze Zeile ist antippbar */
+/** Benachrichtigungen für die Anzeige: Auswahl, vom System erlaubt?, Verwalter? */
+data class NotesUi(val on: at.romeserver.nativ.data.NewsPrefs, val allowed: Boolean, val admin: Boolean)
+
+@Composable
+private fun NotesPage(n: NotesUi, onSet: (at.romeserver.nativ.data.NewsPrefs) -> Unit, onAllow: () -> Unit) {
+    val c = Rs.colors
+    Spacer(Modifier.height(22.dp))
+    if (!n.allowed) {
+        Card {
+            RsText("Android zeigt sie noch nicht an", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+            RsText("Erlaube Romeserver, dir Benachrichtigungen zu schicken.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3)
+            RsButton("Erlauben", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onAllow)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    Column(Modifier.graphicsLayer { alpha = if (n.allowed) 1f else 0.5f }) {
+        Card(pad = 16.dp) {
+            ToggleRow("Deine Anfragen", "Sobald etwas da ist, das du angefragt hast", n.on.da) { onSet(n.on.copy(da = !n.on.da)) }
+            ToggleRow("Neue Folgen", "Nur wenn du alle bisherigen gesehen hast", n.on.folge) { onSet(n.on.copy(folge = !n.on.folge)) }
+            if (n.admin) ToggleRow("Anfragen von anderen", "Mit einem Knopf zum Genehmigen", n.on.antrag) { onSet(n.on.copy(antrag = !n.on.antrag)) }
+        }
+    }
+    RsText("Nachgesehen wird etwa jede halbe Stunde. Zwischen 23 und 8 Uhr bleibt es still.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp), maxLines = 4)
+}
+
 @Composable
 private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
     val c = Rs.colors

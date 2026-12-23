@@ -252,8 +252,8 @@ fun speedText(bps: Long): String = if (bps >= 1_000_000) String.format(java.util
 
 fun etaText(s: Long): String = when {
     s < 60 -> "noch ${s.coerceAtLeast(1)} s"
-    s < 3600 -> "noch ${s / 60} Min"
-    s < 86400 -> "noch ${s / 3600} Std ${(s % 3600) / 60} Min"
+    s < 86400 -> "noch " + at.romeserver.nativ.data.dauer((s / 60).toInt())
+    s < 2 * 86400 -> "noch 1 Tag"
     else -> "noch ${s / 86400} Tage"
 }
 
@@ -386,7 +386,7 @@ private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 RsText(x.titel, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
-                val sub = x.unter.ifBlank { if (x.art != "datei") x.datei else "" }
+                val sub = at.romeserver.nativ.data.folgenCode(x.unter).ifBlank { if (x.art != "datei") x.datei else "" }
                 if (sub.isNotBlank()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 1.dp))
             }
             // Bedienung: pausieren/fortsetzen, nach vorne, löschen (mit Nachfrage)
@@ -466,7 +466,7 @@ private fun HistRow(x: DlEntry, steuern: Boolean, confirm: Boolean, onRemove: ()
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             RsText(x.titel, Rs.type.button.copy(fontSize = 15.sp), c.text)
-            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else x.unter.ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 13.sp), if (bad) Status.bad else c.textDim)
+            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else at.romeserver.nativ.data.folgenCode(x.unter).ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 13.sp), if (bad) Status.bad else c.textDim)
         }
         Icon(if (bad) Icons.Rounded.Error else Icons.Rounded.CheckCircle, null, tint = if (bad) Status.bad else Status.good, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(5.dp))

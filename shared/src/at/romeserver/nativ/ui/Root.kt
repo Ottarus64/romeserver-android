@@ -303,6 +303,25 @@ fun MainScaffold(graph: AppGraph) {
     val platformUi = at.romeserver.nativ.platform.LocalPlatformUi.current
     val notifAsk = platformUi.rememberNotificationAsk()
     BackHandler(enabled = editHome) { editHome = false }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        graph.askNotes.collect {
+            if (!graph.platform.hasNotes || !graph.news.on.value.da || graph.prefs.getBoolean("notes-gefragt", false)) return@collect
+            graph.prefs.edit().putBoolean("notes-gefragt", true).apply()
+            // erst „Angefragt“ ausklingen lassen, dann fragt Android
+            kotlinx.coroutines.delay(1_700)
+            notifAsk()
+        }
+    }
+    // Benachrichtigung oder Widget angetippt
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        graph.wanted.collect { r ->
+            if (r == null) return@collect
+            graph.wanted.value = null
+            randomOpen = false; editHome = false; dlAsk = null; cardMenu = null
+            if (nav.top is Route.Player) nav.back()
+            openPrepared(r)
+        }
+    }
     var toast by remember { mutableStateOf<at.romeserver.nativ.design.Toast?>(null) }
     androidx.compose.runtime.LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(5_500); toast = null } }
     // Verbindung: eine einzige Meldung oben (ConnectionNotice), das Zeichen am Profilbild zeigt den Weg
@@ -551,6 +570,7 @@ fun MainScaffold(graph: AppGraph) {
                     val s = graph.sessions.session.value
                     val o = dlOffer
                     notifAsk()
+                    graph.prefs.edit().putBoolean("notes-gefragt", true).apply()
                     if (s != null && o != null) {
                         graph.offline.start(s, o.ids, spec, name)
                         toast = at.romeserver.nativ.design.Toast(if (o.count > 1) "${o.count} Folgen werden geladen" else "Wird heruntergeladen")

@@ -101,8 +101,8 @@ internal fun LazyListScope.loadingOr(err: String?, loaded: Boolean, retry: () ->
 
 @Composable
 internal fun Label(t: String, modifier: Modifier = Modifier, end: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        RsText(t.uppercase(), Rs.type.label.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp), Rs.colors.textDim, Modifier.weight(1f))
+    Row(modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 22.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText(t, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.weight(1f))
         end?.invoke()
     }
 }

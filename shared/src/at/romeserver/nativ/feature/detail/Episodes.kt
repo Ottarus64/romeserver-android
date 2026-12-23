@@ -137,8 +137,8 @@ private fun epMeta(e: EpisodeCard, current: Boolean): androidx.compose.ui.text.A
     val c = Rs.colors
     val p = e.progress
     val time = when {
-        p != null && e.minutes != null -> "noch ${maxOf(1, Math.round(e.minutes * (1 - p)))} Min."
-        e.minutes != null -> "${e.minutes} Min."
+        p != null && e.minutes != null -> "noch " + at.romeserver.nativ.data.dauer(maxOf(1, Math.round(e.minutes * (1 - p))))
+        e.minutes != null -> at.romeserver.nativ.data.dauer(e.minutes)
         else -> null
     }
     return buildAnnotatedString {
@@ -570,19 +570,21 @@ fun MediaInfoSection(m: at.romeserver.nativ.data.MediaInfo, modifier: Modifier =
 }
 
 /**
- * Medien-Kacheln (Film- und Folgenseite gleich): neutrales Grau statt Stimmungsfarbe – Technik soll ruhig wirken und
- * nicht mit den Knöpfen konkurrieren. Umbruch statt seitlichem Scrollen, damit alles auf einen Blick sichtbar ist.
+ * Technik der Datei als ruhige Textzeile („4K · Dolby Vision · HEVC“): graue Kacheln sahen aus wie Knöpfe, ließen sich
+ * aber nicht antippen. Umbruch nur zwischen den Angaben, nie mitten in einer.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MediaTiles(values: List<String>, modifier: Modifier = Modifier) {
-    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { v ->
-            BasicText(
-                v, maxLines = 1,
-                style = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE6E7EA)),
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.085f)).padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+    val text = androidx.compose.runtime.remember(values) {
+        androidx.compose.ui.text.buildAnnotatedString {
+            values.forEachIndexed { i, v ->
+                if (i > 0) { pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.32f))); append("\u00A0\u00A0·  "); pop() }
+                append(v.replace(' ', '\u00A0'))
+            }
         }
     }
+    BasicText(
+        text, modifier.fillMaxWidth(),
+        style = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = Color(0xFFC9CCD4)),
+    )
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- eigenes Bild für die Vorschau: Abendhimmel über Bergketten -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="360dp" android:height="200dp" android:viewportWidth="360" android:viewportHeight="200">
+    <path android:pathData="M0,0h360v200h-360z"><aapt:attr name="android:fillColor">
+        <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="60" android:endY="170"><item android:offset="0" android:color="#2A3350" /><item android:offset="0.5" android:color="#8A5A6B" /><item android:offset="1" android:color="#F0A37C" /></gradient>
+    </aapt:attr></path>
+    <path android:fillColor="#FFE9CB" android:pathData="M262,78m-19,0a19,19 0,1 1,38 0a19,19 0,1 1,-38 0" />
+    <path android:fillColor="#7A5468" android:pathData="M0,128 L48,96 L92,122 L146,82 L206,124 L252,100 L306,126 L360,94 L360,200 L0,200z" />
+    <path android:fillColor="#4E3C56" android:pathData="M0,150 L62,120 L118,148 L182,112 L238,146 L296,124 L360,150 L360,200 L0,200z" />
+    <path android:fillColor="#2A2537" android:pathData="M0,172 L80,146 L160,170 L236,148 L310,172 L360,158 L360,200 L0,200z" />
+</vector>

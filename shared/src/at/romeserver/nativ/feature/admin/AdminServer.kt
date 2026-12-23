@@ -138,7 +138,7 @@ fun AdminServerContent(st: ServerSetState, back: () -> Unit, retry: () -> Unit =
                 }
             }
             item(key = "resume") {
-                Label("Weiterschauen")
+                Label("Weiter ansehen")
                 Panel {
                     PickRow("Ab wann merken", "Vorher gilt ein Titel als nicht angefangen", options(listOf(1, 2, 3, 5, 10).map { it to "$it %" }, g.num("MinResumePct")) { "$it %" }, g.num("MinResumePct")) { onSet(gen, "MinResumePct", JsonPrimitive(it)) }
                     PickRow("Ab wann gesehen", "Danach gilt ein Titel als fertig", options(listOf(80, 85, 90, 93, 95).map { it to "$it %" }, g.num("MaxResumePct")) { "$it %" }, g.num("MaxResumePct"), last = true) { onSet(gen, "MaxResumePct", JsonPrimitive(it)) }

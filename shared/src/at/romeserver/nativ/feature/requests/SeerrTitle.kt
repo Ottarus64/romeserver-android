@@ -265,6 +265,7 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
             runCatching { graph.rs.send<RsOk>("POST", "/seerr/anfrage", body) }
                 .onSuccess { o ->
                     graph.rs.dirty()
+                    graph.askNotes.tryEmit(Unit)
                     st = st.copy(busy = false, done = o.status ?: "wartet")
                     reload()
                     // kurz „Angefragt“ zeigen, dann geht das Blatt von selbst
@@ -626,7 +627,7 @@ fun seerrMeta(d: SeerrTitle?, serie: Boolean): List<Meta> {
     if (d == null) return emptyList()
     val out = ArrayList<Meta>()
     d.jahr?.let { out += Meta.Text(it) }
-    d.laufzeit?.let { m -> out += Meta.Text(if (serie) "$m Min." else if (m >= 60) "${m / 60}h ${m % 60}m" else "$m Min.") }
+    d.laufzeit?.let { m -> out += Meta.Text(at.romeserver.nativ.data.dauer(m)) }
     val stars = d.bewertungen.imdb?.wert ?: d.bewertung?.takeIf { it > 0 }
     if (stars != null) out += Meta.Stars(stars.toFloat())
     d.bewertungen.rt?.kritik?.let { out += Meta.Critics(it) }
@@ -991,7 +992,7 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
                         // wie bei den Folgen in der Bibliothek: „48 Min. · ★ 8.2 · 16.09.2026“
                         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                             val st = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 14.5.sp else 12.5.sp, lineHeight = if (wide) 19.sp else 16.sp, color = c.textDim)
-                            val parts = listOfNotNull(e.laenge?.let { "$it Min." }, e.wert?.let { "★" }, e.datum?.let { dayShort(it) })
+                            val parts = listOfNotNull(e.laenge?.let { at.romeserver.nativ.data.dauer(it) }, e.wert?.let { "★" }, e.datum?.let { dayShort(it) })
                             parts.forEachIndexed { i, p ->
                                 if (i > 0) BasicText("  ·  ", style = st)
                                 if (p == "★") {

@@ -86,6 +86,21 @@ class AndroidPlatform(private val app: Application) : Platform {
         }
     }
 
+    override val hasNotes get() = true
+    override fun notesAllowed() = at.romeserver.nativ.note.Notes.allowed(app)
+    override fun openNotesSettings() {
+        runCatching { app.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+    override fun notesChanged() { (app as? at.romeserver.nativ.RomeserverApp)?.let { at.romeserver.nativ.note.CheckJob.plan(it, it.graph) } }
+
+    /** nur, wo der Startbildschirm das Anheften anbietet */
+    override val pinWidget: (() -> Unit)?
+        get() {
+            val m = android.appwidget.AppWidgetManager.getInstance(app) ?: return null
+            if (!m.isRequestPinAppWidgetSupported) return null
+            return { runCatching { m.requestPinAppWidget(android.content.ComponentName(app, at.romeserver.nativ.widget.ContinueWidget::class.java), null, null) } }
+        }
+
     override fun removeLegacyDownload(id: Long) {
         runCatching { app.getSystemService(android.app.DownloadManager::class.java)?.remove(id) }
     }

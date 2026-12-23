@@ -1,5 +1,9 @@
 package at.romeserver.nativ
 
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 import android.app.Application
@@ -45,6 +49,17 @@ class RomeserverApp : Application(), SingletonImageLoader.Factory {
         }
         // Leitungsmessung unterwegs sofort beobachten (Wechsel auf Tailscale → im Hintergrund messen)
         graph.bandwidth
+        // Widget: nach dem Schauen den neuen Stand zeigen; bei Abmelden oder anderem Konto sofort umstellen
+        graph.scope.launch {
+            graph.playChanged.collectLatest { t -> if (t > 0) { kotlinx.coroutines.delay(1_500); runCatching { at.romeserver.nativ.widget.Widget.refresh(this@RomeserverApp, graph) } } }
+        }
+        graph.scope.launch {
+            graph.sessions.session.map { it?.let { s -> s.server + "|" + s.userId } }.distinctUntilChanged().drop(1).collectLatest {
+                at.romeserver.nativ.note.Notes.clear(this@RomeserverApp)
+                at.romeserver.nativ.note.CheckJob.plan(this@RomeserverApp, graph)
+                runCatching { at.romeserver.nativ.widget.Widget.refresh(this@RomeserverApp, graph, first = true) }
+            }
+        }
     }
 
     // Bilder: großer Speicher-Puffer, damit Reihen beim Zurückscrollen sofort stehen

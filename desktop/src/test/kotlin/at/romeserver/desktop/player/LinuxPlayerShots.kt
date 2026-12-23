@@ -90,7 +90,7 @@ class LinuxPlayerShots : DesktopShots() {
         EpisodeEntry(
             "e$n", if (n <= 4) "s1" else "s2", if (n <= 4) "Staffel 1" else "Staffel 2", "S${if (n <= 4) 1 else 2}:E$n",
             listOf("Hallo, Frau Cobel", "Goodbye, Mrs. Selvig", "Who Is Alive?", "Woe's Hollow", "Trojan's Horse", "Attila", "Chikhai Bardo", "Sweet Vitriol", "The After Hours")[n - 1],
-            "img://${n + 20}", "${44 + n} Min.", if (n == 3) 0.4f else null, n < 3, rating = 8f + n / 10f,
+            "img://${n + 20}", "${44 + n} min", if (n == 3) 0.4f else null, n < 3, rating = 8f + n / 10f,
             overview = "Mark und seine Kollegen stellen sich den Folgen ihres Aufstands, drinnen wie draußen.",
         )
     }

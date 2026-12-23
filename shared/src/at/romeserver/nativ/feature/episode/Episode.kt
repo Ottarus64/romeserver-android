@@ -442,7 +442,7 @@ fun EpisodeContent(
                         if (ep != null) {
                             val meta = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 21.sp, color = c.textDim)
                             ep.code.takeIf { it.isNotEmpty() }?.let { BasicText(it, style = meta.copy(color = c.accentText, fontWeight = FontWeight.SemiBold)) }
-                            ep.minutes?.let { m -> BasicText(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.", style = meta) }
+                            ep.minutes?.let { m -> BasicText(at.romeserver.nativ.data.dauer(m), style = meta) }
                             ep.rating?.let { r ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(GoldStar, null, tint = Color.Unspecified, modifier = Modifier.size(16.dp))
@@ -499,7 +499,7 @@ private fun WideEpisode(
     val season = remember(st.all, me) { if (me == null) emptyList() else st.all.orEmpty().filter { it.season == me.season } }
     val meta = remember(d) {
         if (ep == null) emptyList() else listOfNotNull(
-            ep.minutes?.let { m -> at.romeserver.nativ.data.Meta.Text(if (m >= 60) "${m / 60} h ${m % 60} Min." else "$m Min.") },
+            ep.minutes?.let { m -> at.romeserver.nativ.data.Meta.Text(at.romeserver.nativ.data.dauer(m)) },
             ep.rating?.let { at.romeserver.nativ.data.Meta.Stars(it) },
             ep.date?.let { at.romeserver.nativ.data.Meta.Text(it) },
         ).ifEmpty { listOf(at.romeserver.nativ.data.Meta.Text(ep.code)) }

@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- regelmäßiges Nachsehen (neue Folgen, Anfragen, Widget) auch nach einem Neustart des Handys -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".RomeserverApp"
@@ -36,6 +38,17 @@
         </activity>
 
         <service android:name=".data.OfflineService" android:exported="false" android:foregroundServiceType="dataSync" />
+
+        <!-- alle halbe Stunde nachsehen, was neu ist (note/CheckJob) -->
+        <service android:name=".note.CheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".note.NoteReceiver" android:exported="false" />
+
+        <receiver android:name=".widget.ContinueWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_continue" />
+        </receiver>
 
         <!-- Fehlerbericht teilen (Diag) -->
         <provider

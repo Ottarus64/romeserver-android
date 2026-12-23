@@ -9,15 +9,15 @@ import org.junit.Test
 class TranscodeLineTest {
     @Test fun adminMitQsv() {
         // 50-Min.-Folge, nach 60 s sind 40 % fertig → 20× Echtzeit, noch 1,5 Min.
-        assertEquals("20× Echtzeit · noch 2 Min. · QSV", transcodeLine(TranscodeNow(40.0, 480f, "qsv", false), 60_000, 3_000_000))
+        assertEquals("20× Echtzeit · noch 2 min · QSV", transcodeLine(TranscodeNow(40.0, 480f, "qsv", false), 60_000, 3_000_000))
     }
 
     @Test fun keinAdminZeigtKeineBeschleunigung() {
-        assertEquals("3,8× Echtzeit · noch 36 Min.", transcodeLine(TranscodeNow(10.0, 89f, null, false), 240_000, 9_000_000))
+        assertEquals("3,8× Echtzeit · noch 36 min", transcodeLine(TranscodeNow(10.0, 89f, null, false), 240_000, 9_000_000))
     }
 
     @Test fun adminOhneHardware() {
-        assertEquals("20× Echtzeit · noch 2 Min. · ohne Hardware", transcodeLine(TranscodeNow(40.0, 480f, "none", false), 60_000, 3_000_000))
+        assertEquals("20× Echtzeit · noch 2 min · ohne Hardware", transcodeLine(TranscodeNow(40.0, 480f, "none", false), 60_000, 3_000_000))
     }
 
     @Test fun bildUebernommenOhneFortschritt() {

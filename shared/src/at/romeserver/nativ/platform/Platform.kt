@@ -46,6 +46,16 @@ interface Platform {
     /** Fehlerbericht mit Kopfzeilen teilen (Android: Teilen-Menü, Linux: Datei + Zwischenablage) */
     fun report(head: List<Pair<String, String>>)
 
+    // ---- Benachrichtigungen und Widget (nur Android) ----
+    val hasNotes: Boolean get() = false
+    fun notesAllowed(): Boolean = true
+    /** Einstellungen des Systems für die Benachrichtigungen dieser App */
+    fun openNotesSettings() {}
+    /** Auswahl geändert: regelmäßiges Nachsehen ein- oder ausschalten */
+    fun notesChanged() {}
+    /** Widget auf den Startbildschirm legen; null = geht hier nicht */
+    val pinWidget: (() -> Unit)? get() = null
+
     // ---- Downloads aufs Gerät ----
     /** Ordner für heruntergeladene Videos */
     val mediaDir: File

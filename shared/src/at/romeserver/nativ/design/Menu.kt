@@ -83,7 +83,7 @@ fun ToastBar(t: Toast, modifier: Modifier = Modifier, onAction: () -> Unit) {
         RsText(t.text, Rs.type.body.copy(fontSize = 14.5.sp), c.text, Modifier.weight(1f, fill = false).padding(vertical = 6.dp))
         if (t.action != null) {
             Spacer(Modifier.width(6.dp))
-            Box(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).rsPressable(onAction).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.height(36.dp).clip(RsShapes.pill).rsPressable(onAction).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                 RsText(t.action, Rs.type.button.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Bold), c.accentText)
             }
         }
