@@ -103,8 +103,11 @@ def baue():
     ring_m, b, N, L = material("Ring", Base_Color=lin("D9DADF"), Metallic=1., Roughness=.24, Coat_Weight=.3, Coat_Roughness=.08)
     tc = N.new("ShaderNodeTexCoord"); xy = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Generated"], xy.inputs[0])
     r = verlauf(N, [(0, lin("9A9CA5")), (.45, lin("D9DADF")), (1, lin("FFFFFF"))]); L.new(xy.outputs["Y"], r.inputs[0]); L.new(r.outputs[0], b.inputs["Base Color"])
-    schrift_m, *_ = material("Schrift", Base_Color=lin("E9EAEE"), Metallic=.85, Roughness=.28,
+    schrift_m, b, N, L = material("Schrift", Base_Color=lin("E9EAEE"), Metallic=.85, Roughness=.28,
                             Emission_Color=lin("F1F2F5"), Emission_Strength=.5)   # Schrift bleibt auch ohne Spiegelung gut lesbar
+    # unter dem Boden unsichtbar: der läuft weich aus und ist flach gesehen durchsichtig, die Buchstaben schimmerten vorher durch
+    ge = N.new("ShaderNodeNewGeometry"); xy = N.new("ShaderNodeSeparateXYZ"); gt = N.new("ShaderNodeMath"); gt.operation = "GREATER_THAN"; gt.inputs[1].default_value = 0
+    L.new(ge.outputs["Position"], xy.inputs[0]); L.new(xy.outputs["Z"], gt.inputs[0]); L.new(gt.outputs[0], b.inputs["Alpha"])
 
     # Dreieck: Terrakotta-Verlauf, glüht von innen
     tri_m, b, N, L = material("Dreieck", Roughness=.42, Coat_Weight=.5, Coat_Roughness=.12)
