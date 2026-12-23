@@ -480,7 +480,7 @@ class PlayerController(
             val fromZero = at == null && (!resume || (item?.userData?.playbackPositionTicks ?: 0L) < 600_000_000L)
             // wie Jellyfin selbst (Kinomodus): vor Filmen und Folgen, wenn von Anfang an gespielt wird; welche Intros es
             // gibt, entscheidet das Plugin auf dem Server
-            if (graph.play.value.intro && (item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && fromZero) {
+            if ((item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && graph.play.value.introFor.allows(item.type == BaseItemKind.EPISODE) && fromZero) {
                 val intros = introsD?.await().orEmpty()
                 Timber.i("Kinomodus: %d Intros für %s", intros.size, id)
                 if (intros.isNotEmpty()) {

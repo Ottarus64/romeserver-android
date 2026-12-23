@@ -9,6 +9,13 @@ import kotlinx.coroutines.flow.StateFlow
 /** Abschnitt überspringen: nichts · Knopf „Überspringen“ · gleich von selbst (wie bisher) */
 enum class SkipMode(val label: String) { AUS("Aus"), KNOPF("Knopf"), AUTO("Automatisch") }
 
+/** wovor das Romeserver-Intro läuft */
+enum class IntroFor(val label: String) {
+    ALLE("Überall"), FILME("Filme"), SERIEN("Serien"), AUS("Aus");
+
+    fun allows(episode: Boolean): Boolean = this == ALLE || this == if (episode) SERIEN else FILME
+}
+
 /**
  * Einstellungen fürs Abspielen – dieselben Punkte wie in der bisherigen App (Einstellungen → Abspielen/Überspringen/
  * Qualität/Im Player/Untertitel). Gilt für dieses Gerät.
@@ -17,8 +24,8 @@ enum class SkipMode(val label: String) { AUS("Aus"), KNOPF("Knopf"), AUTO("Autom
  */
 @Immutable
 data class PlaySettings(
-    /** Romeserver-Intro: Jellyfins Kinomodus – vor Filmen laufen die Intros des Plugins „Local Intros“ */
-    val intro: Boolean = true,
+    /** Romeserver-Intro: Jellyfins Kinomodus – wovor die Intros des Plugins „Local Intros“ laufen */
+    val introFor: IntroFor = IntroFor.ALLE,
     val autoNext: Boolean = true,
     /** Zufallsknopf nimmt nur Ungesehenes */
     val shuffleUnseen: Boolean = false,
@@ -44,7 +51,10 @@ data class PlaySettings(
      * Helligkeitsregler wie jedes andere Video, statt als HDR dunkel zu wirken; aus = Original-HDR.
      */
     val hdrBright: Boolean = true,
-)
+) {
+    /** überhaupt Intros? (dann schon beim Start mit anfragen) */
+    val intro: Boolean get() = introFor != IntroFor.AUS
+}
 
 class PlayPrefs(private val prefs: Prefs) {
     private val _s = MutableStateFlow(read())
@@ -56,7 +66,8 @@ class PlayPrefs(private val prefs: Prefs) {
         // bisherige einzelne Qualitätswahl (rs-max-bitrate) übernehmen: eine feste Rate gilt dann für beide
         val old = prefs.getInt("rs-max-bitrate", 0)
         return PlaySettings(
-            intro = prefs.getBoolean("p-intro", d.intro),
+            // früher nur an/aus (p-intro)
+            introFor = runCatching { IntroFor.valueOf(prefs.getString("p-intro-vor", null)!!) }.getOrElse { if (prefs.getBoolean("p-intro", true)) IntroFor.ALLE else IntroFor.AUS },
             autoNext = prefs.getBoolean("p-next", d.autoNext),
             shuffleUnseen = prefs.getBoolean("p-shufun", d.shuffleUnseen),
             playerMood = prefs.getBoolean("p-pmood", d.playerMood),
@@ -78,7 +89,7 @@ class PlayPrefs(private val prefs: Prefs) {
     fun set(n: PlaySettings) {
         _s.value = n
         prefs.edit {
-            putBoolean("p-intro", n.intro); putBoolean("p-next", n.autoNext); putBoolean("p-shufun", n.shuffleUnseen)
+            putString("p-intro-vor", n.introFor.name); putBoolean("p-next", n.autoNext); putBoolean("p-shufun", n.shuffleUnseen)
             putBoolean("p-pmood", n.playerMood)
             putString("p-skip-intro", n.skipIntro.name); putString("p-skip-outro", n.skipOutro.name)
             putInt("p-back", n.backMs); putInt("p-fwd", n.fwdMs)

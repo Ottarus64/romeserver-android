@@ -63,4 +63,15 @@ class NewsTest {
         assertEquals("S2:E3 · Der lange Weg", folgenCode("S02E03 · Der lange Weg"))
         assertEquals("S10:E12", folgenCode("S10E12"))
     }
+
+    @Test fun medieninfoGeordnet() {
+        val l = at.romeserver.nativ.feature.detail.mediaRows(listOf("res" to "4K", "audio" to "DTS-HD MA 5.1", MediaInfo.LANG to "DE · EN", MediaInfo.SUBS to "UT DE · EN", "size" to "27,6 GB"))
+        assertEquals(listOf("Bild", "Ton", "Untertitel", "Datei"), l.map { it.first })
+        assertEquals(listOf("4K", "DTS-HD MA 5.1 · DE, EN", "DE, EN", "27,6 GB"), l.map { it.second.replace('\u00A0', ' ') })
+    }
+
+    @Test fun introWovor() {
+        assertEquals(listOf(true, false, true, false), IntroFor.entries.map { it.allows(episode = true) })
+        assertEquals(listOf(true, true, false, false), IntroFor.entries.map { it.allows(episode = false) })
+    }
 }

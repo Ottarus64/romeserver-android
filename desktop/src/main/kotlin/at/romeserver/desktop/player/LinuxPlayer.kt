@@ -302,7 +302,7 @@ class LinuxPlayer(
         if (!asIntro && !introsChecked) {
             introsChecked = true
             val fromZero = atMs == null && (!resume || (item?.userData?.playbackPositionTicks ?: 0L) < 600_000_000L)
-            if (graph.play.value.intro && (item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && fromZero) {
+            if ((item?.type == BaseItemKind.MOVIE || item?.type == BaseItemKind.EPISODE) && graph.play.value.introFor.allows(item.type == BaseItemKind.EPISODE) && fromZero) {
                 val intros = introsD?.await().orEmpty()
                 if (intros.isNotEmpty()) {
                     introQueue.clear(); introQueue.addAll(intros.map { it.id })

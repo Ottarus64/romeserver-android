@@ -152,7 +152,7 @@ class ScreensTest {
 
 
     @Test fun settings() = shot("16-einstellungen") {
-        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {}, onWidget = {}, notes = at.romeserver.nativ.feature.settings.NotesUi(at.romeserver.nativ.data.NewsPrefs(), true, true),
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {},
             conn = ConnUi(status = "Im Heimnetz · 12 ms", kind = 1),
             lang = at.romeserver.nativ.player.LangMemory.Prefs(listOf(at.romeserver.nativ.player.LangMemory.Rule("eng", "eng"), at.romeserver.nativ.player.LangMemory.Rule("deu", "none")), true, 12))
     }
@@ -370,7 +370,7 @@ class ScreensTest {
     @Test fun widgetEmpty() = widget("116-widget-leer", 364, 190) { at.romeserver.nativ.widget.WidgetViews.empty(it, "Gerade nichts angefangen") }
     @Test fun widgetPreview() = widget("117-widget-vorschau", 364, 190) { android.widget.RemoteViews(it.packageName, R.layout.widget_preview) }
 
-    @Composable private fun settingsNotes(ok: Boolean) = SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "hinweise",
+    @Composable private fun settingsNotes(ok: Boolean) = SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "app",
         notes = at.romeserver.nativ.feature.settings.NotesUi(at.romeserver.nativ.data.NewsPrefs(), ok, true))
     @Test fun settingsNotes() = shot("118-benachrichtigungen") { settingsNotes(true) }
     @Test fun settingsNotesOff() = shot("119-benachrichtigungen-aus") { settingsNotes(false) }
@@ -637,6 +637,23 @@ class ScreensTest {
             at.romeserver.nativ.player.Controls(
                 at.romeserver.nativ.player.ControlsUi("You Can See Everything", "Romeserver-Intro", isPlaying = true, buffering = false, audioCount = 1, subtitleCount = 0, hasNext = false, intro = true),
                 pos = 4_000, buf = 9_000, dur = 12_000, scrub = null, onScrub = {}, onScrubEnd = {},
+                onMenu = {}, back = {}, onPlayPause = {}, onBack10 = {}, onFwd10 = {}, onNext = {},
+            )
+        }
+    }
+
+    @Test fun settingsWidget() = shot("120-einstellungen-widget", act = { rule.onRoot().performTouchInput { swipe(bottomCenter.copy(y = height * 0.9f), topCenter.copy(y = height * 0.1f), 400) } }) {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen", onWidget = {})
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h412dp-xxhdpi")
+    fun playerShuffleControls() = shot("87b-player-zufall-knoepfe") {
+        Box(Modifier.fillMaxSize()) {
+            coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            at.romeserver.nativ.player.Controls(
+                at.romeserver.nativ.player.ControlsUi("South Park", "S13:E8 · Tote Promis", isPlaying = true, buffering = false, audioCount = 2, subtitleCount = 3, hasNext = true, shuffle = true, hasPrevious = true, hasEpisodes = true),
+                pos = 2_000, buf = 90_000, dur = 1_336_000, scrub = null, onScrub = {}, onScrubEnd = {},
                 onMenu = {}, back = {}, onPlayPause = {}, onBack10 = {}, onFwd10 = {}, onNext = {},
             )
         }

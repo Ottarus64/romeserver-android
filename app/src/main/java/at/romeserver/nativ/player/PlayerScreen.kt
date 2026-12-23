@@ -661,7 +661,7 @@ data class ControlsUi(
     val audioCount: Int,
     val subtitleCount: Int,
     val hasNext: Boolean,
-    /** Zufallsmodus: Knopf „Nächste Folge“ zeigt das Zufallszeichen */
+    /** Zufallsmodus: „Nächste Folge“ steht beschriftet unten rechts statt neben der Pause */
     val shuffle: Boolean = false,
     val hasPrevious: Boolean = false,
     val hasEpisodes: Boolean = false,
@@ -709,11 +709,12 @@ fun Controls(
                 if (!ui.buffering) Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
             }
         } else Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(52.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 52, bg = false, onClick = onPrevious) }
+            val sides = !ui.shuffle && (ui.hasPrevious || ui.hasNext)
+            if (sides) Box(Modifier.size(52.dp)) { if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 52, bg = false, onClick = onPrevious) }
             if (!ui.buffering) {
                 Round(if (ui.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ui.isPlaying) "Pause" else "Abspielen", 76, onClick = onPlayPause)
             } else Spacer(Modifier.size(76.dp))
-            if (ui.hasPrevious || ui.hasNext) Box(Modifier.size(52.dp)) { if (ui.hasNext) Round(if (ui.shuffle) Icons.Rounded.Shuffle else Icons.Rounded.SkipNext, if (ui.shuffle) "Zufällige nächste Folge" else "Nächste Folge", 52, bg = false, onClick = onNext) }
+            if (sides) Box(Modifier.size(52.dp)) { if (ui.hasNext) Round(Icons.Rounded.SkipNext, "Nächste Folge", 52, bg = false, onClick = onNext) }
         }
         // unten: Zeitleiste, Knöpfe
         if (ui.intro) {
@@ -739,7 +740,17 @@ fun Controls(
                 Round(Icons.Rounded.Lock, "Bildschirm sperren", 44, bg = false, onClick = onLock)
                 Round(Icons.Outlined.Info, "Infos zur Wiedergabe", 44, bg = false, onClick = onInfo)
                 Spacer(Modifier.weight(1f))
-                // nächste Folge: nur das Zeichen, auf ruhiger Fläche
+                if (ui.shuffle) {
+                    if (ui.hasPrevious) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge", 44, bg = false, onClick = onPrevious)
+                    if (ui.hasNext) Row(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onNext).padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(6.dp))
+                        RsText("Nächste Folge", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
+                    }
+                }
             }
         }
     }

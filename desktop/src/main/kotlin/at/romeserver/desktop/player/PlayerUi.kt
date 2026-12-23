@@ -430,10 +430,12 @@ private fun Controls(
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(64.dp), verticalAlignment = Alignment.CenterVertically) {
             val prev = ctl.previous != null && !ctl.intro
             val next = ctl.next != null && !ctl.intro
-            if (prev || next) Box(Modifier.size(56.dp)) { if (prev) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge (P)", 56, bg = false, onClick = ctl::playPrevious) }
+            // Zufall: beide stehen beschriftet unten rechts
+            val sides = ctl.shuffle == 0 && (prev || next)
+            if (sides) Box(Modifier.size(56.dp)) { if (prev) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge (P)", 56, bg = false, onClick = ctl::playPrevious) }
             if (!ctl.buffering) Round(if (ctl.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (ctl.isPlaying) "Pause (Leertaste)" else "Abspielen (Leertaste)", 84, onClick = ctl::togglePause)
             else Spacer(Modifier.size(84.dp))
-            if (prev || next) Box(Modifier.size(56.dp)) { if (next) Round(if (ctl.shuffle > 0) Icons.Rounded.Shuffle else Icons.Rounded.SkipNext, "Nächste Folge (N)", 56, bg = false, onClick = ctl::playNext) }
+            if (sides) Box(Modifier.size(56.dp)) { if (next) Round(Icons.Rounded.SkipNext, "Nächste Folge (N)", 56, bg = false, onClick = ctl::playNext) }
         }
         if (ctl.intro) {
             RsText("Intro wird abgespielt", Rs.type.button.copy(fontSize = 17.sp), Color.White.copy(alpha = 0.9f), Modifier.align(Alignment.BottomStart).padding(start = 36.dp, bottom = 44.dp))
@@ -458,6 +460,17 @@ private fun Controls(
                 Spacer(Modifier.width(10.dp))
                 VolumeControl(ctl, onVolume)
                 Spacer(Modifier.weight(1f))
+                if (ctl.shuffle > 0) {
+                    if (ctl.previous != null) Round(Icons.Rounded.SkipPrevious, "Vorherige Folge (P)", 46, bg = false, onClick = ctl::playPrevious)
+                    if (ctl.next != null) Row(
+                        Modifier.clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(ctl::playNext).padding(start = 12.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(6.dp))
+                        RsText("Nächste Folge", Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), Color.White)
+                    }
+                }
                 Round(if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, if (full) "Vollbild beenden (F)" else "Vollbild (F)", 46, bg = false, onClick = onFull)
             }
         }

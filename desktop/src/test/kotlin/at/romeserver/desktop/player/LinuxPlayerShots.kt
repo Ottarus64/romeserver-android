@@ -20,6 +20,7 @@ class LinuxPlayerShots : DesktopShots() {
         override val ended: Boolean = false,
         override val currentId: String = "e3",
         override val positionMs: Long = 1_234_000,
+        val zufall: Int = 0,
     ) : PlayerModel {
         override val title = "Severance"
         override val subtitle = "S2:E3 · Who Is Alive?"
@@ -45,7 +46,7 @@ class LinuxPlayerShots : DesktopShots() {
         override val durationMs = 3_060_000L
         override val bufferedMs = 1_600_000L
         override val fromDevice = false
-        override val shuffle = 0
+        override val shuffle = zufall
         override val next: EpisodeEntry? get() = episodes.getOrNull(episodes.indexOfFirst { it.id == currentId } + 1)
         override val previous: EpisodeEntry? get() = episodes.getOrNull(episodes.indexOfFirst { it.id == currentId } - 1)
         private var sent = false
@@ -96,6 +97,7 @@ class LinuxPlayerShots : DesktopShots() {
     }
 
     @Test fun controls() = shot("l07-player") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "BEDIENUNG") }
+    @Test fun shuffle() = shot("l13-player-zufall") { PlayerScreen(null, Fake(episodes = eps, zufall = 1), {}, shot = "BEDIENUNG") }
     @Test fun episodes() = shot("l08-player-folgen") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "EPISODES") }
     @Test fun subtitles() = shot("l09-player-untertitel") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "SUBTITLES") }
     @Test fun info() = shot("l10-player-info") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "INFO") }

@@ -560,31 +560,52 @@ fun startIndex(eps: List<EpisodeCard>): Int {
     return if (i < 0) 0 else i
 }
 
-/** Medieninfo auf einen Blick: nur die grauen Kacheln, ohne lange Beschreibung */
+/** Medieninfo auf einen Blick */
 @Composable
 fun MediaInfoSection(m: at.romeserver.nativ.data.MediaInfo, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader("Medieninfo")
-        MediaTiles(m.tiles.map { it.second }, Modifier.padding(horizontal = Rs.layout.pad))
+        MediaTable(m.tiles, Modifier.padding(horizontal = Rs.layout.pad))
     }
 }
 
 /**
- * Technik der Datei als ruhige Textzeile („4K · Dolby Vision · HEVC“): graue Kacheln sahen aus wie Knöpfe, ließen sich
- * aber nicht antippen. Umbruch nur zwischen den Angaben, nie mitten in einer.
+ * Technik der Datei, geordnet in einem Rahmen: Bild, Ton, Untertitel, Datei. Als lose Kacheln sah es aus wie Knöpfe, als
+ * fortlaufende Zeile zufällig. Handy: eine Zeile je Bereich; breit: die Bereiche nebeneinander.
  */
 @Composable
-fun MediaTiles(values: List<String>, modifier: Modifier = Modifier) {
-    val text = androidx.compose.runtime.remember(values) {
-        androidx.compose.ui.text.buildAnnotatedString {
-            values.forEachIndexed { i, v ->
-                if (i > 0) { pushStyle(androidx.compose.ui.text.SpanStyle(color = Color.White.copy(alpha = 0.32f))); append("\u00A0\u00A0·  "); pop() }
-                append(v.replace(' ', '\u00A0'))
+fun MediaTable(tiles: List<Pair<String, String>>, modifier: Modifier = Modifier) {
+    val rows = androidx.compose.runtime.remember(tiles) { mediaRows(tiles) }
+    if (rows.isEmpty()) return
+    val c = Rs.colors
+    val shape = RoundedCornerShape(16.dp)
+    val label = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 20.sp, color = c.textDim)
+    val value = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
+    // durchscheinend statt fester Fläche: passt so auch auf den Stimmungsgrund der Folgenseite
+    val box = Modifier.clip(shape).background(Color.White.copy(alpha = 0.045f)).border(1.dp, Color.White.copy(alpha = 0.07f), shape)
+    if (Rs.layout.wide) {
+        FlowRow(modifier.then(box).padding(horizontal = 22.dp, vertical = 15.dp), horizontalArrangement = Arrangement.spacedBy(44.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            rows.forEach { (k, v) -> Column { BasicText(k, style = label); BasicText(v, style = value, modifier = Modifier.padding(top = 1.dp)) } }
+        }
+    } else Column(modifier.fillMaxWidth().then(box).padding(horizontal = 16.dp)) {
+        rows.forEachIndexed { i, (k, v) ->
+            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+            Row(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
+                BasicText(k, style = label, modifier = Modifier.width(84.dp).alignByBaseline())
+                BasicText(v, style = value, modifier = Modifier.weight(1f).alignByBaseline())
             }
         }
     }
-    BasicText(
-        text, modifier.fillMaxWidth(),
-        style = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 23.sp, fontWeight = FontWeight.Medium, color = Color(0xFFC9CCD4)),
-    )
+}
+
+/** Angaben nach Bereichen; Umbruch nur zwischen den Angaben, nie mitten in einer */
+internal fun mediaRows(tiles: List<Pair<String, String>>): List<Pair<String, String>> {
+    val m = tiles.toMap()
+    fun row(vararg k: String) = k.mapNotNull { m[it] }.joinToString("\u00A0· ") { it.replace(" · ", ", ").replace(' ', '\u00A0') }
+    return listOf(
+        "Bild" to row("res", "hdr", "video"),
+        "Ton" to row("audio", at.romeserver.nativ.data.MediaInfo.LANG),
+        "Untertitel" to row(at.romeserver.nativ.data.MediaInfo.SUBS).removePrefix("UT\u00A0"),
+        "Datei" to row("size", "rate", at.romeserver.nativ.data.MediaInfo.GROUP, "versions"),
+    ).filter { it.second.isNotEmpty() }
 }
