@@ -520,7 +520,7 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
         val castState = androidx.compose.foundation.lazy.rememberLazyListState()
         at.romeserver.nativ.design.HoverRow(castState, arrowY = w * 0.75f) {
         LazyRow(state = castState, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-            items(people, key = { it.id + (it.role ?: "") }) { p ->
+            items(people.distinctBy { it.id + (it.role ?: "") }, key = { it.id + (it.role ?: "") }) { p ->
                 Column(Modifier.width(w).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
                         if (p.imageUrl != null) RsImage(p.imageUrl, Modifier.fillMaxSize())
@@ -560,52 +560,29 @@ fun startIndex(eps: List<EpisodeCard>): Int {
     return if (i < 0) 0 else i
 }
 
-/** Medieninfo auf einen Blick */
+/** Medieninfo auf einen Blick: nur die grauen Kacheln, ohne lange Beschreibung */
 @Composable
 fun MediaInfoSection(m: at.romeserver.nativ.data.MediaInfo, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
         SectionHeader("Medieninfo")
-        MediaTable(m.tiles, Modifier.padding(horizontal = Rs.layout.pad))
+        MediaTiles(m.tiles.map { it.second }, Modifier.padding(horizontal = Rs.layout.pad))
     }
 }
 
 /**
- * Technik der Datei, geordnet in einem Rahmen: Bild, Ton, Untertitel, Datei. Als lose Kacheln sah es aus wie Knöpfe, als
- * fortlaufende Zeile zufällig. Handy: eine Zeile je Bereich; breit: die Bereiche nebeneinander.
+ * Medien-Kacheln (Film- und Folgenseite gleich): neutrales Grau statt Stimmungsfarbe – Technik soll ruhig wirken und
+ * nicht mit den Knöpfen konkurrieren. Umbruch statt seitlichem Scrollen, damit alles auf einen Blick sichtbar ist.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MediaTable(tiles: List<Pair<String, String>>, modifier: Modifier = Modifier) {
-    val rows = androidx.compose.runtime.remember(tiles) { mediaRows(tiles) }
-    if (rows.isEmpty()) return
-    val c = Rs.colors
-    val shape = RoundedCornerShape(16.dp)
-    val label = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 20.sp, color = c.textDim)
-    val value = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = c.text)
-    // durchscheinend statt fester Fläche: passt so auch auf den Stimmungsgrund der Folgenseite
-    val box = Modifier.clip(shape).background(Color.White.copy(alpha = 0.045f)).border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-    if (Rs.layout.wide) {
-        FlowRow(modifier.then(box).padding(horizontal = 22.dp, vertical = 15.dp), horizontalArrangement = Arrangement.spacedBy(44.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            rows.forEach { (k, v) -> Column { BasicText(k, style = label); BasicText(v, style = value, modifier = Modifier.padding(top = 1.dp)) } }
-        }
-    } else Column(modifier.fillMaxWidth().then(box).padding(horizontal = 16.dp)) {
-        rows.forEachIndexed { i, (k, v) ->
-            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
-            Row(Modifier.fillMaxWidth().padding(vertical = 11.dp)) {
-                BasicText(k, style = label, modifier = Modifier.width(84.dp).alignByBaseline())
-                BasicText(v, style = value, modifier = Modifier.weight(1f).alignByBaseline())
-            }
+fun MediaTiles(values: List<String>, modifier: Modifier = Modifier) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        values.forEach { v ->
+            BasicText(
+                v, maxLines = 1,
+                style = TextStyle(fontFamily = RsFont.family, fontSize = 13.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE6E7EA)),
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.085f)).padding(horizontal = 10.dp, vertical = 6.dp),
+            )
         }
     }
-}
-
-/** Angaben nach Bereichen; Umbruch nur zwischen den Angaben, nie mitten in einer */
-internal fun mediaRows(tiles: List<Pair<String, String>>): List<Pair<String, String>> {
-    val m = tiles.toMap()
-    fun row(vararg k: String) = k.mapNotNull { m[it] }.joinToString("\u00A0· ") { it.replace(" · ", ", ").replace(' ', '\u00A0') }
-    return listOf(
-        "Bild" to row("res", "hdr", "video"),
-        "Ton" to row("audio", at.romeserver.nativ.data.MediaInfo.LANG),
-        "Untertitel" to row(at.romeserver.nativ.data.MediaInfo.SUBS).removePrefix("UT\u00A0"),
-        "Datei" to row("size", "rate", at.romeserver.nativ.data.MediaInfo.GROUP, "versions"),
-    ).filter { it.second.isNotEmpty() }
 }

@@ -331,7 +331,7 @@ fun DownloadsContent(
                 EmptyNote(icon = Icons.Rounded.CloudDone, title = "Gerade wird nichts geladen", text = if (darf?.nzb == true) "Mit „NZB“ fügst du selbst etwas hinzu." else "Neue Downloads erscheinen hier automatisch.")
             }
         } else {
-            items(d.eintraege, key = { it.id }) { x ->
+            items(d.eintraege.distinctBy { it.id }, key = { it.id }) { x ->
                 DlItem(x, steuern = darf?.steuern == true, busy = x.id in st.busy, confirm = st.confirm == x.id, onAct = { onAct(x.id, it) }, onCancel = onCancel, onLink = onOpenLink)
             }
         }
@@ -350,7 +350,7 @@ fun DownloadsContent(
                     Icon(Icons.Rounded.ExpandMore, null, tint = c.textDim, modifier = Modifier.graphicsLayer { rotationZ = rot })
                 }
             }
-            if (st.histOpen) items(hist, key = { "h" + it.id }) { x -> HistRow(x, steuern = darf?.steuern == true, confirm = st.confirm == x.id, onRemove = { onAct(x.id, "entfernen") }) }
+            if (st.histOpen) items(hist.distinctBy { it.id }, key = { "h" + it.id }) { x -> HistRow(x, steuern = darf?.steuern == true, confirm = st.confirm == x.id, onRemove = { onAct(x.id, "entfernen") }) }
         }
     }
 }

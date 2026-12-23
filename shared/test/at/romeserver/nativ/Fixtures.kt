@@ -426,7 +426,7 @@ System.Exception: ffmpeg mit Code 1 beendet
 internal val adminDevices = listOf(
     at.romeserver.nativ.data.DeviceUi("d1", "Rechner von Romeo", "Romeserver 2.1.2", "Romeo", adminNow, true),
     at.romeserver.nativ.data.DeviceUi("d2", "Wohnzimmer-TV", "Jellyfin Android TV 0.18.11", "Anna", adminNow - 3 * MIN, false),
-    at.romeserver.nativ.data.DeviceUi("d3", "Pixel 9", "Romeserver 2.0.80", "Max", adminNow - 25 * MIN, false),
+    at.romeserver.nativ.data.DeviceUi("d3", "Pixel 9", "Romeserver 2.0.80", "Max, Anna", adminNow - 25 * MIN, false),
     at.romeserver.nativ.data.DeviceUi("d4", "Firefox", "Jellyfin Web 10.11.5", "Romeo", adminNow - 4 * 24 * 60 * MIN, false),
     at.romeserver.nativ.data.DeviceUi("d5", "iPad von Mama", "Swiftfin 1.3", "Mama", adminNow - 9 * 24 * 60 * MIN, false),
 )

@@ -158,12 +158,12 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
             }
         }
         if (st.loading) items(6, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
-        else items(p?.items.orEmpty(), key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
+        else items(p?.items.orEmpty().distinctBy { it.id }, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }
         // aus Seerr: was es von ihr sonst noch gibt – zum Anfragen
         listOf("Filme" to st.films, "Serien" to st.series).forEach { (t, l) ->
             if (l.isNotEmpty()) {
                 item(key = "h$t", span = { GridItemSpan(maxLineSpan) }) { Head(t, "zum Anfragen") }
-                items(l, key = { "s" + it.art + it.tmdb }) { x -> BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(x, maxWidth, showKind = false) { onSeerr(x) } } }
+                items(l.distinctBy { it.art + it.tmdb }, key = { "s" + it.art + it.tmdb }) { x -> BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(x, maxWidth, showKind = false) { onSeerr(x) } } }
             }
         }
         if (!st.loading && p?.items.isNullOrEmpty() && st.films.isEmpty() && st.series.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {

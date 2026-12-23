@@ -171,7 +171,7 @@ fun AdminLibrariesContent(
             }
         }) {
             if (!loadingOr(st.err, st.libs != null, retry, 4)) return@AdminPage
-            items(st.libs!!, key = { it.id }) { l ->
+            items(st.libs!!.distinctBy { it.id + it.name }, key = { it.id + it.name }) { l ->
                 LibCard(
                     l, Modifier.padding(bottom = 12.dp), onScan = { onScan(l, it) }, onAddPath = { picking = Pick.For(l); onBrowse(null) },
                     onRemovePath = { p -> confirm = "„$p“ aus ${l.name} entfernen? Die Dateien bleiben auf der Platte." to { onRemovePath(l, p) } },

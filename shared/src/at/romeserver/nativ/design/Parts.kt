@@ -216,7 +216,7 @@ fun PeopleRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) ->
     Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
         SectionHeader(title)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(people, key = { it.id + (it.role ?: "") }) { p ->
+            items(people.distinctBy { it.id + (it.role ?: "") }, key = { it.id + (it.role ?: "") }) { p ->
                 Column(Modifier.width(88.dp).rsPressable { onPerson(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(84.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                         if (p.imageUrl != null) RsImage(p.imageUrl, Modifier.fillMaxSize())

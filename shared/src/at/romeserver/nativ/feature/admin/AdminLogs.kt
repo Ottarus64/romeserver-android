@@ -278,7 +278,7 @@ fun AdminDevicesRoute(graph: AppGraph, back: () -> Unit) {
 }
 
 private fun deviceIcon(d: DeviceUi) = when {
-    Regex("tv|fire|roku|shield|chromecast|webos|tizen", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Tv to at.romeserver.nativ.design.Palette.tile(235)
+    Regex("tv|fire(?!fox)|roku|shield|chromecast|webos|tizen", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Tv to at.romeserver.nativ.design.Palette.tile(235)
     Regex("web|firefox|chrome|safari|edge", RegexOption.IGNORE_CASE).containsMatchIn(d.app) -> Icons.Rounded.Language to at.romeserver.nativ.design.Palette.tile(272)
     Regex("android|iphone|ipad|ios|phone|pixel|samsung", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.PhoneAndroid to at.romeserver.nativ.design.Palette.tile(155)
     Regex("linux|windows|mac|desktop|rechner|pc", RegexOption.IGNORE_CASE).containsMatchIn(d.name + " " + d.app) -> Icons.Rounded.Computer to at.romeserver.nativ.design.Palette.tile(320)
@@ -314,7 +314,7 @@ fun AdminDevicesContent(st: DevicesState, back: () -> Unit, retry: () -> Unit = 
             }
         }
         ask?.let { d ->
-            ConfirmDialog("${d.name} abmelden?", "Das Gerät muss sich danach neu anmelden.", "Abmelden", danger = true, onDismiss = { ask = null }) { ask = null; onDelete(d) }
+            ConfirmDialog("${d.name} abmelden?", if (d.user?.contains(", ") == true) "Danach müssen sich dort alle neu anmelden: ${d.user}." else "Das Gerät muss sich danach neu anmelden.", "Abmelden", danger = true, onDismiss = { ask = null }) { ask = null; onDelete(d) }
         }
     }
 }

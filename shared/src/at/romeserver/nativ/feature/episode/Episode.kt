@@ -112,7 +112,7 @@ import at.romeserver.nativ.design.animated
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.feature.detail.AccentLink
 import at.romeserver.nativ.feature.detail.CastRow
-import at.romeserver.nativ.feature.detail.MediaTable
+import at.romeserver.nativ.feature.detail.MediaTiles
 import at.romeserver.nativ.data.MediaInfo
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.layout.onSizeChanged
@@ -458,7 +458,7 @@ fun EpisodeContent(
                         EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
                         // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
                         d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
-                            MediaTable(t, Modifier.padding(top = 22.dp))
+                            MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
                         }
                         d.overview?.let {
                             ExpandableText(
@@ -524,7 +524,7 @@ private fun WideEpisode(
                                 )
                             }
                             d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
-                                MediaTable(t, Modifier.padding(top = 26.dp))
+                                MediaTiles(t.map { it.second }, Modifier.padding(top = 26.dp))
                             }
                         }
                     },

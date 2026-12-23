@@ -400,8 +400,8 @@ fun MediaRow(
             horizontalArrangement = Arrangement.spacedBy(if (style == RowStyle.RANK) 6.dp else 19.dp),
         ) {
             when (style) {
-                RowStyle.RANK -> itemsIndexed(cards, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, pw) { onCard(card) } }
-                else -> items(cards, key = { it.id }) { card ->
+                RowStyle.RANK -> itemsIndexed(cards.distinctBy { it.id }, key = { _, it -> it.id }) { i, card -> RankCard(card, i + 1, pw) { onCard(card) } }
+                else -> items(cards.distinctBy { it.id }, key = { it.id }) { card ->
                     when (style) {
                         // weich heraus, wenn eine Karte ausgeblendet wird (und wieder hinein beim Rückgängig)
                         RowStyle.WIDE -> WideCard(card, ww, { onCard(card) }, onPlay?.let { p -> { p(card) } }, onLong?.let { l -> { l(card) } }, Modifier.animateItem())

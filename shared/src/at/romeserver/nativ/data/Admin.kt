@@ -114,6 +114,12 @@ import java.util.UUID
 
 @Immutable data class RemoteHit(val key: String, val name: String, val year: Int?, val image: String?, val overview: String?, val provider: String?)
 
+/** Jellyfin führt ein Gerät für jeden angemeldeten Benutzer einzeln (gleiche Nummer) – hier eine Zeile mit allen Namen */
+internal fun mergeDevices(l: List<DeviceUi>): List<DeviceUi> = l.groupBy { it.id }.values.map { same ->
+    val n = same.sortedByDescending { it.last ?: 0L }
+    n.first().copy(user = n.mapNotNull { it.user?.ifBlank { null } }.distinct().joinToString(", ").ifEmpty { null }, mine = same.any { it.mine })
+}.sortedByDescending { it.last ?: 0L }
+
 /** Fehler in Worten (statt „HTTP 403“) */
 class AdminException(msg: String) : Exception(msg)
 
@@ -153,7 +159,7 @@ class AdminRepo(private val graph: AppGraph) {
             val tasks = async { runCatching { tasksRaw() }.getOrNull() }
             val users = async { runCatching { api().userApi.getUsers().content.size }.getOrNull() }
             val libs = async { runCatching { api().libraryStructureApi.getVirtualFolders().content.size }.getOrNull() }
-            val devs = async { runCatching { api().devicesApi.getDevices().content.items.size }.getOrNull() }
+            val devs = async { runCatching { api().devicesApi.getDevices().content.items.distinctBy { it.id }.size }.getOrNull() }
             val plugs = async { runCatching { graph.server.plugins() }.getOrNull() }
             val p = play.await()
             if (info.await() == null && p == null) throw AdminException("Server nicht erreichbar")
@@ -419,7 +425,7 @@ class AdminRepo(private val graph: AppGraph) {
                 d.id.orEmpty(), d.customName?.takeIf { it.isNotBlank() } ?: d.name.orEmpty(), listOfNotNull(d.appName, d.appVersion).joinToString(" "),
                 d.lastUserName, d.dateLastActivity?.toInstant(ZoneOffset.UTC)?.toEpochMilli(), d.id == mine,
             )
-        }.sortedByDescending { it.last ?: 0L }
+        }.let(::mergeDevices)
     }
 
     suspend fun deleteDevice(id: String) = call { api().devicesApi.deleteDevice(id); Unit }

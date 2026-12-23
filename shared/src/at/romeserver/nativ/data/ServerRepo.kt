@@ -104,7 +104,7 @@ class ServerRepo(private val graph: AppGraph) {
         mine to all.filter { key(it.guid.toString()) !in ids && it.versions.isNotEmpty() }.map { p ->
             val v = p.versions.maxWith { a, b -> compareVersions(a.version, b.version) }
             CatalogUi(p.guid.toString(), p.name, (p.overview.ifBlank { p.description }).ifBlank { null }, p.category, v.version, v.repositoryName.ifBlank { null })
-        }.sortedBy { it.name.lowercase() }
+        }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
     }
 
     suspend fun install(id: String, name: String, version: String) = admin.call {

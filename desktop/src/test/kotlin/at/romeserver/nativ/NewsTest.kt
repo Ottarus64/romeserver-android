@@ -64,14 +64,17 @@ class NewsTest {
         assertEquals("S10:E12", folgenCode("S10E12"))
     }
 
-    @Test fun medieninfoGeordnet() {
-        val l = at.romeserver.nativ.feature.detail.mediaRows(listOf("res" to "4K", "audio" to "DTS-HD MA 5.1", MediaInfo.LANG to "DE · EN", MediaInfo.SUBS to "UT DE · EN", "size" to "27,6 GB"))
-        assertEquals(listOf("Bild", "Ton", "Untertitel", "Datei"), l.map { it.first })
-        assertEquals(listOf("4K", "DTS-HD MA 5.1 · DE, EN", "DE, EN", "27,6 GB"), l.map { it.second.replace('\u00A0', ' ') })
-    }
 
     @Test fun introWovor() {
         assertEquals(listOf(true, false, true, false), IntroFor.entries.map { it.allows(episode = true) })
         assertEquals(listOf(true, true, false, false), IntroFor.entries.map { it.allows(episode = false) })
+    }
+
+    /** Jellyfin führt ein Gerät je Benutzer einzeln, mit derselben Nummer – doppelt in der Liste stürzte die Seite ab */
+    @Test fun geraetNurEinmal() {
+        fun d(id: String, user: String?, last: Long, app: String = "Romeserver 2.0") = DeviceUi(id, "Handy", app, user, last, false)
+        val l = mergeDevices(listOf(d("a", "Romeo", 5), d("b", "Max", 9), d("a", "Anna", 7, "Romeserver 2.1"), d("a", "Romeo", 1), d("", null, 0), d("", null, 0)))
+        assertEquals(listOf("b", "a", ""), l.map { it.id })
+        assertEquals("Anna, Romeo", l[1].user); assertEquals("Romeserver 2.1", l[1].app)
     }
 }

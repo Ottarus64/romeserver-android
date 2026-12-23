@@ -605,7 +605,7 @@ fun RequestsContent(
                             at.romeserver.nativ.design.HoverRow(row, arrowY = 142.dp * Rs.layout.cards * 0.75f) {
                                 androidx.compose.foundation.lazy.LazyRow(
                                     state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp),
-                                ) { items(items, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } } }
+                                ) { items(items.distinctBy { x -> x.art + x.tmdb }, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } } }
                             }
                         }
                     }
@@ -635,7 +635,7 @@ fun RequestsContent(
                         val row = rememberLazyListState()
                         at.romeserver.nativ.design.HoverRow(row, arrowY = 142.dp * Rs.layout.cards * 0.75f) {
                             androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-                                items((if (k == "serie") bs else bf).orEmpty(), key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } }
+                                items((if (k == "serie") bs else bf).orEmpty().distinctBy { x -> x.art + x.tmdb }, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } }
                             }
                         }
                     }
