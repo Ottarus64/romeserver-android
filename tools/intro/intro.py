@@ -1,30 +1,33 @@
 """
-Romeserver-Intro (Kinofassung des Startbilds) für Blender 5.3 – baut die ganze Szene aus dem Vektorlogo in Logo.kt/Splash.kt.
+Romeserver-Intro für Blender 5.3: das Zeichen als massives Glas im Schwarz, durch das Terrakotta-Licht fließt.
+Schlussbild = Startbild der App (gleiche Formen, gleiche Verhältnisse); Formen kommen direkt aus Splash.kt.
 
-  python intro.py bild 100 130          Einzelbilder (Prüfung)
-  python intro.py film [Breite] [Samples] [von] [bis]   Bildfolge
-  python intro.py blend                 nur intro.blend speichern
+  python intro.py bild 20 60 110        Einzelbilder (PROZENT, SAMPLES als Umgebungsvariablen)
+  python intro.py film [Breite] [Samples] [von] [bis]
+  python intro.py blend                 nur romeserver-intro.blend speichern
 Ausgabe nach $INTRO_OUT (sonst ./out)
 """
-import bpy, math, os, random, re, sys
+import bpy, math, os, re, sys
 from mathutils import Vector
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 DESIGN = os.path.join(HIER, "../../shared/src/at/romeserver/nativ/design/Splash.kt")
 OUT = os.environ.get("INTRO_OUT", os.path.join(HIER, "out"))
 FPS, ENDE = 24, 168
-S = 0.01                 # SVG-Einheit -> Blender
-MITTE = Vector((0, 0, 4.15))   # Mitte des Zeichens über dem Boden
+S = .01                       # SVG-Einheit -> Blender
+MX, MY = 256, 256             # Mitte der Ansicht wie im Startbild
+BILDER = range(0, ENDE + 1)
 
-# ---------- Hilfen ----------
 def lin(h):
     c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
     return tuple(x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c) + (1,)
-
 def klemm(x): return max(0., min(1., x))
+def teil(f, a, b): return klemm((f - a) / (b - a))
 def weich(x): x = klemm(x); return x * x * x * (x * (6 * x - 15) + 10)
 def aus(x): return 1 - (1 - klemm(x)) ** 4
-def teil(f, a, b): return (f - a) / (b - a)
+def gleiten(x, p=2.2, q=3.6):
+    """rasch anlaufen, sehr lange ausgleiten"""
+    x = klemm(x); a = x ** p; return a / (a + (1 - x) ** q) if 0 < x < 1 else x
 
 def pfad(d):
     """SVG-Pfad -> Konturen aus kubischen Bézierstücken [(p0,c1,c2,p1), …]"""
@@ -56,190 +59,186 @@ def pfad(d):
         elif C == "Z": linie(start); ctrl = None
     return konturen
 
-def kurve(name, konturen, um, mass, tiefe, fase, mat):
-    cu = bpy.data.curves.new(name, "CURVE")
-    cu.dimensions, cu.fill_mode, cu.resolution_u = "2D", "BOTH", 24
-    cu.extrude, cu.bevel_depth, cu.bevel_resolution, cu.offset = tiefe, fase, 6, -fase
-    v = lambda q: Vector(((q[0] - um[0]) * mass, -(q[1] - um[1]) * mass, 0))
-    for k in konturen:
-        sp = cu.splines.new("BEZIER"); sp.bezier_points.add(len(k) - 1); sp.use_cyclic_u = True
-        for n, bp in enumerate(sp.bezier_points):
-            bp.handle_left_type = bp.handle_right_type = "FREE"
-            bp.co, bp.handle_right, bp.handle_left = v(k[n][0]), v(k[n][1]), v(k[n - 1][2])
-    cu.materials.append(mat)
-    o = bpy.data.objects.new(name, cu); bpy.context.collection.objects.link(o)
-    o.rotation_euler = (math.pi / 2, 0, 0)
-    return o
 
-def keys(ziel, prop, werte, index=-1):
-    """Bild für Bild gebacken: so ist die Kurve exakt die gerechnete, nichts schwingt über"""
-    for f, w in werte:
-        setattr(ziel, prop, w) if index < 0 else getattr(ziel, prop).__setitem__(index, w)
-        ziel.keyframe_insert(prop, index=index, frame=f)
-
-BILDER = range(0, ENDE + 1)
-
-# ---------- Material ----------
-def material(name, **ein):
-    m = bpy.data.materials.new(name); m.use_nodes = True
-    b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
-    for k, w in ein.items(): b.inputs[k.replace("_", " ")].default_value = w
-    return m, b, m.node_tree.nodes, m.node_tree.links
-
-def verlauf(N, stufen):
-    r = N.new("ShaderNodeValToRGB"); e = r.color_ramp.elements
-    while len(e) < len(stufen): e.new(.5)
-    for x, (pos, c) in zip(e, stufen): x.position, x.color = pos, c
+def punkte(kontur, n=40):
+    r = []
+    for p0, c1, c2, p1 in kontur:
+        for i in range(n):
+            t = i / n; u = 1 - t
+            r.append(tuple(u ** 3 * p0[k] + 3 * u * u * t * c1[k] + 3 * u * t * t * c2[k] + t ** 3 * p1[k] for k in (0, 1)))
     return r
 
-def baue():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    random.seed(7)
-    txt = open(DESIGN, encoding="utf-8").read()
-    aussen, innen, wort = re.findall(r'"(M[\d][^"]{80,})"', txt)[:3]
+def strahlen(kontur, mitte, n):
+    """Abstand des Umrisses von der Mitte für n Winkel (alle Formen sind von dort aus ganz einsehbar)"""
+    pol = sorted((math.atan2(y - mitte[1], x - mitte[0]), math.hypot(x - mitte[0], y - mitte[1])) for x, y in punkte(kontur, 160))
+    pol = [(pol[-1][0] - 2 * math.pi, pol[-1][1])] + pol + [(pol[0][0] + 2 * math.pi, pol[0][1])]
+    r, j = [], 0
+    for i in range(n):
+        w = -math.pi + 2 * math.pi * (i + .5) / n
+        while pol[j + 1][0] < w: j += 1
+        (a, ra), (b, rb) = pol[j], pol[j + 1]; r.append((w, ra + (rb - ra) * (w - a) / max(b - a, 1e-9)))
+    return r
 
-    # Ring: gebürstetes, helles Metall
-    ring_m, b, N, L = material("Ring", Base_Color=lin("D9DADF"), Metallic=1., Roughness=.24, Coat_Weight=.3, Coat_Roughness=.08)
-    tc = N.new("ShaderNodeTexCoord"); xy = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Generated"], xy.inputs[0])
-    r = verlauf(N, [(0, lin("9A9CA5")), (.45, lin("D9DADF")), (1, lin("FFFFFF"))]); L.new(xy.outputs["Y"], r.inputs[0]); L.new(r.outputs[0], b.inputs["Base Color"])
-    schrift_m, b, N, L = material("Schrift", Base_Color=lin("E9EAEE"), Metallic=.85, Roughness=.28,
-                            Emission_Color=lin("F1F2F5"), Emission_Strength=.5)   # Schrift bleibt auch ohne Spiegelung gut lesbar
-    # unter dem Boden unsichtbar: der läuft weich aus und ist flach gesehen durchsichtig, die Buchstaben schimmerten vorher durch
-    ge = N.new("ShaderNodeNewGeometry"); xy = N.new("ShaderNodeSeparateXYZ"); gt = N.new("ShaderNodeMath"); gt.operation = "GREATER_THAN"; gt.inputs[1].default_value = 0
-    L.new(ge.outputs["Position"], xy.inputs[0]); L.new(xy.outputs["Z"], gt.inputs[0]); L.new(gt.outputs[0], b.inputs["Alpha"])
+def netz(name, v, f, mat):
+    me = bpy.data.meshes.new(name); me.from_pydata(v, [], f); me.materials.append(mat); me.shade_smooth(); me.update()
+    o = bpy.data.objects.new(name, me); bpy.context.collection.objects.link(o); return o
 
-    # Dreieck: Terrakotta-Verlauf, glüht von innen
-    tri_m, b, N, L = material("Dreieck", Roughness=.42, Coat_Weight=.5, Coat_Roughness=.12)
-    tc = N.new("ShaderNodeTexCoord"); mp = N.new("ShaderNodeSeparateXYZ"); L.new(tc.outputs["Generated"], mp.inputs[0])
-    ma = N.new("ShaderNodeMath"); ma.operation = "MULTIPLY_ADD"; ma.inputs[1].default_value = -.75
-    L.new(mp.outputs["Y"], ma.inputs[0])
-    m2 = N.new("ShaderNodeMath"); m2.operation = "MULTIPLY_ADD"; m2.inputs[1].default_value = .3; m2.inputs[2].default_value = .72
-    L.new(mp.outputs["X"], m2.inputs[0]); L.new(m2.outputs[0], ma.inputs[2])
-    r = verlauf(N, [(0, lin("FFB38E")), (.5, lin("EE7A4F")), (1, lin("C4482A"))])
-    L.new(ma.outputs[0], r.inputs[0]); L.new(r.outputs[0], b.inputs["Base Color"]); L.new(r.outputs[0], b.inputs["Emission Color"])
-    glut = b.inputs["Emission Strength"]
+def ort3(m, w, r, z):   # SVG-Ebene -> aufrecht, Blick aus -Y
+    return ((m[0] + r * math.cos(w) - MX) * S, -z, -(m[1] + r * math.sin(w) - MY) * S)
 
-    ring = kurve("Ring", pfad(aussen), (256, 246), S, .16, .13, ring_m); ring.location = MITTE
-    tri = kurve("Dreieck", pfad(innen), (256, 246), S, .15, .11, tri_m)   # breitere Fase überschneidet sich in den Ecken
+def ring_netz(konturen, dicke, mat, n=900, q=56):
+    """Ring mit rundem Querschnitt wie gegossenes Glas: überall stetig gekrümmt, keine Fasen, keine flachen Flächen"""
+    m = (256, 300); a, i = (strahlen(k, m, n) for k in konturen); v, f = [], []
+    def ruhig(l, b):   # über den Winkel geglättet: nur der Umriss behält die engen Ecken, der Glaskörper bekommt keine Kerben
+        g = [math.exp(-(j / b) ** 2 * 2) for j in range(-b, b + 1)]; sg = sum(g)
+        return [sum(l[(x + j - b) % n][1] * g[j] for j in range(2 * b + 1)) / sg for x in range(n)]
+    glatt = lambda l, b: [(w, r) for (w, _), r in zip(l, ruhig(l, b))]
+    a, i = glatt(a, 5), glatt(i, 5)               # Krümmungssprünge des Vektorpfads (unsichtbar im Umriss, im Glas als Zacken zu sehen)
+    ag, ig = ruhig(glatt(a, 45), 45), ruhig(glatt(i, 45), 45)
+    for (w, ra), (_, ri), sa, si in zip(a, i, ag, ig):
+        for k in range(q):
+            t = 2 * math.pi * k / q; c, s = math.cos(t), math.sin(t)
+            rest = (ra - sa if c > 0 else ri - si) * abs(c) ** 4
+            v.append(ort3(m, w, (sa + si) / 2 + (sa - si) / 2 * c + rest, dicke * s))
+    for x in range(n):
+        for k in range(q):
+            f.append((x * q + k, x * q + (k + 1) % q, (x + 1) % n * q + (k + 1) % q, (x + 1) % n * q + k))
+    return netz("Ring", v, f, mat)
 
-    # Schriftzug: jeder Buchstabe einzeln (Löcher gehören zum umschließenden Umriss)
-    ks = pfad(wort); box = lambda k: (min(p[0][0] for p in k), max(p[0][0] for p in k))
-    gruppen = []
-    for k in sorted(ks, key=lambda k: box(k)[0] - box(k)[1]):
-        a, e = box(k)
-        g = next((g for g in gruppen if box(g[0])[0] <= a and box(g[0])[1] >= e), None)
-        g.append(k) if g else gruppen.append([k])
-    gruppen.sort(key=lambda g: box(g[0])[0])
-    wm = 6.9 / 5728
-    buchst = [kurve(f"Buchstabe {n:02d}", g, (81 + 5728 / 2, 10), wm, .05, .018, schrift_m) for n, g in enumerate(gruppen)]
+def stein_netz(kontur, dicke, mat, n=600, q=70):
+    m = (256, 290); r = strahlen(kontur, m, n); r = [(w, sum(r[(x + j) % n][1] * (7 - abs(j)) for j in range(-6, 7)) / 49) for x, (w, _) in enumerate(r)]; rm = sum(x[1] for x in r) / n; v, f = [], []
+    for seite in (1, -1):
+        for k in range(1, q + 1):
+            t = math.pi / 2 * k / q
+            rho = math.sin(t) ** .92   # innen runder als außen, sonst laufen Grate in die Ecken
+            for w, ra in r: v.append(ort3(m, w, rho * (rm * (1 - rho) + ra * rho), seite * dicke * math.cos(t) ** .9 if k < q else 0))
+    for h in (0, 1):
+        o = h * q * n; v.append(ort3(m, 0, 0, (1, -1)[h] * dicke)); p = len(v) - 1
+        for x in range(n):
+            y = (x + 1) % n; f.append((p, o + x, o + y) if h else (p, o + y, o + x))
+            for k in range(q - 1):
+                g = (o + k * n + x, o + k * n + y, o + (k + 1) * n + y, o + (k + 1) * n + x); f.append(g[::-1] if h else g)
+    o = netz("Dreieck", v, f, mat)
+    import bmesh
+    b = bmesh.new(); b.from_mesh(o.data); bmesh.ops.remove_doubles(b, verts=b.verts, dist=1e-5); bmesh.ops.recalc_face_normals(b, faces=b.faces); b.to_mesh(o.data); b.free()
+    return o
 
-    # Boden: dunkel und spiegelnd, läuft nach außen unsichtbar in den Hintergrund aus
-    bpy.ops.mesh.primitive_plane_add(size=120, location=(0, 0, 0)); boden = bpy.context.object; boden.name = "Boden"
-    bm, b, N, L = material("Boden", Base_Color=(.004, .0045, .0055, 1), Roughness=.16)
-    tc = N.new("ShaderNodeTexCoord"); no = N.new("ShaderNodeTexNoise"); no.inputs["Scale"].default_value = 1.3; no.inputs["Detail"].default_value = 5
-    L.new(tc.outputs["Object"], no.inputs["Vector"])
-    mr = N.new("ShaderNodeMapRange"); mr.inputs["To Min"].default_value = .08; mr.inputs["To Max"].default_value = .3
-    L.new(no.outputs[0], mr.inputs[0]); L.new(mr.outputs[0], b.inputs["Roughness"])
-    le = N.new("ShaderNodeVectorMath"); le.operation = "LENGTH"; L.new(tc.outputs["Object"], le.inputs[0])
-    mr = N.new("ShaderNodeMapRange"); mr.interpolation_type = "SMOOTHSTEP"
-    for k, w in {"From Min": 2.5, "From Max": 13, "To Min": 1, "To Max": 0}.items(): mr.inputs[k].default_value = w
-    L.new(le.outputs["Value"], mr.inputs[0]); L.new(mr.outputs[0], b.inputs["Alpha"])
-    boden.data.materials.append(bm)
+def keys(ziel, prop, werte):
+    """Bild für Bild gebacken: die Kurve ist exakt die gerechnete, nichts schwingt über"""
+    for f, w in werte: setattr(ziel, prop, w); ziel.keyframe_insert(prop, frame=f)
 
-    # Hintergrund: Grundton der App, dahinter der warme Schein
-    w = bpy.data.worlds.new("Welt"); sc.world = w; w.use_nodes = True
-    bg = next((n for n in w.node_tree.nodes if n.type == "BACKGROUND"), None)
-    bg.inputs[0].default_value = lin("101216"); bg.inputs[1].default_value = 1
-    bpy.ops.mesh.primitive_plane_add(size=44, location=(0, 14, 4.4), rotation=(math.pi / 2, 0, 0)); schein = bpy.context.object; schein.name = "Schein"
-    sm = bpy.data.materials.new("Schein"); sm.use_nodes = True; N, L = sm.node_tree.nodes, sm.node_tree.links; N.clear()
-    tc = N.new("ShaderNodeTexCoord"); le = N.new("ShaderNodeVectorMath"); le.operation = "LENGTH"; L.new(tc.outputs["Object"], le.inputs[0])
-    mr = N.new("ShaderNodeMapRange"); mr.inputs["From Max"].default_value = 15; mr.inputs["To Min"].default_value = 1; mr.inputs["To Max"].default_value = 0
-    L.new(le.outputs["Value"], mr.inputs[0])
-    po = N.new("ShaderNodeMath"); po.operation = "POWER"; po.inputs[1].default_value = 2.6; L.new(mr.outputs[0], po.inputs[0])
-    st = N.new("ShaderNodeMath"); st.operation = "MULTIPLY"; L.new(po.outputs[0], st.inputs[0]); schein_k = st.inputs[1]
-    em = N.new("ShaderNodeEmission"); em.inputs[0].default_value = lin("EE7A4F"); L.new(st.outputs[0], em.inputs[1])
-    tr = N.new("ShaderNodeBsdfTransparent"); ad = N.new("ShaderNodeAddShader"); o = N.new("ShaderNodeOutputMaterial")
-    L.new(em.outputs[0], ad.inputs[0]); L.new(tr.outputs[0], ad.inputs[1]); L.new(ad.outputs[0], o.inputs[0])
-    schein.data.materials.append(sm)
-
-    # ---------- Licht ----------
-    def flaeche(name, ort, ziel, gx, gy, watt, farbe="FFFFFF"):
-        l = bpy.data.lights.new(name, "AREA"); l.shape, l.size, l.size_y, l.energy, l.color = "RECTANGLE", gx, gy, watt, lin(farbe)[:3]
-        o = bpy.data.objects.new(name, l); bpy.context.collection.objects.link(o)
-        o.location = ort; o.rotation_euler = (Vector(ziel) - Vector(ort)).to_track_quat("-Z", "Y").to_euler()
-        o.visible_camera = False
+class Bau:
+    """kleine Hilfe, um Knoten kurz zu schreiben"""
+    def __init__(s, baum): s.N, s.L = baum.nodes, baum.links
+    def __call__(s, typ, *ein, aus=0, **attr):
+        n = s.N.new(typ)
+        for k, w in attr.items(): setattr(n, k, w)
+        for i, w in enumerate(ein):
+            if w is None: continue
+            s.L.new(w, n.inputs[i]) if isinstance(w, bpy.types.NodeSocket) else setattr(n.inputs[i], "default_value", w)
+        return n.outputs[aus] if len(n.outputs) else None
+    def m(s, op, a, b=None, c=None): return s("ShaderNodeMath", a, b, c, operation=op)
+    def rampe(s, x, stufen, art="EASE"):
+        o = s("ShaderNodeValToRGB", x); r = o.node.color_ramp; r.interpolation = art; e = r.elements
+        while len(e) < len(stufen): e.new(.5)
+        for z, (p, c) in zip(e, stufen): z.position, z.color = p, c
         return o
-    oben = flaeche("Softbox oben", (0, -7, 15), MITTE, 14, 5, 900, "F4F6FF")
-    kante_l = flaeche("Kante links", (-9, 5, 6), MITTE, 1.2, 9, 700, "DCE6FF")
-    kante_r = flaeche("Kante rechts", (9, 5, 6), MITTE, 1.2, 9, 520, "FFC9B0")
-    front = flaeche("Front", (0, -30, 7), (0, 0, 3), 26, 9, 0, "FFFFFF")
-    streif = flaeche("Lichtstreif", (-8, -5, 6), MITTE, .7, 9, 340, "FFFFFF")
-    # Lampen sollen sich im Ring spiegeln, aber weder als Flecken im Boden noch als Schleier auf dem Dreieck
-    def nur_fuer(lampe, objekte):
-        c = bpy.data.collections.new("Nur " + lampe.name)
-        for x in objekte: c.objects.link(x)
-        lampe.light_linking.receiver_collection = c
-    for l in (kante_l, kante_r, streif): nur_fuer(l, [ring, tri, *buchst])
-    nur_fuer(front, [ring, *buchst])
-    kern = bpy.data.lights.new("Kern", "POINT"); kern.color = lin("FF7A45")[:3]; kern.shadow_soft_size = .5
-    ko = bpy.data.objects.new("Kern", kern); bpy.context.collection.objects.link(ko); ko.visible_camera = False
+
+def mal(h, k): return tuple(x * k for x in lin(h)[:3]) + (1,)
+
+def glas(name, farbe, ior, licht, end_art):
+    """Klares Glas (die Farbsäume kommen aus dem Lichtraum, das rauscht nicht); „licht“ 0…1 füllt es von unten her mit Eigenlicht"""
+    m = bpy.data.materials.new(name); m.use_nodes = True; m.node_tree.nodes.clear(); k = Bau(m.node_tree)
+    g = k("ShaderNodeBsdfGlass", farbe + (1,), 0., ior)
+    co = k("ShaderNodeSeparateXYZ", k("ShaderNodeTexCoord", aus=0))   # Generated: X quer, Z hoch
+    x, z = co.node.outputs[0], co.node.outputs[2]
+    w = k("ShaderNodeValue"); w.node.label = "Licht"
+    # Füllhöhe läuft weich von unten nach oben
+    fuell = k("ShaderNodeMapRange", k.m("SUBTRACT", k.m("MULTIPLY", w, 1.4), z), 0., .4, 0., 1., interpolation_type="SMOOTHERSTEP")
+    if end_art == "ring": f = k.rampe(z, [(0, mal("BFC1C8", 1)), (.4, mal("E4E5E9", 1)), (1, mal("FFFFFF", 1))], "LINEAR")
+    else: f = k.rampe(k.m("ADD", k.m("MULTIPLY", x, .5), k.m("MULTIPLY", k.m("SUBTRACT", 1., z), .5)), [(.12, lin("FFB38E")), (.5, lin("EE7A4F")), (.92, lin("C4482A"))], "LINEAR")
+    # Körper: Ränder etwas dunkler, damit die Form auch leuchtend noch rund wirkt
+    lw = k("ShaderNodeLayerWeight", .35, aus=1)
+    st = k("ShaderNodeMapRange", lw, .35, 1., 1., .62)
+    # die Front selbst strahlt kurz heller, so gibt es zwischen Glas und Licht keinen grauen Moment
+    st = k.m("ADD", st, k.m("MULTIPLY", k.m("MULTIPLY", fuell, k.m("SUBTRACT", 1., fuell)), 9.))
+    e = k("ShaderNodeEmission", f, st)
+    voll = k("ShaderNodeAddShader", e, k("ShaderNodeBsdfGlossy", (.05, .05, .05, 1), .18))
+    rand = k("ShaderNodeMapRange", lw, .45, .95, 1., .25, interpolation_type="SMOOTHSTEP")   # am Rand bleibt es Glas
+    aus_ = k("ShaderNodeMixShader", k.m("MULTIPLY", fuell, rand), g, voll); k("ShaderNodeOutputMaterial", aus_)
+    keys(w, "default_value", [(q, licht(q)) for q in BILDER])
+    return m
+
+def baue():
+    bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
+    aussen, innen, wort = re.findall(r'"(M[\d][^"]{80,})"', open(DESIGN, encoding="utf-8").read())[:3]
 
     # ---------- Ablauf ----------
-    # Dreieck kommt aus der Tiefe, rastet bei Bild 78 ein und zündet
-    ZUEND = 78
-    def tri_ort(f):
-        t = weich(teil(f, 30, ZUEND)) ; return MITTE + Vector((0, 1.3 * (1 - t), -3.0 * (1 - t)))
-    keys(tri, "location", [(f, tri_ort(f)) for f in BILDER])
-    keys(tri, "rotation_euler", [(f, (math.pi / 2, 0, -1.0 * (1 - weich(teil(f, 26, ZUEND))))) for f in BILDER])
-    def blitz(f):   # vorher leises Glimmen, beim Einrasten Spitze, danach ruhige Glut
-        if f < ZUEND: return .12 * weich(teil(f, 24, ZUEND))
-        an = weich((f - ZUEND + 1) / 5)   # über fünf Bilder, sonst wirkt es wie ein Flackern
-        return .12 + an * (.3 + 1.5 * math.exp(-(f - ZUEND) / 9) + .05 * math.sin((f - ZUEND) / 13))
-    keys(glut, "default_value", [(f, blitz(f) * .8 + .11 + .29 * weich((f - ZUEND + 1) / 5)) for f in BILDER])
-    keys(kern, "energy", [(f, 420 * blitz(f)) for f in BILDER])
-    keys(ko, "location", [(f, tri_ort(f) + Vector((0, .75, -.45))) for f in BILDER])
-    keys(schein_k, "default_value", [(f, .10 * weich(teil(f, ZUEND - 4, ZUEND + 26)) + .1 * max(0, blitz(f) - .47)) for f in BILDER])
-    keys(streif, "location", [(f, Vector((-9 + 18 * weich(teil(f, 0, 74)), -5, 6))) for f in BILDER])
-    keys(streif.data, "energy", [(f, 340 * (1 - weich(teil(f, 60, 90)))) for f in BILDER])
-    keys(front.data, "energy", [(f, 1500 * weich(teil(f, 58, 112))) for f in BILDER])
+    AN = 118                                       # Zeichen steht
+    fahrt = lambda f: gleiten(teil(f, -18, AN), 3.3, 3.0)
+    ring_m = glas("Ringglas", (1, 1, 1), 1.46, lambda f: weich(teil(f, 74, 116)), "ring")
+    stein_m = glas("Dreieckglas", (1, .62, .46), 1.5, lambda f: weich(teil(f, 62, 104)), "stein")
+    ring = ring_netz(pfad(aussen), .44, ring_m); stein = stein_netz(pfad(innen)[0], .36, stein_m)
+    keys(ring, "rotation_euler", [(f, (0, 0, math.radians(-28) * (1 - fahrt(f)))) for f in BILDER])
+    # Dreieck dreht sich gegenläufig und kommt etwas später zur Ruhe
+    keys(stein, "rotation_euler", [(f, (0, 0, math.radians(200) * (1 - gleiten(teil(f, -14, AN + 8), 2.2, 3.2)))) for f in BILDER])
 
-    # Buchstaben steigen nacheinander aus dem spiegelnden Boden
-    for n, o in enumerate(buchst):
-        a = 86 + n * 1.7
-        keys(o, "location", [(f, Vector((0, -.9, .04 - 1.15 * (1 - aus(teil(f, a, a + 30)))))) for f in BILDER])
+    # ---------- Lichtraum: nur im Glas zu sehen, die Kamera selbst sieht Schwarz ----------
+    w = bpy.data.worlds.new("Lichtraum"); sc.world = w; w.use_nodes = True; w.node_tree.nodes.clear(); k = Bau(w.node_tree)
+    ma = k("ShaderNodeMapping", k("ShaderNodeTexCoord", aus=0)); dreh = ma.node.inputs["Rotation"]
+    keys(dreh, "default_value", [(f, (math.radians(18 + 10 * math.sin(f / 40)), math.radians(12), math.radians(-40 + 1.05 * f))) for f in BILDER])
+    no = k("ShaderNodeTexNoise", ma, None, 1.1, 0., .4, aus=1)   # ohne Feinheiten, sonst zacken die Bänder
+    ver = k("ShaderNodeVectorMath", ma, k("ShaderNodeVectorMath", k("ShaderNodeVectorMath", no, (.5, .5, .5), operation="SUBTRACT"), (.9, .9, .9), operation="MULTIPLY"), operation="ADD")
+    xy = k("ShaderNodeSeparateXYZ", ver); x, y, z = xy.node.outputs[:3]
+    u = k.m("ADD", k.m("MULTIPLY", x, .5), .5); S0 = (0, 0, 0, 1)
+    stufen = [(0, S0), (.10, S0), (.19, mal("7A2A12", .35)), (.235, mal("E8703C", .8)), (.255, mal("FFE2C8", 1.6)), (.27, mal("E2602C", .6)), (.31, S0),
+                          (.37, S0), (.41, mal("D9562A", .7)), (.425, S0), (.47, S0), (.53, mal("F08A58", .55)), (.60, mal("8A2A14", .3)), (.635, S0),
+                          (.70, S0), (.735, mal("4A60A8", .35)), (.75, mal("F2F5FF", 1.7)), (.758, S0), (.83, S0), (.89, mal("E2602C", .7)), (.905, mal("FFD2B0", 1.2)), (.92, S0), (1, S0)]
+    # Farbsäume wie bei optischem Glas: Rot, Grün und Blau sehen die Lichtbänder minimal versetzt
+    rgb = [k("ShaderNodeSeparateColor", k.rampe(k.m("ADD", u, d), stufen, "EASE"), aus=n) for n, d in ((0, -.003), (1, 0.), (2, .0035))]
+    baender = k("ShaderNodeCombineColor", *rgb)
+    maske = k("ShaderNodeMapRange", k("ShaderNodeMath", z, operation="ABSOLUTE"), .2, .95, 1., .08, interpolation_type="SMOOTHSTEP")
+    kraft = k("ShaderNodeValue"); keys(kraft, "default_value", [(f, 6.5 * weich(teil(f, 0, 30)) * (1 - .3 * weich(teil(f, 80, 120)))) for f in BILDER])
+    raum = k("ShaderNodeBackground", baender, k.m("MULTIPLY", maske, kraft))
+    schwarz = k("ShaderNodeBackground", lin("08090B"), 1.)
+    k("ShaderNodeOutputWorld", k("ShaderNodeMixShader", k("ShaderNodeLightPath", aus=0), raum, schwarz))
+    w.cycles.sampling_method = "NONE"             # alles kommt über Brechung und Spiegelung
 
-    # Funken: treiben, beim Zünden ein Stoß nach außen
-    fm = bpy.data.materials.new("Funken"); fm.use_nodes = True; N, L = fm.node_tree.nodes, fm.node_tree.links; N.clear()
-    em = N.new("ShaderNodeEmission"); em.inputs[0].default_value = lin("FF8A55"); o = N.new("ShaderNodeOutputMaterial"); L.new(em.outputs[0], o.inputs[0])
-    keys(em.inputs[1], "default_value", [(f, 1.2 + 9 * max(0, blitz(f) - .3)) for f in BILDER])
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1); ur = bpy.context.object.data; ur.materials.append(fm); bpy.data.objects.remove(bpy.context.object)
-    for n in range(130):
-        o = bpy.data.objects.new(f"Funke {n:03d}", ur); bpy.context.collection.objects.link(o)
-        o.scale = [random.uniform(.008, .026)] * 3
-        p = Vector((random.gauss(0, 4.2), random.uniform(-9, 7), random.uniform(.4, 8.5)))
-        d = p - MITTE; r = d.normalized() * random.uniform(.6, 2.2) / (1 + d.length * .12)
-        dr = Vector((random.uniform(-.3, .3), random.uniform(-.3, .3), random.uniform(.2, .8))); ph = random.uniform(0, 6)
-        for f in range(0, ENDE + 1, 3):
-            s = aus(teil(f, ZUEND, ZUEND + 55))
-            q = p + dr * f / 60 + r * s + Vector((math.sin(f / 23 + ph), 0, math.cos(f / 31 + ph))) * .08
-            o.location = (q.x, q.y, max(q.z, .05)); o.keyframe_insert("location", frame=f)
+    # ---------- Schriftzug: flach und ruhig, Maße wie im Startbild ----------
+    ks = pfad(wort); box = lambda q: (min(p[0][0] for p in q), max(p[0][0] for p in q)); gruppen = []
+    for q in sorted(ks, key=lambda q: box(q)[0] - box(q)[1]):
+        g = next((g for g in gruppen if box(g[0])[0] <= box(q)[0] and box(g[0])[1] >= box(q)[1]), None)
+        g.append(q) if g else gruppen.append([q])
+    gruppen.sort(key=lambda g: box(g[0])[0])
+    sm = bpy.data.materials.new("Schrift"); sm.use_nodes = True; sm.node_tree.nodes.clear(); k = Bau(sm.node_tree)
+    k("ShaderNodeOutputMaterial", k("ShaderNodeMixShader", k("ShaderNodeObjectInfo", aus=1), k("ShaderNodeBsdfTransparent"), k("ShaderNodeEmission", lin("F1F2F5"), 1.)))
+    breite = 4.92 * 168 / 120; mass = breite / 5728; oben = -(4.92 / 2 + 4.92 * 26 / 120)
+    for n, g in enumerate(gruppen):
+        cu = bpy.data.curves.new(f"Buchstabe {n:02d}", "CURVE"); cu.dimensions, cu.fill_mode, cu.resolution_u = "2D", "BOTH", 24; cu.materials.append(sm)
+        for q in g:
+            sp = cu.splines.new("BEZIER"); sp.bezier_points.add(len(q) - 1); sp.use_cyclic_u = True
+            v = lambda p: Vector(((p[0] - 81 - 2864) * mass, -(p[1] + 700) * mass, 0))
+            for i, bp in enumerate(sp.bezier_points):
+                bp.handle_left_type = bp.handle_right_type = "FREE"; bp.co, bp.handle_right, bp.handle_left = v(q[i][0]), v(q[i][1]), v(q[i - 1][2])
+        o = bpy.data.objects.new(cu.name, cu); bpy.context.collection.objects.link(o); o.rotation_euler = (math.pi / 2, 0, 0)
+        o.visible_glossy = o.visible_transmission = False
+        a = 98 + 1.5 * n
+        keys(o, "location", [(f, (0, 0, oben - .16 * (1 - aus(teil(f, a, a + 30))))) for f in BILDER])
+        keys(o, "color", [(f, (weich(teil(f, a, a + 20)),) * 3 + (1,)) for f in BILDER])
 
-    # Kamera: nah an der Ringkante vorbei, dann in einem Zug zurück in die Totale
+    # ---------- Kamera ----------
     cd = bpy.data.cameras.new("Kamera"); cam = bpy.data.objects.new("Kamera", cd); bpy.context.collection.objects.link(cam); sc.camera = cam
-    cd.lens = 50; cd.dof.use_dof = True; cd.dof.aperture_blades = 0
-    def kam(f):
-        t = weich(teil(f, -14, 112)); u = klemm(teil(f, 100, ENDE))
-        ab = math.exp(math.log(3.4) * (1 - t) + math.log(21.5) * t) + .7 * u
-        w = math.radians(-58) * (1 - t); h = math.radians(24) * (1 - t) + math.radians(1.2) * t
-        ziel = (MITTE + Vector((-.75, -.2, 1.35))).lerp(Vector((0, 0, 3.05)), t)
-        ort = ziel + Vector((math.sin(w) * math.cos(h), -math.cos(w) * math.cos(h), math.sin(h))) * ab
-        return ort, (ziel - ort).to_track_quat("-Z", "Y"), ab, t
+    cd.lens = 70; cd.clip_start = .01; cd.dof.use_dof = True
     alt = None
     for f in BILDER:
-        ort, q, ab, t = kam(f); e = q.to_euler("XYZ", alt) if alt else q.to_euler(); alt = e
+        t = fahrt(f); r = teil(f, 90, ENDE)
+        ab = math.exp(math.log(3.1) * (1 - t) + math.log(38) * t) + 1.2 * r
+        yaw, h = math.radians(-46) * (1 - t), math.radians(16) * (1 - t)
+        ziel = Vector((-.3, 0, 1.6)).lerp(Vector((0, 0, -.85)), t)
+        ort = ziel + Vector((math.sin(yaw) * math.cos(h), -math.cos(yaw) * math.cos(h), math.sin(h))) * ab
+        e = ((ziel - ort).to_track_quat("-Z", "Y")).to_euler("XYZ", alt) if alt else (ziel - ort).to_track_quat("-Z", "Y").to_euler(); alt = e
         cam.location, cam.rotation_euler = ort, e
-        cd.dof.focus_distance = ab - .15 * (1 - t); cd.dof.aperture_fstop = 1.1 * (1 - t) + .9 * t
+        cd.dof.focus_distance = ab - .3 * (1 - t); cd.dof.aperture_fstop = 2.2 + 6 * t
         cam.keyframe_insert("location", frame=f); cam.keyframe_insert("rotation_euler", frame=f)
         cd.dof.keyframe_insert("focus_distance", frame=f); cd.dof.keyframe_insert("aperture_fstop", frame=f)
 
@@ -247,21 +246,11 @@ def baue():
     sc.frame_start, sc.frame_end, sc.render.fps = 0, ENDE - 1, FPS
     r = sc.render; r.engine = "CYCLES"; r.resolution_x, r.resolution_y, r.resolution_percentage = 1920, 1080, 100
     r.use_motion_blur, r.motion_blur_shutter = True, .5
-    r.use_persistent_data = True
-    r.compositor_device = "CPU"   # Rechner ohne Grafikkarte stürzen sonst beim Leuchten ab
-    c = sc.cycles; c.samples, c.use_adaptive_sampling, c.adaptive_threshold, c.use_denoising = 128, True, .02, True
-    c.max_bounces, c.glossy_bounces, c.diffuse_bounces, c.sample_clamp_indirect = 6, 4, 2, 6
-    sc.view_settings.view_transform = "Standard"
-    keys(sc.view_settings, "exposure", [(f, -9 * (1 - klemm(f / 16)) ** 2 - 11 * klemm(teil(f, 148, 166)) ** 2) for f in BILDER])
-    # Leuchten um helle Stellen
-    try:
-        g = bpy.data.node_groups.new("Nachbearbeitung", "CompositorNodeTree"); sc.compositing_node_group = g
-        g.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
-        a = g.nodes.new("CompositorNodeRLayers"); gl = g.nodes.new("CompositorNodeGlare"); z = g.nodes.new("NodeGroupOutput")
-        for k, w in {"Type": "Bloom", "Threshold": .75, "Strength": .45, "Size": .7}.items():
-            if k in gl.inputs: gl.inputs[k].default_value = w
-        g.links.new(a.outputs["Image"], gl.inputs["Image"]); g.links.new(gl.outputs["Image"], z.inputs[0])
-    except Exception as e: print("OHNE LEUCHTEN:", e)
+    r.image_settings.color_depth = "16"           # weiche Verläufe im Dunkeln ohne Stufen
+    c = sc.cycles; c.samples, c.use_adaptive_sampling, c.adaptive_threshold, c.use_denoising = 128, True, .025, True
+    c.max_bounces, c.transmission_bounces, c.glossy_bounces, c.diffuse_bounces, c.sample_clamp_indirect = 12, 12, 5, 0, 12
+    sc.view_settings.view_transform = "Khronos PBR Neutral"   # Logofarben bleiben genau, nur Spitzlichter laufen weich aus
+    keys(sc.view_settings, "exposure", [(f, -10 * weich(teil(f, 148, 166)) ** 1.5) for f in BILDER])
     return sc
 
 if __name__ == "__main__":

@@ -1,46 +1,48 @@
-"""Ton zum Romeserver-Intro, komplett gerechnet (keine fremden Klänge): python ton.py ziel.wav"""
+"""Ton zum Romeserver-Intro, komplett gerechnet (keine fremden Klänge): python ton.py ziel.wav
+Gestrichenes Glas, das sich mit dem Licht bewegt, dann ein ruhiges Zwei-Ton-Motiv: Dreieck leuchtet (A), Zeichen steht (D)."""
 import sys, wave
 import numpy as np
 R, D = 48000, 7.0
-t = np.arange(int(R * D)) / R; rng = np.random.default_rng(3)
-Z = 78 / 24 + .06                      # Zünden (Bild 78 in intro.py)
-def weich(x): x = np.clip(x, 0, 1); return x * x * (3 - 2 * x)
+n = int(R * D); t = np.arange(n) / R; rng = np.random.default_rng(5)
+A, B = 80 / 24, 106 / 24               # passend zu den Lichtfüllungen in intro.py
+def weich(x): x = np.clip(x, 0, 1); return x * x * x * (x * (6 * x - 15) + 10)
 def band(x, tief, hoch):
     F = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / R)
     return np.fft.irfft(F / (1 + (tief / np.maximum(f, 1)) ** 4) / (1 + (f / hoch) ** 4), len(x))
-def ab(s, k): u = t - s; return np.where(u > 0, np.exp(-np.maximum(u, 0) * k), 0) * weich(u / .012)
-L, Rr = np.zeros_like(t), np.zeros_like(t)
-def dazu(x, pan=0.):
-    global L, Rr
-    L += x * np.sqrt((1 - pan) / 2) * 1.414; Rr += x * np.sqrt((1 + pan) / 2) * 1.414
-# tiefer Grund
-for fr, a in ((36.7, .16), (73.4, .12), (110.1, .05)):
-    dazu(a * np.sin(2 * np.pi * fr * t + .6 * np.sin(2 * np.pi * .3 * t)) * weich(t / 1.6) * (1 - .5 * weich((t - Z) / 2)))
-# Lichtstreif wandert von links nach rechts
-r1 = band(rng.standard_normal(len(t)), 500, 2600); h = np.exp(-((t - 1.5) / .62) ** 2) * .16 / r1.std() * .35
-p = np.clip((t - 1.5) / 1.2, -1, 1) * .7; L += r1 * h * np.sqrt(1 - p); Rr += r1 * h * np.sqrt(1 + p)
-# Sog bis zum Zünden
-an = np.clip((t - 1.7) / (Z - 1.7), 0, 1) ** 3 * (1 - weich((t - Z + .03) / .06))
-for s in (-.5, .5): r2 = band(rng.standard_normal(len(t)), 900, 6000); dazu(r2 / r2.std() * .075 * an, s)
-dazu(.09 * an * np.sin(2 * np.pi * np.cumsum(110 * 2 ** (np.clip((t - 1.7) / (Z - 1.7), 0, 1) * 1.0)) / R))
-# Einschlag: Tiefton fällt ab, kurzer Körper
-u = np.maximum(t - Z, 0); dazu(.62 * np.sin(2 * np.pi * (41 * u + 55 / 14 * (1 - np.exp(-14 * u)))) * ab(Z, 1.9))
-r3 = band(rng.standard_normal(len(t)), 60, 420); dazu(r3 / r3.std() * .12 * ab(Z, 9))
-# warmer Akkord D–A–D–Fis–A–E, leicht verstimmt und breit
-for n, fr in enumerate((146.8, 220., 293.7, 370., 440., 659.3)):
-    hk = weich((t - Z) / .35) * np.exp(-np.maximum(t - Z, 0) * .55)
-    for v, s in ((.9985, -.6), (1.0015, .6)):
-        w = sum(np.sin(2 * np.pi * fr * v * o * t + n) / o ** 2.2 for o in (1, 2, 3)); dazu(.045 * w * hk, s)
-# je Buchstabe ein leises Glöckchen
-for n, fr in enumerate((587.3, 659.3, 740., 880., 987.8, 1174.7, 1318.5, 1480., 1760., 2349.3)):
-    s = (86 + n * 1.7 + 6) / 24
-    dazu(.028 * (np.sin(2 * np.pi * fr * t) + .35 * np.sin(2 * np.pi * fr * 2.76 * t) * ab(s, 9)) * ab(s, 3.2), -.6 + n * .13)
-# Raum: Faltung mit ausklingendem Rauschen
-def hall(x):
-    k = rng.standard_normal(int(R * 2.2)); k *= np.exp(-np.arange(len(k)) / R * 3.2); k = band(k, 180, 4200); k /= np.sqrt((k ** 2).sum())
-    n = len(x) + len(k); return np.fft.irfft(np.fft.rfft(x, n) * np.fft.rfft(k, n), n)[:len(x)]
-L, Rr = L + .28 * hall(L), Rr + .28 * hall(Rr)
-m = np.stack([L, Rr], 1) * (weich(t / .3) * (1 - weich((t - 6.0) / 1.0)))[:, None]
-m = np.tanh(m / np.abs(m).max() * 1.25); m *= .42 / np.abs(m).max()   # etwas Luft nach oben, damit es nicht lauter als der Film ist
+def zufall(hz):   # langsame Schwankung um 0
+    k = int(D * hz) + 4; return np.interp(t * hz, np.arange(k), rng.standard_normal(k))
+m = np.zeros((n, 2)); trocken = np.zeros((n, 2))
+def dazu(ziel, x, pan=0.):
+    w = (pan + 1) * np.pi / 4; ziel[:, 0] += x * np.cos(w) * 1.414; ziel[:, 1] += x * np.sin(w) * 1.414
+# Glasfläche: jeder Ton aus drei leicht schwebenden Stimmen, öffnet sich langsam
+for fr, a, s, pan in ((73.42, .20, .0, 0), (110., .13, .3, -.25), (146.83, .10, .5, .3), (220., .060, 1.0, -.5), (329.63, .040, 1.5, .55), (440., .024, 2.0, -.7), (587.33, .017, 2.4, .7), (987.77, .007, 2.8, 0)):
+    h = weich((t - s) / 2.0) * (1 - .55 * weich((t - B) / 1.6))
+    for v in (-1, 0, 1):
+        ph = 2 * np.pi * np.cumsum(fr * (1 + v * .0016 + .0006 * zufall(3))) / R + rng.uniform(0, 6)
+        dazu(m, a / 2 * h * (np.sin(ph) + .18 * np.sin(2 * ph) + .05 * np.sin(3 * ph)) * (1 + .18 * np.clip(zufall(1.3), -1.5, 1.5)), np.clip(pan + v * .3, -1, 1))
+# Luft: ganz leise, wandert mit der Kamerafahrt
+luft = band(rng.standard_normal(n), 1800, 7000); luft /= luft.std()
+dazu(m, .012 * luft * weich(t / 2.2) * (1 - weich((t - 3.4) / 1.4)), -.2)
+# feine Glaspunkte, während das Licht fließt
+for s, fr, a, pan in ((.75, 1760., .016, -.6), (1.45, 2637., .011, .5), (2.05, 1975.5, .014, .2), (2.7, 2960., .010, -.4)):
+    u = np.maximum(t - s, 0); dazu(m, a * weich((t - s) / .02) * np.exp(-u * 3.5) * (np.sin(2 * np.pi * fr * u) + .3 * np.sin(2 * np.pi * fr * 2.71 * u) * np.exp(-u * 8)), pan)
+# Motiv: weich angeschlagen (Filzklavier trifft Glas), kein Knall
+def ton(s, fr, a, k, pan=0.):
+    u = np.maximum(t - s, 0); h = weich((t - s) / .028)
+    x = sum(np.sin(2 * np.pi * fr * o * (1 + .0004 * o * o) * u) * np.exp(-u * k * (1 + .7 * (o - 1))) * g for o, g in ((1, 1), (2, .34), (3, .13), (4, .05), (5.4, .03)))
+    x = x + .5 * np.sin(2 * np.pi * fr * 1.002 * u) * np.exp(-u * k * .6)
+    dazu(trocken, a * h * x, pan)
+ton(A, 440., .10, 1.5, -.12); ton(A, 220., .055, 1.3, -.12)
+ton(B, 587.33, .115, 1.05, .1); ton(B, 293.66, .075, 1.0, .1); ton(B, 146.83, .075, .9); ton(B, 369.99, .030, 1.0, -.35); ton(B, 880., .022, 1.3, .4)
+# tiefe Wärme unter dem zweiten Ton
+dazu(trocken, .15 * np.sin(2 * np.pi * 73.42 * t) * weich((t - B + .12) / .3) * np.exp(-np.maximum(t - B, 0) * 1.1))
+# Raum
+summe = m + trocken; hall = np.zeros_like(summe); L = int(R * 3.2)
+for c in (0, 1):
+    k = band(rng.standard_normal(L), 160, 5200) * np.exp(-np.arange(L) / R * 2.1) * weich(np.arange(L) / R / .03); k /= np.sqrt((k ** 2).sum())
+    hall[:, c] = np.fft.irfft(np.fft.rfft(summe[:, c], n + L) * np.fft.rfft(k, n + L), n + L)[:n]
+aus = (summe + .42 * hall) * (weich(t / .5) * (1 - weich((t - 5.7) / 1.3)))[:, None]
+aus *= .40 / np.abs(aus).max()
 with wave.open(sys.argv[1], "wb") as w:
-    w.setnchannels(2); w.setsampwidth(2); w.setframerate(R); w.writeframes((m * 32767).astype("<i2").tobytes())
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(R)
+    w.writeframes((aus * 32767 + rng.uniform(-.5, .5, aus.shape)).astype("<i2").tobytes())
