@@ -221,6 +221,17 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     }
 
     /** Transkodier-Einstellungen des Servers (nur Admins) – roh, damit beim Zurückschreiben nichts verloren geht */
+    /** Aufruf ohne SDK: Einstellungen, deren Felder nicht alle bekannt sind, müssen unverändert hin und zurück */
+    suspend fun raw(s: Session, method: String, path: String, body: String? = null, slow: Boolean = false): String = withContext(Dispatchers.IO) {
+        val base = (conn?.current() ?: s.server).trimEnd('/')
+        val http = if (slow) plain.newBuilder().readTimeout(30, java.util.concurrent.TimeUnit.MINUTES).callTimeout(0, java.util.concurrent.TimeUnit.SECONDS).build() else plain
+        val rb = if (method == "GET") null else body.orEmpty().toRequestBody("application/json".toMediaType())
+        http.newCall(okhttp3.Request.Builder().url(base + path).header("Authorization", authHeader(s)).method(method, rb).build()).execute().use { r ->
+            if (!r.isSuccessful) throw AdminException(when (r.code) { 401, 403 -> "Nur Admins dürfen das."; 404 -> "Gibt es am Server nicht (Jellyfin zu alt?)"; else -> "Server-Antwort ${r.code}" })
+            r.body?.string().orEmpty()
+        }
+    }
+
     suspend fun encodingConfig(s: Session): org.json.JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
             val base = conn?.current() ?: s.server
@@ -679,7 +690,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
      * Zufall: ein paar zufällige Treffer nach Auswahl – der Server mischt und filtert, es kommen also nur echte Treffer
      * (wie in der bisherigen App).
      */
-    suspend fun randomItems(s: Session, p: RandomPrefs): List<RandomItem> = withContext(Dispatchers.IO) {
+    suspend fun randomItems(s: Session, p: RandomPrefs): Pair<List<RandomItem>, Int> = withContext(Dispatchers.IO) {
         val api = api(s)
         val years = when (p.decade) {
             "" -> null
@@ -697,9 +708,9 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 minCommunityRating = p.minRating.takeIf { it > 0 }?.toDouble(),
                 years = years,
                 fields = listOf(ItemFields.OVERVIEW, ItemFields.GENRES, ItemFields.CHILD_COUNT),
-                enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1,
+                enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1, enableTotalRecordCount = true,
             ),
-        ).content.items.orEmpty().map { i ->
+        ).content.let { r -> r.items.orEmpty().map { i ->
             val mins = i.runTimeTicks?.let { (it / 600_000_000L).toInt() }?.takeIf { it > 0 }
             RandomItem(
                 id = i.id.toString(), title = i.name.orEmpty(), kind = kindOf(i),
@@ -713,7 +724,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
                 logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
             )
-        }
+        } to (r.totalRecordCount ?: 0) }
     }
 
     /** Genres zur Auswahl: Merkliste → die dort vorkommen (häufigste zuerst) · Bibliothek → alle (alphabetisch) */

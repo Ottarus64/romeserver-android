@@ -1,5 +1,7 @@
 package at.romeserver.nativ.feature.requests
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import kotlinx.coroutines.async
 import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.RsFont
@@ -185,11 +187,22 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
             if (ref.request && st.d?.let { canRequest(it, st.k4) } == true) st = st.copy(sheet = true)
         }
         viewModelScope.launch {
-            val l = runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/$art/${ref.tmdb}?typ=empfehlung") }.getOrNull()
-            st = st.copy(similar = l?.ergebnisse.orEmpty().filter { it.poster != null }.take(20))
-            val a = runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/$art/${ref.tmdb}?typ=aehnlich") }.getOrNull()
-            val seen = st.similar.map { it.art + it.tmdb }.toSet()
-            st = st.copy(alike = a?.ergebnisse.orEmpty().filter { it.poster != null && it.art + it.tmdb !in seen }.take(20))
+            // beide zugleich holen; gezeigt wird zusammen (sonst schöbe sich die erste Reihe nachträglich vor die zweite)
+            val pe = "/seerr/aehnlich/$art/${ref.tmdb}?typ=empfehlung"; val pa = "/seerr/aehnlich/$art/${ref.tmdb}?typ=aehnlich"
+            fun show(e: SeerrList?, a: SeerrList?) {
+                val sim = e?.ergebnisse.orEmpty().filter { it.poster != null }.take(20)
+                val seen = sim.map { it.art + it.tmdb }.toSet()
+                st = st.copy(similar = sim, alike = a?.ergebnisse.orEmpty().filter { it.poster != null && it.art + it.tmdb !in seen }.take(20))
+            }
+            val ce = graph.rs.peek<SeerrList>(pe); val ca = graph.rs.peek<SeerrList>(pa)
+            if (ce != null) show(ce.first, ca?.first)
+            // ändert sich kaum: höchstens einmal am Tag neu
+            if (ce == null || ca == null || maxOf(ce.second, ca.second) > 24 * 3600_000L) {
+                val e = async { runCatching { graph.rs.get<SeerrList>(pe) }.getOrNull() }
+                val a = async { runCatching { graph.rs.get<SeerrList>(pa) }.getOrNull() }
+                val ne = e.await() ?: ce?.first; val na = a.await() ?: ca?.first
+                if (ce == null || st.similar.isEmpty()) show(ne, na)
+            }
         }
     }
 
@@ -431,7 +444,7 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
     }
 }
 
-/** Was der große Knopf sagt: Ansehen (schon da), Anfragen, sonst der Stand */
+/** Was der große Knopf sagt: Zum Film/Zur Serie (schon da), Anfragen, sonst der Stand */
 private enum class Primary { ANSEHEN, ANFRAGEN, STAND }
 
 /**
@@ -514,6 +527,8 @@ fun SeerrPageContent(
         val meta = seerrMeta(d, serie)
         val label = when {
             st.isEmpty() -> if (d == null) null else "Nicht in deiner Bibliothek"
+            st == "verfuegbar" -> "In deiner Bibliothek"
+            st == "teilweise" -> "Teilweise in deiner Bibliothek"
             else -> seerrStatusText(st)
         }
         DetailHero(
@@ -667,7 +682,8 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
     val p = when { there -> Primary.ANSEHEN; can -> Primary.ANFRAGEN; else -> Primary.STAND }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         when (p) {
-            Primary.ANSEHEN -> PlayButton("Ansehen", Icons.Rounded.PlayArrow, Modifier.height(52.dp)) { onLibrary(d.jf!!) }
+            // kein Abspielzeichen: der Knopf startet nichts, er führt zur Seite in der eigenen Bibliothek
+            Primary.ANSEHEN -> PlayButton(if (d.art == "serie") "Zur Serie" else "Zum Film", Icons.AutoMirrored.Rounded.ArrowForward, Modifier.height(52.dp)) { onLibrary(d.jf!!) }
             Primary.ANFRAGEN -> PlayButton("Anfragen", Icons.Rounded.Add, Modifier.height(52.dp)) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onRequest() }
             Primary.STAND -> {
                 val t = when {

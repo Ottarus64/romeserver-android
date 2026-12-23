@@ -366,6 +366,10 @@ fun MainScaffold(graph: AppGraph) {
                     Route.AdminTasks -> at.romeserver.nativ.feature.admin.AdminTasksRoute(graph, back = { nav.back() })
                     is Route.AdminLogs -> at.romeserver.nativ.feature.admin.AdminLogsRoute(graph, r, open, back = { nav.back() })
                     is Route.AdminLogFile -> at.romeserver.nativ.feature.admin.AdminLogFileRoute(graph, r, back = { nav.back() })
+                    Route.AdminPlugins -> at.romeserver.nativ.feature.admin.AdminPluginsRoute(graph, open, back = { nav.back() })
+                    Route.AdminIntros -> at.romeserver.nativ.feature.admin.AdminIntrosRoute(graph, open, back = { nav.back() })
+                    Route.AdminServer -> at.romeserver.nativ.feature.admin.AdminServerRoute(graph, back = { nav.back() })
+                    Route.AdminBackups -> at.romeserver.nativ.feature.admin.AdminBackupsRoute(graph, back = { nav.back() })
                     Route.AdminDevices -> at.romeserver.nativ.feature.admin.AdminDevicesRoute(graph, back = { nav.back() })
                     Route.OnDevice -> at.romeserver.nativ.feature.offline.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.OfflineSettings -> at.romeserver.nativ.feature.offline.DownloadSettingsRoute(graph, back = { nav.back() })
@@ -486,7 +490,7 @@ fun MainScaffold(graph: AppGraph) {
         ) {
             at.romeserver.nativ.feature.random.RandomContent(
                 random.ui,
-                onPrefs = random::set, onRoll = random::roll, onBack = random::back,
+                onPrefs = random::set, onRoll = random::roll,
                 onPlay = { randomOpen = false; openPrepared(Route.Player(it.id)) },
                 onDetails = { randomOpen = false; openPrepared(Route.Detail(it.id, it.title, it.posterUrl, it.backdropUrl, it.logoUrl)) },
                 onClose = { randomOpen = false },

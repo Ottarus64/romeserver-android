@@ -27,6 +27,20 @@ object DesktopUi : PlatformUi {
     }
 
     @Composable
+    override fun rememberVideoPicker(onPicked: (at.romeserver.nativ.platform.PickedFile) -> Unit): () -> Unit {
+        val scope = rememberCoroutineScope()
+        return remember(onPicked) {
+            {
+                scope.launch {
+                    FileChooser.files(listOf("mp4", "mkv", "mov", "webm", "m4v", "avi", "ts"), multiple = false, title = "Intro-Video wählen").firstOrNull()?.let { f ->
+                        onPicked(at.romeserver.nativ.platform.PickedFile(f.name, f.length()) { f.inputStream() })
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
     override fun Player(graph: AppGraph, r: Route.Player, back: () -> Unit) {
         // ohne libmpv (sollte im Flatpak nie vorkommen): ruhiger Hinweis statt Absturz
         if (at.romeserver.desktop.player.LibMpv.lib == null) {

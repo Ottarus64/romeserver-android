@@ -184,24 +184,17 @@ class LinuxAll : DesktopShots() {
 
     @Test fun randomFilter() = shot("m40-zufall-auswahl") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
-        at.romeserver.nativ.feature.random.RandomContent(
-            at.romeserver.nativ.feature.random.RandomUi(
-                prefs = at.romeserver.nativ.data.RandomPrefs(type = "Movie", decade = "2010"),
-                genres = listOf("Abenteuer", "Action", "Animation", "Dokumentarfilm", "Drama", "Komödie", "Krimi", "Science-Fiction"),
-            ),
-            {}, {}, {}, {}, {}, {},
-        )
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle, {}, {}, {}, {}, {})
     }
 
     @Test fun randomResult() = shot("m41-zufall-treffer") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
-        at.romeserver.nativ.feature.random.RandomContent(
-            at.romeserver.nativ.feature.random.RandomUi(
-                page = at.romeserver.nativ.feature.random.RndPage.RESULT, pick = rndPick,
-                reel = listOf("img://3", "img://4", "img://6", "img://7", "img://8"), roll = 1,
-            ),
-            {}, {}, {}, {}, {}, {},
-        )
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick, strip = listOf("img://3", "img://4", rndPick.posterUrl, "img://7", "img://8"), roll = 0), {}, {}, {}, {}, {})
+    }
+
+    @Test fun randomNone() = shot("m41b-zufall-nichts") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(count = 0, strip = emptyList()), {}, {}, {}, {}, {})
     }
 
     @Test fun requests() = shot("m42-anfragen") {

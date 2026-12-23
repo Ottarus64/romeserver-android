@@ -44,6 +44,8 @@ class AppGraph(
     val rs = at.romeserver.nativ.data.RsApi(this)
     /** Server verwalten (nur Admins; direkt bei Jellyfin) */
     val admin = at.romeserver.nativ.data.AdminRepo(this)
+    /** Plugins, Intro-Videos, Server-Einstellungen, Sicherungen */
+    val server = at.romeserver.nativ.data.ServerRepo(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)

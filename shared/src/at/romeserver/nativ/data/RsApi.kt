@@ -1,5 +1,7 @@
 package at.romeserver.nativ.data
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Immutable
 import at.romeserver.nativ.AppGraph
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ import java.util.concurrent.TimeUnit
 data class RsMe(
     val id: String = "", val name: String = "", val admin: Boolean = false, val rechte: RsRechte = RsRechte(), val v: Int = 0,
     val dienste: RsDienste = RsDienste(), val kategorien: List<String> = emptyList(),
+    /** Intro-Ordner eingebunden und Admin (ab Schnittstelle 11) */
+    val intros: Boolean = false,
 )
 
 /** Titel von Seerr (Karte): art „film“/„serie“, status leer = nicht angefragt */
@@ -225,6 +229,39 @@ class RsApi(private val graph: AppGraph) {
         }
     }
 
+    /** große Datei Stück für Stück schicken (nie ganz im Speicher); [onSent] meldet die Bytes; abbrechbar */
+    suspend fun upload(path: String, size: Long, open: () -> java.io.InputStream, onSent: (Long) -> Unit) {
+        val b = base() ?: throw RsError(0, "Kein Server")
+        val body = object : okhttp3.RequestBody() {
+            override fun contentType() = "application/octet-stream".toMediaType()
+            override fun contentLength() = if (size > 0) size else -1L
+            override fun isOneShot() = true
+            override fun writeTo(sink: okio.BufferedSink) {
+                open().use { src ->
+                    val buf = ByteArray(128 * 1024); var n = 0L
+                    while (true) { val k = src.read(buf); if (k < 0) break; sink.write(buf, 0, k); n += k; onSent(n) }
+                }
+            }
+        }
+        val big = http.newBuilder().writeTimeout(90, TimeUnit.SECONDS).readTimeout(5, TimeUnit.MINUTES).build()
+        val call = big.newCall(Request.Builder().url(b + path).header("Authorization", auth()).post(body).build())
+        kotlinx.coroutines.coroutineScope {
+            val watch = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+            try {
+                withContext(Dispatchers.IO) {
+                    val resp = try { call.execute() } catch (e: IOException) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        throw RsError(0, "Hochladen abgebrochen – Verbindung zum Server verloren")
+                    }
+                    resp.use { r ->
+                        val t = r.body?.string().orEmpty()
+                        if (!r.isSuccessful) throw RsError(r.code, runCatching { (json.parseToJsonElement(t) as kotlinx.serialization.json.JsonObject)["fehler"]?.toString()?.trim('"') }.getOrNull() ?: "Fehler ${r.code}")
+                    }
+                }
+            } finally { watch.cancel() }
+        }
+    }
+
     suspend inline fun <reified T> get(path: String): T = json.decodeFromString(raw("GET", path).also { remember(path, it) })
     suspend inline fun <reified T> send(method: String, path: String, body: Any? = null): T =
         json.decodeFromString(raw(method, path, body?.let { encode(it) }).ifBlank { "{}" })
@@ -245,7 +282,21 @@ class RsApi(private val graph: AppGraph) {
     private val disk = graph.platform.prefs("rs-api-cache")
     private val keep = Regex("^/(anfragen\\?filter=alle&seite=1|seerr/entdecken\\?liste=(trending|trending&seite=2|kino|tvbald|filme|serien|(filme|serien)&sort=bewertung(&seite=[234])?)|seerr/genres|seerr/sender|downloads)$")
 
+    // Titelseiten, Ähnliches, Sammlungen, Personen: als kleine Dateien (zu groß für die Einstellungen) – einmal Besuchtes
+    // steht so auch nach dem Neustart sofort da und wird still erneuert
+    private val pages = java.io.File(graph.platform.cacheDir, "rs-seiten")
+    private val pageKeep = Regex("^/seerr/(titel|aehnlich|sammlung|person)/.+")
+    private var writes = 0
+    private fun pageFile(path: String) = java.io.File(pages, path.trim('/').replace(Regex("[^A-Za-z0-9]"), "_"))
+
     fun remember(path: String, raw: String) {
+        if (pageKeep.matches(path)) graph.scope.launch(Dispatchers.IO) {
+            runCatching {
+                pages.mkdirs()
+                val f = pageFile(path); val tmp = java.io.File(pages, f.name + ".neu"); tmp.writeText(raw); tmp.renameTo(f)
+                if (writes++ % 40 == 0) pages.listFiles()?.sortedByDescending { it.lastModified() }?.drop(300)?.forEach { it.delete() }
+            }
+        }
         synchronized(mem) { mem[path] = System.currentTimeMillis() to raw }
         if (keep.matches(path)) disk.edit().putString(path, raw).putLong("$path@t", System.currentTimeMillis()).apply()
     }
@@ -258,9 +309,10 @@ class RsApi(private val graph: AppGraph) {
 
     fun peekRaw(path: String): Pair<Long, String>? =
         synchronized(mem) { mem[path] } ?: disk.getString(path, null)?.let { disk.getLong("$path@t", 0L) to it }
+            ?: if (pageKeep.matches(path)) runCatching { pageFile(path).takeIf { it.exists() }?.let { it.lastModified() to it.readText() } }.getOrNull() else null
 
     /** nach einer Anfrage/Aktion: Listen mit Stand frisch holen */
-    fun dirty() { synchronized(mem) { mem.keys.removeAll { it.startsWith("/anfragen") || it.startsWith("/seerr/titel") } } }
+    fun dirty() { synchronized(mem) { mem.keys.removeAll { it.startsWith("/anfragen") || it.startsWith("/seerr/titel") } }; runCatching { pages.listFiles()?.filter { it.name.startsWith("seerr_titel") }?.forEach { it.delete() } } }
 
     suspend fun refreshMe(): RsMe? = runCatching { get<RsMe>("/me") }.onSuccess { m ->
         _me.value = m
@@ -273,6 +325,7 @@ class RsApi(private val graph: AppGraph) {
         prefs.edit().remove("me").apply()
         synchronized(mem) { mem.clear() }
         disk.edit().clear().apply()
+        runCatching { pages.deleteRecursively() }
     }
 }
 
@@ -315,6 +368,16 @@ class SeerrWarm(private val graph: AppGraph) {
     }
 
     fun path(art: String, tmdb: Int) = "/seerr/titel/${if (art == "serie") "serie" else "film"}/$tmdb"
+
+    /** leise im Hintergrund: was auf der Seite oben steht, liegt beim Antippen schon bereit (nur Angaben, keine Bilder) */
+    suspend fun ahead(l: List<SeerrItem>) = kotlinx.coroutines.coroutineScope {
+        val gate = kotlinx.coroutines.sync.Semaphore(2)
+        l.distinctBy { it.art + it.tmdb }.forEach { x ->
+            val p = path(x.art, x.tmdb)
+            if (graph.rs.peekRaw(p)?.let { System.currentTimeMillis() - it.first < 6 * 3600_000L } != true)
+                launch { gate.acquire(); try { runCatching { graph.rs.get<SeerrTitle>(p) } } finally { gate.release() } }
+        }
+    }
 
     fun start(art: String, tmdb: Int, hinter: String? = null, poster: String? = null): kotlinx.coroutines.Deferred<SeerrTitle?> {
         val p = path(art, tmdb)

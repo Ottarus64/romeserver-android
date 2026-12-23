@@ -327,24 +327,19 @@ class ScreensTest {
 
     @Test fun randomFilter() = shot("40-zufall-auswahl") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
-        at.romeserver.nativ.feature.random.RandomContent(
-            at.romeserver.nativ.feature.random.RandomUi(
-                prefs = at.romeserver.nativ.data.RandomPrefs(type = "Movie", decade = "2010"),
-                genres = listOf("Abenteuer", "Action", "Animation", "Dokumentarfilm", "Drama", "Komödie", "Krimi", "Science-Fiction"),
-            ),
-            {}, {}, {}, {}, {}, {},
-        )
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle, {}, {}, {}, {}, {})
     }
 
     @Test fun randomResult() = shot("41-zufall-treffer") {
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
-        at.romeserver.nativ.feature.random.RandomContent(
-            at.romeserver.nativ.feature.random.RandomUi(
-                page = at.romeserver.nativ.feature.random.RndPage.RESULT, pick = rndPick,
-                reel = listOf("img://3", "img://4", "img://6", "img://7", "img://8"), roll = 1,
-            ),
-            {}, {}, {}, {}, {}, {},
-        )
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick, strip = listOf("img://3", "img://4", rndPick.posterUrl, "img://7", "img://8"), roll = 0), {}, {}, {}, {}, {})
+    }
+
+    @Test fun seerrFilmHere() = shot("46b-anfragen-film-da") { seerrPage(filmHere) }
+
+    @Test fun randomNone() = shot("41b-zufall-nichts") {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(count = 0, strip = emptyList()), {}, {}, {}, {}, {})
     }
 
 
@@ -790,5 +785,12 @@ class ScreensTest {
     @Test fun adminLogFile() = adminShot(11)
     @Test fun adminDevices() = adminShot(12)
     @Test fun adminIdentify() = adminShot(13)
+    @Test fun adminIntros() = adminShot(14)
+    @Test fun adminIntrosRule() = adminShot(15)
+    @Test fun adminIntrosNoDir() = adminShot(16)
+    @Test fun adminPlugins() = adminShot(17)
+    @Test fun adminPluginsCat() = adminShot(18)
+    @Test fun adminServer() = adminShot(19)
+    @Test fun adminBackups() = adminShot(20)
     private fun adminShot(i: Int) = adminScreens[i].let { (n, c) -> shot("${88 + i}-$n") { c() } }
 }

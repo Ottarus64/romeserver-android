@@ -13,9 +13,12 @@ import java.util.concurrent.TimeUnit
 object FileChooser {
     suspend fun pick(extensions: List<String>, multiple: Boolean, title: String = "Datei wählen"): List<Pair<String, ByteArray>> =
         withContext(Dispatchers.IO) {
-            val paths = portal(extensions, multiple, title) ?: tool(extensions, multiple, title) ?: swing(extensions, multiple, title)
-            paths.mapNotNull { f -> runCatching { f.name to f.readBytes() }.getOrNull() }
+            files(extensions, multiple, title).mapNotNull { f -> runCatching { f.name to f.readBytes() }.getOrNull() }
         }
+
+    /** nur die Dateien selbst (für Großes, das man nicht in den Speicher liest) */
+    suspend fun files(extensions: List<String>, multiple: Boolean, title: String): List<File> =
+        withContext(Dispatchers.IO) { portal(extensions, multiple, title) ?: tool(extensions, multiple, title) ?: swing(extensions, multiple, title) }
 
     /** null = Portal nicht da (dann der nächste Weg); leer = abgebrochen */
     private fun portal(ext: List<String>, multiple: Boolean, title: String): List<File>? =

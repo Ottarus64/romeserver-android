@@ -35,8 +35,8 @@ object ForYou {
     private const val KEY = "rs-foryou5"
     private const val PICKS = "rs-geschmack"
     private const val SHOWN = "rs-fy-zuletzt"
-    // alle 4 Stunden neu (und nach dem Schauen, siehe Anfragen) – jedes Mal mit anderen Titeln vorn
-    private const val TTL = 4 * 3600_000L
+    // alle 2 Stunden neu (und nach dem Schauen, siehe Anfragen) – jedes Mal mit anderen Titeln vorn
+    private const val TTL = 2 * 3600_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
         graph.prefs.getString(KEY, null)?.let { graph.rs.json.decodeFromString(Stored.serializer(), it) }

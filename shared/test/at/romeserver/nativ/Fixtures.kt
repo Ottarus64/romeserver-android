@@ -327,6 +327,7 @@ private val adminNow = System.currentTimeMillis()
 private const val MIN = 60_000L
 
 internal val adminOverview = at.romeserver.nativ.data.AdminOverview(
+    plugins = 6, intros = true,
     info = at.romeserver.nativ.data.SrvInfo("Romeserver", "10.11.5", "Linux", pendingRestart = true),
     playing = listOf(
         at.romeserver.nativ.data.NowPlaying(
@@ -351,7 +352,7 @@ internal val adminOverview = at.romeserver.nativ.data.AdminOverview(
         at.romeserver.nativ.data.DiskUi("Server", "/var/lib/jellyfin", 41_000_000_000, 190_000_000_000),
     ),
     counts = at.romeserver.nativ.data.Counts(1284, 96, 4211), users = 6, libraries = 4,
-    tasksRunning = listOf(at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", null, true, false, 42f, null, null, null)),
+    tasksRunning = listOf(at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", null, true, false, 42f, null, null, null, plan = "std:12")),
     devices = 11,
 )
 
@@ -388,14 +389,14 @@ internal val adminFolders = at.romeserver.nativ.data.FolderListing(
 )
 
 internal val adminTasks = listOf(
-    at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", "Neue Dateien suchen", true, false, 42f, null, null, null),
-    at.romeserver.nativ.data.TaskUi("t2", "Trickplay-Bilder erstellen", "Library", null, false, false, null, adminNow - 26 * 60 * MIN, false, "ffmpeg mit Code 1 beendet"),
-    at.romeserver.nativ.data.TaskUi("t3", "Kapitelbilder extrahieren", "Library", null, false, false, null, adminNow - 5 * 60 * MIN, true, null),
-    at.romeserver.nativ.data.TaskUi("t4", "Personen aktualisieren", "Library", null, false, false, null, adminNow - 3 * 24 * 60 * MIN, true, null),
-    at.romeserver.nativ.data.TaskUi("t5", "Protokolle aufräumen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null),
-    at.romeserver.nativ.data.TaskUi("t6", "Umwandlungs-Reste löschen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t1", "Medienbibliothek scannen", "Library", "Neue Dateien suchen", true, false, 42f, null, null, null, plan = "std:12"),
+    at.romeserver.nativ.data.TaskUi("t2", "Trickplay-Bilder erstellen", "Library", null, false, false, null, adminNow - 26 * 60 * MIN, false, "ffmpeg mit Code 1 beendet", plan = "tag:3:00"),
+    at.romeserver.nativ.data.TaskUi("t3", "Kapitelbilder extrahieren", "Library", null, false, false, null, adminNow - 5 * 60 * MIN, true, null, plan = "tag:2:00"),
+    at.romeserver.nativ.data.TaskUi("t4", "Personen aktualisieren", "Library", null, false, false, null, adminNow - 3 * 24 * 60 * MIN, true, null, plan = "std:24"),
+    at.romeserver.nativ.data.TaskUi("t5", "Protokolle aufräumen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null, plan = "std:24"),
+    at.romeserver.nativ.data.TaskUi("t6", "Umwandlungs-Reste löschen", "Maintenance", null, false, false, null, adminNow - 20 * 60 * MIN, true, null, plan = "start"),
     at.romeserver.nativ.data.TaskUi("t7", "Datenbank optimieren", "Maintenance", null, false, false, null, null, null, null),
-    at.romeserver.nativ.data.TaskUi("t8", "Plugins aktualisieren", "Application", null, false, false, null, adminNow - 8 * 60 * MIN, true, null),
+    at.romeserver.nativ.data.TaskUi("t8", "Plugins aktualisieren", "Application", null, false, false, null, adminNow - 8 * 60 * MIN, true, null, plan = "mehr"),
 )
 
 internal val adminActivity = adminOverview.activity + listOf(
@@ -461,6 +462,48 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
             at.romeserver.nativ.feature.admin.IdentifyContent(at.romeserver.nativ.feature.admin.IdentifyState(adminHits), "Dune Part Two", "2024", false)
         }
     },
+    "intros" to @Composable { at.romeserver.nativ.feature.admin.AdminIntrosContent(at.romeserver.nativ.feature.admin.IntrosState(adminIntros), at.romeserver.nativ.data.IntroUpload("Romeserver Halloween.mp4", 48_000_000, 112_000_000), {}) },
+    "intros-regel" to @Composable { at.romeserver.nativ.feature.admin.AdminIntrosContent(at.romeserver.nativ.feature.admin.IntrosState(adminIntros), null, {}, startRule = true) },
+    "intros-ohne-ordner" to @Composable {
+        at.romeserver.nativ.feature.admin.AdminIntrosContent(at.romeserver.nativ.feature.admin.IntrosState(adminIntros.copy(videos = adminIntros.videos.take(1).map { it.copy(file = null, size = null) },
+            store = at.romeserver.nativ.data.IntroStore(false, hint = "Der Intro-Ordner ist im Vermittler noch nicht freigegeben (INTROS_DIR)."))), null, {})
+    },
+    "plugins" to @Composable { at.romeserver.nativ.feature.admin.AdminPluginsContent(adminPlugins, {}) },
+    "plugins-katalog" to @Composable { at.romeserver.nativ.feature.admin.AdminPluginsContent(adminPlugins, {}, startCatalog = true) },
+    "server" to @Composable { at.romeserver.nativ.feature.admin.AdminServerContent(adminServerSet, {}) },
+    "sicherungen" to @Composable { at.romeserver.nativ.feature.admin.AdminBackupsContent(at.romeserver.nativ.feature.admin.BackupsState(listOf(
+        at.romeserver.nativ.data.BackupUi(adminNow - 3 * 24 * 60 * MIN, "10.11.5", "/config/data/backups/a.zip", "Datenbank"), at.romeserver.nativ.data.BackupUi(adminNow - 31L * 24 * 60 * MIN, "10.11.4", "/config/data/backups/b.zip", "Datenbank, Bilder und Angaben, Untertitel"))), {}) },
+)
+
+internal val adminIntros = at.romeserver.nativ.data.IntrosUi("p", "/intros", listOf(
+    at.romeserver.nativ.data.IntroUi("i1", "Romeserver Intro", true, file = "Romeserver Intro.mp4", size = 64_000_000),
+    at.romeserver.nativ.data.IntroUi("i2", "Weihnachten", false, listOf(at.romeserver.nativ.data.IntroRule("zeit", from = java.time.LocalDate.of(2026, 12, 1), to = java.time.LocalDate.of(2027, 1, 6))), "Weihnachten.mp4", 88_000_000),
+    at.romeserver.nativ.data.IntroUi("i3", "Marvel Fanfare", false, listOf(at.romeserver.nativ.data.IntroRule("studio", "Marvel Studios"), at.romeserver.nativ.data.IntroRule("genre", "Action")), "Marvel Fanfare.mkv", 41_000_000),
+), at.romeserver.nativ.data.IntroStore(true, 190_000_000_000, 2_147_483_648), listOf("Abenteuer", "Action", "Animation", "Dokumentarfilm", "Drama", "Familie", "Fantasy", "Horror", "Komödie", "Krimi", "Science-Fiction", "Thriller"))
+
+internal val adminPlugins = at.romeserver.nativ.feature.admin.PluginsState(listOf(
+    at.romeserver.nativ.data.PluginUi("a", "Intro Skipper", "1.10.8", "Erkennt Intros und Abspänne", "an", true, "1.10.11"),
+    at.romeserver.nativ.data.PluginUi("b", "Local Intros", "4.0.0.0", "Intros vor dem Film", "an", true),
+    at.romeserver.nativ.data.PluginUi("c", "Open Subtitles", "24.0.0.0", "Untertitel von opensubtitles.com", "an", true),
+    at.romeserver.nativ.data.PluginUi("d", "Playback Reporting", "17.0.0.0", "Statistik der Wiedergaben", "neustart", true),
+    at.romeserver.nativ.data.PluginUi("e", "TMDb", "10.11.5.0", "Angaben und Bilder von TMDB", "an", false),
+    at.romeserver.nativ.data.PluginUi("f", "Trakt", "27.0.0.0", "Gesehenes mit Trakt abgleichen", "aus", true),
+), listOf(
+    at.romeserver.nativ.data.CatalogUi("g", "Fanart", "Zusätzliche Bilder von fanart.tv für Filme, Serien und Musik.", "Metadata", "13.0.0.0", "Jellyfin Stable"),
+    at.romeserver.nativ.data.CatalogUi("h", "Reports", "Listen der Bibliothek als Tabelle ausgeben.", "General", "17.0.0.0", "Jellyfin Stable"),
+    at.romeserver.nativ.data.CatalogUi("i", "TMDb Box Sets", "Legt Sammlungen für Filmreihen automatisch an.", "General", "12.0.0.0", "Jellyfin Stable"),
+), intros = "b")
+
+private fun jo(s: String) = kotlinx.serialization.json.Json.parseToJsonElement(s) as kotlinx.serialization.json.JsonObject
+internal val adminServerSet = at.romeserver.nativ.feature.admin.ServerSetState(
+    jo("""{"ServerName":"Romeserver","QuickConnectAvailable":true,"RemoteClientBitrateLimit":0,"MinResumePct":5,"MaxResumePct":90,"ActivityLogRetentionDays":30,"LogFileRetentionDays":3}"""),
+    jo("""{"HardwareAccelerationType":"qsv","EnableHardwareEncoding":true,"AllowHevcEncoding":true,"EnableTonemapping":true,"EnableThrottling":false,"EnableSegmentDeletion":true}"""),
+)
+
+internal val rndIdle = at.romeserver.nativ.feature.random.RandomUi(
+    prefs = at.romeserver.nativ.data.RandomPrefs(src = "lib", type = "Movie", decade = "2010"), count = 38,
+    genres = listOf("Abenteuer", "Action", "Animation", "Dokumentarfilm", "Drama", "Komödie", "Krimi", "Science-Fiction"),
+    strip = listOf("img://3", "img://4", "img://6", "img://7", "img://8"),
 )
 
 /** Sammlung der Bibliothek: vier Filme da, zwei fehlen (einer davon schon angefragt) */
@@ -473,3 +516,7 @@ internal val sammlung = movie.copy(
 )
 internal val sammlungState = DetailState(detail = sammlung, reihe = at.romeserver.nativ.data.SeerrCollection(9, "Dune Filmreihe",
     teile = listOf(si(1, "Der Wüstenplanet", st = "verfuegbar", y = "1984"), si(2, "Dune", y = "2021"), si(5, "Dune: Part Three", y = "2026"), si(6, "Dune Messiah", st = "angefragt", y = "2027"))))
+
+internal val reqMany = reqState.copy(picks = listOfNotNull(reqState.pick) + seerrRow.filter { it.hinter != null || it.poster != null }.take(4).map { it.copy(status = "", hinter = it.hinter ?: it.poster) })
+/** schon in der Bibliothek: der Knopf führt dorthin und sagt das auch */
+internal val filmHere = filmUi.copy(d = filmUi.d!!.copy(status = "verfuegbar", jf = "x", darf = at.romeserver.nativ.data.SeerrDarf()))

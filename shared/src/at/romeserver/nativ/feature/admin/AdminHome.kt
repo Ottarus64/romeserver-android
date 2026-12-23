@@ -19,6 +19,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Pause
@@ -94,6 +99,14 @@ class AdminHomeViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    fun messageAll(t: String, toast: (Toast) -> Unit) {
+        viewModelScope.launch {
+            runCatching { graph.server.messageAll(t) }
+                .onSuccess { n -> toast(Toast(when (n) { 0 -> "Gerade ist kein Gerät verbunden"; 1 -> "An 1 Gerät geschickt"; else -> "An $n Geräte geschickt" })) }
+                .onFailure { e -> toast(Toast(e.message ?: "Hat nicht geklappt")) }
+        }
+    }
+
     fun act(toast: (Toast) -> Unit, ok: String, then: (() -> Unit)? = null, block: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { block() }
@@ -122,6 +135,7 @@ fun AdminRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
         onStop = { p -> vm.act(toast, "Wiedergabe bei ${p.user} beendet", vm::pollSessions) { graph.admin.stop(p.session) } },
         onMessage = { p, t -> vm.act(toast, "Nachricht an ${p.device} geschickt") { graph.admin.message(p.session, t) } },
         onScanAll = { vm.act(toast, "Alle Bibliotheken werden eingelesen") { graph.admin.scanAll() } },
+        onMessageAll = { t -> vm.messageAll(t, toast) },
         onRestart = { vm.act(toast, "Server startet neu …", { viewModelLater(vm) }) { graph.admin.restart() } },
     )
 }
@@ -138,11 +152,12 @@ private fun viewModelLater(vm: AdminHomeViewModel) {
 @Composable
 fun AdminHomeContent(
     st: AdminHomeState, back: () -> Unit, open: (Route) -> Unit = {}, retry: () -> Unit = {},
-    onStop: (NowPlaying) -> Unit = {}, onMessage: (NowPlaying, String) -> Unit = { _, _ -> }, onScanAll: () -> Unit = {}, onRestart: () -> Unit = {},
+    onStop: (NowPlaying) -> Unit = {}, onMessage: (NowPlaying, String) -> Unit = { _, _ -> }, onScanAll: () -> Unit = {}, onRestart: () -> Unit = {}, onMessageAll: (String) -> Unit = {},
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     val c = Rs.colors
     var askRestart by remember { mutableStateOf(false) }
+    var askAll by remember { mutableStateOf(false) }
     var messageTo by remember { mutableStateOf<NowPlaying?>(null) }
     val ov = st.ov
     Box(Modifier.fillMaxSize()) {
@@ -192,12 +207,22 @@ fun AdminHomeContent(
                         scanning?.let { "Wird eingelesen" + (it.progress?.let { p -> " · ${p.toInt()} %" } ?: "") } ?: ov.libraries?.let { "$it Bibliotheken · einlesen, Ordner" } ?: "Einlesen, Ordner",
                         dot = if (scanning != null) c.accentFill else null,
                     ) { open(Route.AdminLibraries) }
+                    if (ov.intros) NavLine(Icons.Rounded.Movie, at.romeserver.nativ.design.Palette.tile(32), "Intros", "Videos vor dem Film, hochladen, Regeln") { open(Route.AdminIntros) }
+                    NavLine(Icons.Rounded.Devices, at.romeserver.nativ.design.Palette.tile(272), "Geräte", ov.devices?.let { if (it == 1) "1 Gerät angemeldet" else "$it Geräte angemeldet" } ?: "Angemeldete Geräte", last = true) { open(Route.AdminDevices) }
+                }
+            }
+
+            item(key = "tech") {
+                Label("Technik")
+                Panel {
+                    NavLine(Icons.Rounded.Tune, at.romeserver.nativ.design.Palette.tile(215), "Server-Einstellungen", "Name, Weiterschauen, Umwandeln") { open(Route.AdminServer) }
+                    NavLine(Icons.Rounded.Extension, at.romeserver.nativ.design.Palette.tile(272), "Plugins", ov.plugins?.let { "$it installiert · Updates, Katalog" } ?: "Updates, Katalog") { open(Route.AdminPlugins) }
                     NavLine(
                         Icons.Rounded.Schedule, at.romeserver.nativ.design.Palette.tile(32), "Aufgaben",
-                        if (ov.tasksRunning.isEmpty()) "Alles ruhig" else ov.tasksRunning.joinToString { it.name }, dot = if (ov.tasksRunning.isNotEmpty()) c.accentFill else null,
+                        if (ov.tasksRunning.isEmpty()) "Starten und Zeitpläne" else ov.tasksRunning.joinToString { it.name }, dot = if (ov.tasksRunning.isNotEmpty()) c.accentFill else null,
                     ) { open(Route.AdminTasks) }
-                    NavLine(Icons.Rounded.ReceiptLong, at.romeserver.nativ.design.Palette.tile(235), "Protokolle", "Aktivität und Server-Protokolle") { open(Route.AdminLogs()) }
-                    NavLine(Icons.Rounded.Devices, at.romeserver.nativ.design.Palette.tile(272), "Geräte", ov.devices?.let { if (it == 1) "1 Gerät angemeldet" else "$it Geräte angemeldet" } ?: "Angemeldete Geräte", last = true) { open(Route.AdminDevices) }
+                    NavLine(Icons.Rounded.Inventory2, at.romeserver.nativ.design.Palette.tile(195), "Sicherungen", "Benutzer, Gesehen-Stände, Einstellungen") { open(Route.AdminBackups) }
+                    NavLine(Icons.Rounded.ReceiptLong, at.romeserver.nativ.design.Palette.tile(235), "Protokolle", "Aktivität und Server-Protokolle", last = true) { open(Route.AdminLogs()) }
                 }
             }
 
@@ -214,8 +239,9 @@ fun AdminHomeContent(
             }
 
             item(key = "actions") {
-                Label("Server")
+                Label("Aktionen")
                 Panel {
+                    NavLine(Icons.Rounded.Campaign, at.romeserver.nativ.design.Palette.tile(295), "Nachricht an alle", "Erscheint auf jedem verbundenen Bildschirm") { askAll = true }
                     NavLine(Icons.Rounded.Sync, at.romeserver.nativ.design.Palette.tile(195), "Alle Bibliotheken einlesen", "Neue und geänderte Dateien suchen", onClick = onScanAll)
                     if (info?.canRestart != false) NavLine(Icons.Rounded.RestartAlt, at.romeserver.nativ.design.Palette.tile(320), "Server neu starten", "Dauert meist unter einer Minute", last = true) { askRestart = true }
                 }
@@ -225,14 +251,15 @@ fun AdminHomeContent(
             "Server neu starten?", "Laufende Wiedergaben brechen ab. Der Server ist meist nach weniger als einer Minute wieder da.",
             "Neu starten", danger = true, onDismiss = { askRestart = false }, onOk = { askRestart = false; onRestart() },
         )
+        if (askAll) TextDialog("Nachricht an alle", "Zum Beispiel vor einem Neustart.", "Nachricht", "Senden", onDismiss = { askAll = false }) { t -> askAll = false; onMessageAll(t) }
         messageTo?.let { p -> TextDialog("Nachricht an ${p.device}", "Erscheint auf dem Bildschirm von ${p.user}.", "Nachricht", "Senden", onDismiss = { messageTo = null }) { t -> messageTo = null; onMessage(p, t) } }
     }
 }
 
 @Composable
-private fun Notice(title: String, text: String, action: String?, onAction: () -> Unit) {
+internal fun Notice(title: String, text: String, action: String?, modifier: Modifier = Modifier, onAction: () -> Unit) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RsShapes.card).background(Warn.copy(alpha = 0.13f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(bottom = 4.dp).clip(RsShapes.card).background(Warn.copy(alpha = 0.13f)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Warning, null, tint = Warn, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

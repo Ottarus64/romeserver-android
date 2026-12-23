@@ -18,6 +18,17 @@ class LinuxAdmin : DesktopShots() {
     @Test fun adminLogFile() = adminShot(11)
     @Test fun adminDevices() = adminShot(12)
     @Test fun adminIdentify() = adminShot(13)
+    @Test fun adminIntros() = adminShot(14)
+    @Test fun adminIntrosRule() = adminShot(15)
+    @Test fun adminIntrosNoDir() = adminShot(16)
+    @Test fun adminPlugins() = adminShot(17)
+    @Test fun adminPluginsCat() = adminShot(18)
+    @Test fun adminServer() = adminShot(19)
+    @Test fun adminBackups() = adminShot(20)
+    /** Handyformat der neuen Seiten */
+    @Test fun phones() = listOf(0, 14, 15, 16, 17, 18, 19, 20, 8).forEach { i ->
+        shot("b%02d-%s".format(i, adminScreens[i].first), w = 900, h = 2004, scale = 2f) { androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) { adminScreens[i].second() } }
+    }
     @Test fun adminLaptop() = shot("a00b-verwaltung-laptop", w = 1366, h = 768) { withRail(settings = true) { adminScreens[0].second() } }
 
     private fun adminShot(i: Int) = adminScreens[i].let { (n, c) -> shot("a%02d-%s".format(i, n)) { withRail(settings = true) { c() } } }

@@ -11,12 +11,18 @@ interface PlatformUi {
     /** gibt eine Funktion zurück, die die Dateiauswahl öffnet; gewählte Dateien (Name, Inhalt) kommen an [onPicked] */
     @Composable fun rememberFilePicker(onPicked: (List<Pair<String, ByteArray>>) -> Unit): () -> Unit
 
+    /** ein Video wählen – wird nicht eingelesen, sondern beim Hochladen gelesen (Intros sind schnell mehrere hundert MB) */
+    @Composable fun rememberVideoPicker(onPicked: (PickedFile) -> Unit): () -> Unit = { }
+
     /** der Player (füllt den ganzen Bildschirm) */
     @Composable fun Player(graph: at.romeserver.nativ.AppGraph, r: at.romeserver.nativ.ui.Route.Player, back: () -> Unit)
 
     /** einmal nach der Erlaubnis für Benachrichtigungen fragen (Android 13+; Linux: nichts) */
     @Composable fun rememberNotificationAsk(): () -> Unit = { }
 }
+
+/** size -1 = unbekannt */
+class PickedFile(val name: String, val size: Long, val open: () -> java.io.InputStream)
 
 val LocalPlatformUi = staticCompositionLocalOf<PlatformUi> { error("Keine Plattform-Oberfläche gesetzt") }
 

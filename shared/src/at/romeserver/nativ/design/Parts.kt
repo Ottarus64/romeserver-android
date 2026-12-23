@@ -1,5 +1,9 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.layout
@@ -331,6 +335,35 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onPick: (St
                     RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (k == selected) c.accentText else c.textDim)
                 }
             }
+        }
+    }
+}
+
+/** Kapsel mit Auswahl: zeigt, was gilt; Antippen öffnet die Liste. active = es wird gefiltert (getönt wie ein gewählter Chip) */
+@Composable
+fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>, current: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    val c = Rs.colors
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(modifier) {
+        Row(
+            Modifier.height(36.dp).clip(shape).background(if (active) c.accent.copy(alpha = 0.17f) else c.surface)
+                .border(1.dp, if (active) c.accent.copy(alpha = 0.45f) else Color.Transparent, shape).rsPressable { open = true }.padding(start = 15.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RsText(label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (active) c.accentText else c.text, Modifier.weight(1f, fill = false))
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (active) c.accentText else c.textDim, modifier = Modifier.padding(start = 2.dp).size(20.dp))
+        }
+        // Ecken wie die Karten der App (sonst fast eckig)
+        androidx.compose.material.MaterialTheme(shapes = androidx.compose.material.MaterialTheme.shapes.copy(medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp))) {
+        androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp), modifier = Modifier.background(c.surface2).widthIn(min = 200.dp).heightIn(max = 420.dp)) {
+            options.forEach { (k, l) ->
+                androidx.compose.material.DropdownMenuItem(onClick = { open = false; if (k != current) onPick(k) }) {
+                    RsText(l, Rs.type.body, if (k == current) c.accentText else c.text, Modifier.weight(1f))
+                    if (k == current) Icon(Icons.Rounded.Check, "Gewählt", tint = c.accentText, modifier = Modifier.padding(start = 16.dp).size(19.dp))
+                }
+            }
+        }
         }
     }
 }

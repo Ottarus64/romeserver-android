@@ -85,6 +85,10 @@ sealed interface Route {
     /** Aktivität und Server-Protokolle (page: "aktivitaet" | "dateien") */
     data class AdminLogs(val page: String = "aktivitaet") : Route { override val key = "admin-logs" }
     data class AdminLogFile(val name: String) : Route { override val key = "admin-log:$name" }
+    data object AdminPlugins : Route { override val key = "admin-plugins" }
+    data object AdminIntros : Route { override val key = "admin-intros" }
+    data object AdminServer : Route { override val key = "admin-server" }
+    data object AdminBackups : Route { override val key = "admin-backups" }
     data object AdminDevices : Route { override val key = "admin-devices" }
 
     /** Person: Bild, Angaben und was es von ihr in der Bibliothek gibt */

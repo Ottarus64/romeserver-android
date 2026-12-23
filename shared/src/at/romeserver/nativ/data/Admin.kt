@@ -33,6 +33,8 @@ import org.jellyfin.sdk.model.api.RemoteSearchResult
 import org.jellyfin.sdk.model.api.SeriesInfo
 import org.jellyfin.sdk.model.api.SeriesInfoRemoteSearchQuery
 import org.jellyfin.sdk.model.api.TaskState
+import org.jellyfin.sdk.model.api.TaskTriggerInfo
+import org.jellyfin.sdk.model.api.TaskTriggerInfoType
 import org.jellyfin.sdk.model.api.UpdateUserPassword
 import org.jellyfin.sdk.model.api.UserDto
 import org.jellyfin.sdk.model.api.UserPolicy
@@ -67,6 +69,7 @@ import java.util.UUID
     val info: SrvInfo? = null, val playing: List<NowPlaying> = emptyList(), val connected: Int = 0,
     val activity: List<ActivityUi> = emptyList(), val disks: List<DiskUi> = emptyList(), val counts: Counts? = null,
     val users: Int? = null, val libraries: Int? = null, val tasksRunning: List<TaskUi> = emptyList(), val devices: Int? = null,
+    val plugins: Int? = null, val intros: Boolean = false,
 )
 
 @Immutable data class AdminUserCard(
@@ -97,6 +100,8 @@ import java.util.UUID
     val lastEnd: Long?, val lastOk: Boolean?, val lastError: String?,
     /** fester Schlüssel der Aufgabe (RefreshLibrary …) – der Name hängt von der Sprache des Servers ab */
     val key: String = "",
+    /** wann sie von selbst läuft: "" nie · "start" · "tag:3:00" · "std:12" · "mehr" (mehrere, nur im Dashboard) */
+    val plan: String = "",
 )
 
 @Immutable data class DeviceUi(val id: String, val name: String, val app: String, val user: String?, val last: Long?, val mine: Boolean)
@@ -118,11 +123,11 @@ class AdminException(msg: String) : Exception(msg)
  */
 class AdminRepo(private val graph: AppGraph) {
     private fun session(): Session = graph.sessions.session.value ?: throw AdminException("Nicht angemeldet")
-    private fun api() = graph.repo.client(session())
+    internal fun api() = graph.repo.client(session())
     private fun base() = api().baseUrl.orEmpty().trimEnd('/')
 
     /** Netz- und Rechtefehler verständlich machen; alles läuft auf IO */
-    private suspend fun <T> call(block: suspend () -> T): T = withContext(Dispatchers.IO) {
+    internal suspend fun <T> call(block: suspend () -> T): T = withContext(Dispatchers.IO) {
         try {
             block()
         } catch (e: InvalidStatusException) {
@@ -149,12 +154,14 @@ class AdminRepo(private val graph: AppGraph) {
             val users = async { runCatching { api().userApi.getUsers().content.size }.getOrNull() }
             val libs = async { runCatching { api().libraryStructureApi.getVirtualFolders().content.size }.getOrNull() }
             val devs = async { runCatching { api().devicesApi.getDevices().content.items.size }.getOrNull() }
+            val plugs = async { runCatching { graph.server.plugins() }.getOrNull() }
             val p = play.await()
             if (info.await() == null && p == null) throw AdminException("Server nicht erreichbar")
             AdminOverview(
                 info = info.await(), playing = p?.first.orEmpty(), connected = p?.second ?: 0,
                 activity = act.await().orEmpty(), disks = disks.await().orEmpty(), counts = counts.await(),
                 users = users.await(), libraries = libs.await(), tasksRunning = tasks.await().orEmpty().filter { it.running }, devices = devs.await(),
+                plugins = plugs.await()?.size, intros = plugs.await()?.let { graph.server.introPlugin(it) } != null,
             )
         }
     }
@@ -384,9 +391,11 @@ class AdminRepo(private val graph: AppGraph) {
             running = t.state == TaskState.RUNNING || t.state == TaskState.CANCELLING, cancelling = t.state == TaskState.CANCELLING,
             progress = t.currentProgressPercentage?.toFloat(),
             lastEnd = r?.endTimeUtc?.toInstant(ZoneOffset.UTC)?.toEpochMilli(),
-            lastOk = r?.status?.serialName?.let { it == "Completed" }, lastError = r?.errorMessage, key = t.key.orEmpty(),
+            lastOk = r?.status?.serialName?.let { it == "Completed" }, lastError = r?.errorMessage, key = t.key.orEmpty(), plan = planOf(t.triggers.orEmpty()),
         )
     }
+
+    suspend fun setPlan(id: String, plan: String) = call { api().scheduledTasksApi.updateTask(id, triggersOf(plan)); Unit }
 
     suspend fun startTask(id: String) = call { api().scheduledTasksApi.startTask(id); Unit }
     suspend fun stopTask(id: String) = call { api().scheduledTasksApi.stopTask(id); Unit }
@@ -472,6 +481,33 @@ class AdminRepo(private val graph: AppGraph) {
 
         /** Jellyfin schreibt Ids mal mit, mal ohne Bindestriche */
         fun uuid(id: String): UUID = if (id.contains('-')) UUID.fromString(id) else UUID.fromString(id.replace(Regex("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})"), "$1-$2-$3-$4-$5"))
+
+        private const val HOUR = 36_000_000_000L
+
+        internal fun planOf(l: List<TaskTriggerInfo>): String {
+            val t = l.singleOrNull() ?: return if (l.isEmpty()) "" else "mehr"
+            return when (t.type) {
+                TaskTriggerInfoType.STARTUP_TRIGGER -> "start"
+                TaskTriggerInfoType.DAILY_TRIGGER -> ((t.timeOfDayTicks ?: 0) / (HOUR / 60)).let { m -> "tag:${m / 60}:" + "${m % 60}".padStart(2, '0') }
+                TaskTriggerInfoType.INTERVAL_TRIGGER -> (t.intervalTicks ?: 0).let { i -> if (i >= HOUR && i % HOUR == 0L) "std:${i / HOUR}" else "mehr" }
+                else -> "mehr"
+            }
+        }
+
+        internal fun triggersOf(plan: String): List<TaskTriggerInfo> = when {
+            plan == "start" -> listOf(TaskTriggerInfo(type = TaskTriggerInfoType.STARTUP_TRIGGER))
+            plan.startsWith("tag:") -> plan.split(':').let { (_, h, m) -> listOf(TaskTriggerInfo(type = TaskTriggerInfoType.DAILY_TRIGGER, timeOfDayTicks = h.toLong() * HOUR + m.toLong() * (HOUR / 60))) }
+            plan.startsWith("std:") -> listOf(TaskTriggerInfo(type = TaskTriggerInfoType.INTERVAL_TRIGGER, intervalTicks = plan.substringAfter(':').toLong() * HOUR))
+            else -> emptyList()
+        }
+
+        fun planText(plan: String): String = when {
+            plan.isEmpty() -> "Nur von Hand"
+            plan == "start" -> "Beim Serverstart"
+            plan.startsWith("tag:") -> "Täglich um ${plan.substringAfter(':')}"
+            plan.startsWith("std:") -> plan.substringAfter(':').let { if (it == "1") "Jede Stunde" else "Alle $it Stunden" }
+            else -> "Eigener Zeitplan"
+        }
 
         fun epoch(d: LocalDateTime?): Long? = d?.toInstant(ZoneOffset.UTC)?.toEpochMilli()
     }

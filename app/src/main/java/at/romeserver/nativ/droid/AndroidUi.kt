@@ -27,6 +27,22 @@ object AndroidUi : PlatformUi {
     }
 
     @Composable
+    override fun rememberVideoPicker(onPicked: (at.romeserver.nativ.platform.PickedFile) -> Unit): () -> Unit {
+        val ctx = LocalContext.current.applicationContext
+        val l = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u ->
+            if (u == null) return@rememberLauncherForActivityResult
+            var name = "Intro.mp4"; var size = -1L
+            runCatching {
+                ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) { c.getString(0)?.let { name = it }; if (!c.isNull(1)) size = c.getLong(1) }
+                }
+            }
+            onPicked(at.romeserver.nativ.platform.PickedFile(name, size) { ctx.contentResolver.openInputStream(u) ?: throw java.io.IOException("Datei nicht lesbar") })
+        }
+        return { l.launch("video/*") }
+    }
+
+    @Composable
     override fun Player(graph: AppGraph, r: Route.Player, back: () -> Unit) =
         at.romeserver.nativ.player.PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, r.shuffle, back = back)
 

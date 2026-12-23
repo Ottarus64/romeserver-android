@@ -1,5 +1,7 @@
 package at.romeserver.nativ.feature.requests
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.horizontalScroll
@@ -92,8 +94,8 @@ import kotlinx.coroutines.launch
 
 /*
  * Anfragen – vom Wichtigsten nach unten:
- *  1. „Empfehlung der Woche“: ein einzelner Titel, groß und ruhig (kein Karussell), persönlich ausgewählt und eine ganze
- *     Woche lang derselbe – mit Begründung und „Anfragen“ direkt dort.
+ *  1. „Top Empfehlung“: fünf persönlich ausgewählte Titel, groß, zum Durchwischen (sie wechseln langsam von selbst) und bei
+ *     jedem Besuch andere – mit „Anfragen“ direkt dort.
  *  2. Die eigenen (Admins: die letzten) Anfragen – was man angefragt hat, will man als Nächstes wiederfinden.
  *  3. Persönliches: „Für dich“ (je Karte „wie …“), „Weil du … gesehen hast“, das Lieblingsgenre.
  *  4. Genau eine Reihe „Gerade angesagt“ als Rangliste mit großen Zahlen (Filme/Serien).
@@ -132,6 +134,8 @@ data class RequestsState(
     val topArt: String = "film",
     /** Empfehlung der Woche und warum */
     val pick: SeerrItem? = null,
+    /** die Empfehlungen oben, zum Durchwischen (die erste ist [pick]) */
+    val picks: List<SeerrItem> = emptyList(),
     val pickWhy: String? = null,
     /** neue Staffeln und Lücken in Filmreihen (aus der eigenen Bibliothek) */
     val gaps: LibraryGaps.Result? = null,
@@ -209,14 +213,24 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     /** beim Öffnen des Bereichs: still erneuern (höchstens alle 20 s) */
     fun refresh(force: Boolean = false) {
+        // neuer Besuch: oben dürfen andere Empfehlungen stehen (nie, während man gerade hinsieht)
+        if (System.currentTimeMillis() - chosenAt > 10 * 60_000L) chosen = emptyList()
         if (!force && System.currentTimeMillis() - last < 20_000) return
         last = System.currentTimeMillis()
         val rs = graph.rs
         viewModelScope.launch {
-            val me = rs.refreshMe()
-            if (me == null && rs.down.value) { _state.value = _state.value.copy(down = _state.value.req == null && _state.value.trending == null); return@launch }
-            _state.value = _state.value.copy(me = me ?: _state.value.me, down = false)
-            val m = me ?: return@launch
+            // wer man ist, weiß die App vom letzten Mal: alles gleich holen, nicht erst darauf warten (spart eine ganze Runde)
+            val fresh = async { rs.refreshMe() }
+            val known = _state.value.me
+            val m = known ?: fresh.await() ?: run {
+                if (rs.down.value) _state.value = _state.value.copy(down = _state.value.req == null && _state.value.trending == null)
+                return@launch
+            }
+            if (known == null) _state.value = _state.value.copy(me = m, down = false)
+            else launch {
+                val n = fresh.await()
+                _state.value = if (n != null) _state.value.copy(me = n, down = false) else _state.value.copy(down = rs.down.value && _state.value.req == null && _state.value.trending == null)
+            }
             val jobs = buildList {
                 if (m.dienste.seerr) {
                     add(async { runCatching { rs.get<RsRequests>(REQ) }.onSuccess { r -> _state.value = _state.value.copy(req = r) } })
@@ -256,7 +270,38 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                 }
             }
             jobs.awaitAll()
+            // was oben steht, schon vorbereiten – beim Antippen ist die Seite dann sofort vollständig
+            if (m.dienste.seerr) _state.value.let { s -> graph.seerrWarm.ahead(chosen + s.fy?.items.orEmpty().take(6) + s.rankFilme.orEmpty().take(3) + s.rankSerien.orEmpty().take(3)) }
         }
+    }
+
+    private var chosen: List<SeerrItem> = emptyList()
+    private var chosenAt = 0L
+
+    /**
+     * Fünf Empfehlungen für oben. Sie bleiben, solange man auf der Seite ist, und wechseln beim nächsten Besuch: was zuletzt
+     * oben stand, zählt deutlich weniger (je länger her, desto mehr wieder), dazu etwas Zufall.
+     */
+    private fun choose(pool: List<SeerrItem>, score: (SeerrItem) -> Double): List<SeerrItem> {
+        fun key(x: SeerrItem) = x.art + x.tmdb
+        val keep = chosen.mapNotNull { c -> pool.firstOrNull { key(it) == key(c) } }
+        if (keep.isNotEmpty() && keep.size >= minOf(3, pool.size)) { chosen = keep; return keep }
+        val before = graph.prefs.getString("anf-oben", null)?.split(',').orEmpty()
+        val rnd = kotlin.random.Random(System.nanoTime())
+        val left = pool.associateWith { x ->
+            val i = before.indexOf(key(x))
+            (0.3 + score(x).coerceAtLeast(0.0)) * (if (i < 0) 1.0 else 0.2 + 0.6 * i / 20.0) * (0.8 + 0.4 * rnd.nextDouble())
+        }.toMutableMap()
+        val out = ArrayList<SeerrItem>()
+        while (out.size < 5 && left.isNotEmpty()) {
+            // Filme und Serien mischen: dreimal dieselbe Art hintereinander nur, wenn es nichts anderes gibt
+            val same = out.takeLast(2).map { it.art }.distinct().singleOrNull()?.takeIf { out.size >= 2 }
+            val x = left.maxBy { (k, v) -> if (k.art == same) v * 0.4 else v }.key
+            left.remove(x); out += x
+        }
+        chosen = out; chosenAt = System.currentTimeMillis()
+        graph.prefs.edit().putString("anf-oben", (out.map(::key) + before).distinct().take(20).joinToString(",")).apply()
+        return out
     }
 
     fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
@@ -280,15 +325,14 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * Abgeleitetes: Empfehlung der Woche und „Neu für dich da“.
+     * Abgeleitetes: Empfehlungen oben und „Neu für dich da“.
      *
-     * Empfehlung der Woche – nicht nur aus dem, was man geschaut hat: persönlich (Platz in „Für dich“), gerade angesagt
+     * Empfehlungen – nicht nur aus dem, was man geschaut hat: persönlich (Platz in „Für dich“), gerade angesagt
      * (Platz in der Rangliste) und gut bewertet zählen zusammen; wer in beidem vorkommt, bekommt einen Bonus. Dazu nur
-     * Titel mit Bild und Text, die noch nicht da oder angefragt sind. Gemerkt für die Kalenderwoche.
+     * Titel mit Bild und Text, die noch nicht da oder angefragt sind. Bei jedem Besuch andere (siehe choose).
      */
     fun derive(st: RequestsState): RequestsState {
         val now = java.time.LocalDate.now()
-        val week = now.get(java.time.temporal.IsoFields.WEEK_BASED_YEAR) * 100 + now.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         fun ok(x: SeerrItem) = x.hinter != null && x.poster != null && x.text.isNotBlank() && x.status.isEmpty() && x.jf == null
         val year = now.year
         // wie frisch: dieses/letztes Jahr voll, bis 6 Jahre halb, älter nichts
@@ -301,8 +345,9 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         // oder als Ersatz, solange es noch nichts Persönliches gibt. Uralt (älter als 25 Jahre) kommt nicht nach oben.
         fun recentEnough(x: SeerrItem) = (x.jahr?.take(4)?.toIntOrNull() ?: year) >= year - 25
         // ganz oben nur, was wirklich taugt: bekannt, gut bewertet (bereinigt um die Stimmen), kein Anime/Fernes, deutscher Text
-        val mine = st.fy?.items.orEmpty().take(12).filter { ok(it) && recentEnough(it) && ForYou.heroWorthy(it) }
-        val pool = mine.ifEmpty { (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && ForYou.heroWorthy(it) } }.distinctBy { it.art + it.tmdb }
+        val mine = st.fy?.items.orEmpty().take(20).filter { ok(it) && recentEnough(it) && ForYou.heroWorthy(it) }
+        val hot = (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && ForYou.heroWorthy(it) }
+        val pool = (if (mine.size >= 5) mine + hot.filter { x -> personal.containsKey(x.art + x.tmdb) } else mine + hot).distinctBy { it.art + it.tmdb }
         fun score(x: SeerrItem): Double {
             val k = x.art + x.tmdb
             val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
@@ -323,15 +368,10 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             }
         }
         var out = st
-        // gewählt wird erst, wenn die Trends da sind (sonst gewönne für die ganze Woche, was zufällig zuerst geladen war)
+        // gewählt wird erst, wenn die Trends da sind (sonst gewönne, was zufällig zuerst geladen war)
         if (pool.isNotEmpty() && st.rankFilme != null) {
-            val saved = graph.prefs.getString("anf-woche3", null)?.split('|')
-            val keep = saved?.takeIf { it.size == 3 && it[0] == week.toString() }?.let { (_, art, id) ->
-                // die Wahl der Woche bleibt, solange sie noch unter „Für dich“ oder den Trends steht und taugt
-                (st.fy?.items.orEmpty() + st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).firstOrNull { it.art == art && it.tmdb.toString() == id && ok(it) && ForYou.heroWorthy(it) }
-            }
-            val x = keep ?: pool.maxBy(::score).also { if (mine.isNotEmpty()) graph.prefs.edit().putString("anf-woche3", "$week|${it.art}|${it.tmdb}").apply() }
-            out = out.copy(pick = x, pickWhy = why(x))
+            val l = choose(pool, ::score)
+            out = out.copy(pick = l.firstOrNull(), picks = l, pickWhy = l.firstOrNull()?.let(::why))
         }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
         val rq = st.req
@@ -448,14 +488,15 @@ fun RequestsContent(
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + BarSpace + 16.dp)) {
             // 1) Empfehlung der Woche – fester Platz, auch solange sie noch lädt (nichts springt)
             if (seerrOn) item(key = "hero") {
+                val picks = st.picks.ifEmpty { listOfNotNull(st.pick) }
                 androidx.compose.animation.AnimatedContent(
-                    st.pick, contentKey = { it?.let { x -> x.art + x.tmdb } },
+                    picks, contentKey = { l -> l.map { x -> x.art + x.tmdb } },
                     transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)) },
-                    label = "woche",
-                ) { x ->
-                    val m = Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = top + if (Rs.layout.wide) 84.dp else 74.dp, bottom = 34.dp)
-                    if (x != null) WeekHero(x, m, onOpen = { onItem(x) }, onRequest = { onAdd(x) })
-                    else Box(m.fillMaxWidth().aspectRatio(heroRatio()).clip(RoundedCornerShape(24.dp)).background(c.surface))
+                    label = "empfehlungen",
+                ) { l ->
+                    val m = Modifier.padding(top = top + if (Rs.layout.wide) 84.dp else 74.dp, bottom = 34.dp)
+                    if (l.isNotEmpty()) HeroPager(l, m, onOpen = onItem, onRequest = onAdd)
+                    else Box(m.padding(horizontal = Rs.layout.pad).fillMaxWidth().aspectRatio(heroRatio()).clip(RoundedCornerShape(24.dp)).background(c.surface))
                 }
             } else item(key = "top") { Spacer(Modifier.height(top + 74.dp)) }
             // Hinweise statt Inhalt
@@ -671,6 +712,42 @@ private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
 @Composable
 private fun heroRatio(): Float = if (Rs.layout.wide) 2.85f else 0.92f
 
+/** Empfehlungen zum Durchwischen; alle 9 Sekunden gleitet die nächste herein, bis man selbst wischt */
+@Composable
+private fun HeroPager(l: List<SeerrItem>, modifier: Modifier, onOpen: (SeerrItem) -> Unit, onRequest: (SeerrItem) -> Unit) {
+    val pad = Rs.layout.pad
+    if (l.size == 1) { WeekHero(l[0], modifier.padding(horizontal = pad), onOpen = { onOpen(l[0]) }, onRequest = { onRequest(l[0]) }); return }
+    // im Kreis: nach der letzten kommt ohne Rücksprung wieder die erste
+    val state = androidx.compose.foundation.pager.rememberPagerState(initialPage = l.size * 200) { l.size * 400 }
+    val auto = at.romeserver.nativ.design.LocalAutoPlay.current
+    val touched by state.interactionSource.collectIsDraggedAsState()
+    var hands by remember { mutableStateOf(false) }
+    LaunchedEffect(touched) { if (touched) hands = true }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    if (auto && !hands) LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(9_000)
+            state.animateScrollToPage(state.settledPage + 1, animationSpec = androidx.compose.animation.core.tween(720, easing = at.romeserver.nativ.design.RsMotion.standard))
+        }
+    }
+    Box(modifier) {
+        androidx.compose.foundation.pager.HorizontalPager(state, contentPadding = PaddingValues(horizontal = pad), pageSpacing = 12.dp) { i ->
+            val x = l[i % l.size]
+            WeekHero(x, onOpen = { onOpen(x) }, onRequest = { onRequest(x) })
+        }
+        // Punkte oben rechts im Bild (antippen springt dorthin – am Rechner der schnellste Weg)
+        Row(Modifier.align(Alignment.TopEnd).padding(end = pad + 14.dp, top = 14.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)).padding(horizontal = 7.dp, vertical = 5.dp)) {
+            l.indices.forEach { i ->
+                val on = state.currentPage % l.size == i
+                Box(Modifier.size(14.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable { hands = true; scope.launch { state.animateScrollToPage(state.currentPage - state.currentPage % l.size + i) } }, contentAlignment = Alignment.Center) {
+                    val w by androidx.compose.animation.core.animateDpAsState(if (on) 8.dp else 5.dp, label = "punkt")
+                    Box(Modifier.size(w).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color.White.copy(alpha = if (on) 1f else 0.45f)))
+                }
+            }
+        }
+    }
+}
+
 /**
  * „Top Empfehlung“ als eigene Karte (nicht noch ein Startbild wie auf der Startseite): abgerundet, etwas Rand, das Bild
  * bewegt sich langsam. Unten auf dem Bild Marke, Titel, Angaben, zwei Zeilen Inhalt und „Anfragen“ – alles in einem Blick.
@@ -693,6 +770,9 @@ fun WeekHero(x: SeerrItem, modifier: Modifier = Modifier, onOpen: () -> Unit, on
             Modifier.fillMaxSize().graphicsLayer { val zz = if (moving) z else 0.5f; val sc = 1.04f + 0.08f * zz; scaleX = sc; scaleY = sc; translationX = (zz - 0.5f) * 20.dp.toPx() },
         )
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.28f to androidx.compose.ui.graphics.Color.Transparent, 0.62f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.62f), 1f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.92f))))
+        val wide = Rs.layout.wide
+        // breit: links abgedunkelt (unter dem Schild, sonst wird es mit dunkel), Text in einer Spalte wie das Startbild
+        if (wide) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), 0.45f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f), 0.7f to androidx.compose.ui.graphics.Color.Transparent)))
         Row(
             Modifier.align(Alignment.TopStart).padding(14.dp).clip(RoundedCornerShape(50)).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)).padding(start = 9.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -701,9 +781,6 @@ fun WeekHero(x: SeerrItem, modifier: Modifier = Modifier, onOpen: () -> Unit, on
             Spacer(Modifier.width(6.dp))
             RsText("TOP EMPFEHLUNG", Rs.type.cardSub.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White)
         }
-        val wide = Rs.layout.wide
-        // breit: links abgedunkelt, Text in einer Spalte (wie das Startbild)
-        if (wide) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), 0.45f to androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.25f), 0.7f to androidx.compose.ui.graphics.Color.Transparent)))
         Column(Modifier.align(Alignment.BottomStart).then(if (wide) Modifier.widthIn(max = 620.dp) else Modifier.fillMaxWidth()).padding(start = if (wide) 32.dp else 18.dp, end = 18.dp, bottom = if (wide) 30.dp else 18.dp)) {
             RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = if (wide) 38.sp else 24.sp, lineHeight = if (wide) 42.sp else 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), androidx.compose.ui.graphics.Color.White, maxLines = 2)
             val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString("  ·  ")

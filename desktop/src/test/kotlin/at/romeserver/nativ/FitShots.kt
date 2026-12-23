@@ -63,6 +63,12 @@ class FitShots : DesktopShots() {
     @Test fun anmeldenBreit() = shot("p32-anmelden-breit") { at.romeserver.nativ.feature.login.LoginContent(anmeldung, {}, {}, {}, {}) }
     @Test fun anmeldenFehler() = shot("p33-anmelden-fehler") { at.romeserver.nativ.feature.login.LoginContent(anmeldung.copy(error = "Benutzername oder Passwort stimmt nicht."), {}, {}, {}, {}) }
 
+    @Test fun zufall() = phone("p40-zufall") { at.romeserver.nativ.feature.random.RandomContent(rndIdle, {}, {}, {}, {}, {}) }
+    @Test fun zufallTreffer() = phone("p41-zufall-treffer") { at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick, strip = listOf("img://3", "img://4", rndPick.posterUrl, "img://7", "img://8")), {}, {}, {}, {}, {}) }
+
+    @Test fun filmDa() = phone("p42-anfragen-film-da") { seerrPage(filmHere) }
+    @Test fun anfragen() = phone("p43-anfragen") { at.romeserver.nativ.feature.requests.RequestsContent(reqMany, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) }
+
     /** alle zwölf Stimmungen: Knopf, Schrift, Nebenknopf */
     @Test fun stimmungen() = shot("p10-stimmungen", w = 900, h = 1500, scale = 2f) {
         val base = at.romeserver.nativ.design.Rs.colors

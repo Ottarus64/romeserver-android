@@ -1,5 +1,9 @@
 package at.romeserver.nativ.feature.admin
 
+import androidx.compose.runtime.setValue
+import at.romeserver.nativ.design.rsPressable
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.Icon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +75,11 @@ class AdminTasksViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    fun plan(t: TaskUi, p: String, toast: (Toast) -> Unit) {
+        mark(t.id) { it.copy(plan = p) }
+        viewModelScope.launch { runCatching { graph.admin.setPlan(t.id, p) }.onFailure { e -> toast(Toast(e.message ?: "Zeitplan nicht gespeichert")) }; load() }
+    }
+
     private fun mark(id: String, f: (TaskUi) -> TaskUi) {
         _state.value = _state.value.copy(tasks = _state.value.tasks?.map { if (it.id == id) f(it) else it })
     }
@@ -82,8 +91,10 @@ fun AdminTasksRoute(graph: AppGraph, back: () -> Unit) {
     val st by vm.state.collectAsStateWithLifecycle()
     val toast = LocalToast.current
     LaunchedEffect(Unit) { while (true) { vm.load(); delay(if (vm.state.value.tasks.orEmpty().any { it.running }) 1_500 else 8_000) } }
-    AdminTasksContent(st, back, retry = vm::load, onStart = { vm.start(it, toast) }, onStop = { vm.stop(it, toast) })
+    AdminTasksContent(st, back, retry = vm::load, onStart = { vm.start(it, toast) }, onStop = { vm.stop(it, toast) }, onPlan = { t, p -> vm.plan(t, p, toast) })
 }
+
+private val PLANS = listOf("", "start", "std:1", "std:6", "std:12", "std:24", "tag:2:00", "tag:4:00", "tag:6:00", "tag:14:00")
 
 /** Jellyfin nennt die Gruppen englisch, wenn der Server so eingestellt ist – die üblichen übersetzt */
 private fun category(c: String) = when (c.lowercase()) {
@@ -95,7 +106,7 @@ private fun category(c: String) = when (c.lowercase()) {
  * und ein Knopf zum Starten.
  */
 @Composable
-fun AdminTasksContent(st: TasksState, back: () -> Unit, retry: () -> Unit = {}, onStart: (TaskUi) -> Unit = {}, onStop: (TaskUi) -> Unit = {}) {
+fun AdminTasksContent(st: TasksState, back: () -> Unit, retry: () -> Unit = {}, onStart: (TaskUi) -> Unit = {}, onStop: (TaskUi) -> Unit = {}, onPlan: (TaskUi, String) -> Unit = { _, _ -> }) {
     val running = st.tasks?.count { it.running } ?: 0
     AdminPage("Aufgaben", if (st.tasks == null) null else if (running == 0) "Gerade läuft nichts" else if (running == 1) "1 Aufgabe läuft" else "$running Aufgaben laufen", back) {
         if (!loadingOr(st.err, st.tasks != null, retry, 6)) return@AdminPage
@@ -104,15 +115,16 @@ fun AdminTasksContent(st: TasksState, back: () -> Unit, retry: () -> Unit = {}, 
         groups.forEach { (g, list) ->
             item(key = "g:$g") {
                 Label(g)
-                Panel { list.sortedWith(compareByDescending<TaskUi> { it.running }.thenBy { it.name }).forEachIndexed { i, t -> TaskRow(t, i == list.lastIndex, onStart, onStop) } }
+                Panel { list.sortedWith(compareByDescending<TaskUi> { it.running }.thenBy { it.name }).forEachIndexed { i, t -> TaskRow(t, i == list.lastIndex, onStart, onStop) { onPlan(t, it) } } }
             }
         }
     }
 }
 
 @Composable
-private fun TaskRow(t: TaskUi, last: Boolean, onStart: (TaskUi) -> Unit, onStop: (TaskUi) -> Unit) {
+private fun TaskRow(t: TaskUi, last: Boolean, onStart: (TaskUi) -> Unit, onStop: (TaskUi) -> Unit, onPlan: (String) -> Unit) {
     val c = Rs.colors
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -132,6 +144,18 @@ private fun TaskRow(t: TaskUi, last: Boolean, onStart: (TaskUi) -> Unit, onStop:
                             },
                             Rs.type.cardSub.copy(fontSize = 13.sp), if (t.lastOk == false) Bad.copy(alpha = 0.9f) else c.textDim, maxLines = 2,
                         )
+                    }
+                }
+                // Zeitplan: antippen zum Ändern
+                Box {
+                    Row(Modifier.padding(top = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).rsPressable { menu = true }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Schedule, null, tint = c.accentText, modifier = Modifier.size(14.dp))
+                        RsText(at.romeserver.nativ.data.AdminRepo.planText(t.plan), Rs.type.cardSub.copy(fontSize = 13.sp), c.accentText, Modifier.padding(start = 6.dp))
+                    }
+                    androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                        (listOfNotNull(t.plan.takeIf { it !in PLANS }) + PLANS).forEach { p ->
+                            androidx.compose.material.DropdownMenuItem({ menu = false; if (p != t.plan) onPlan(p) }) { RsText(at.romeserver.nativ.data.AdminRepo.planText(p), Rs.type.body, if (p == t.plan) c.accentText else c.text) }
+                        }
                     }
                 }
             }

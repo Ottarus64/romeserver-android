@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.runtime.getValue
@@ -7,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.shadow
@@ -509,7 +509,7 @@ fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifie
             RsText(if (r.status == "teilweise") "Teilweise da" else "Deine Anfrage ist da", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f), maxLines = 1)
         }
         Box(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(56.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, "Jetzt ansehen", tint = Color.White, modifier = Modifier.size(34.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Zur Seite in der Bibliothek", tint = Color.White, modifier = Modifier.size(34.dp))
         }
         Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).rsPressable(onDismiss), contentAlignment = Alignment.Center) {
             Icon(Icons.Rounded.Close, "Ausblenden", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
