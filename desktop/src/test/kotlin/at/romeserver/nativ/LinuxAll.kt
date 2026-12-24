@@ -353,10 +353,10 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.requests.RightsContent(
             at.romeserver.nativ.feature.requests.RightsState(at.romeserver.nativ.data.RsRights(std, listOf(
                 at.romeserver.nativ.data.RsPerson("1", "Romeo", admin = true, rechte = at.romeserver.nativ.data.RsRechte("alle", true, true, true, true)),
-                at.romeserver.nativ.data.RsPerson("2", "Anna", eigen = true, rechte = at.romeserver.nativ.data.RsRechte("alle", false, true, true, false),
+                at.romeserver.nativ.data.RsPerson("2", "Anna", eigen = true, rechte = at.romeserver.nativ.data.RsRechte("alle", false, true, true, false, metadaten = true),
                     anfragen = at.romeserver.nativ.data.RsAnfrageRechte(da = true, anfragen = true, auto = true)),
                 at.romeserver.nativ.data.RsPerson("3", "Max", rechte = std, anfragen = at.romeserver.nativ.data.RsAnfrageRechte()),
-            ), seerr = true)),
+            ), seerr = true, kann = listOf("metadaten"))),
             {}, { _, _ -> }, back = {}, startOpen = "2",
         )
     }

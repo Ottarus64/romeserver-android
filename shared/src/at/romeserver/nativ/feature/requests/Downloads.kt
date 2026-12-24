@@ -590,7 +590,7 @@ fun RightsContent(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val r = st.r
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = 15.dp + at.romeserver.nativ.design.readSide(), end = 15.dp + at.romeserver.nativ.design.readSide())) {
-        item(key = "head") { PageHead("Berechtigungen", "Downloads und Anfragen", back, Modifier.padding(bottom = 18.dp)) }
+        item(key = "head") { PageHead("Berechtigungen", "Downloads, Angaben und Anfragen", back, Modifier.padding(bottom = 18.dp)) }
         if (r == null) {
             item(key = "x") { if (st.err != null) EmptyNote(title = "Nicht erreichbar", text = st.err) else Box(Modifier.fillMaxWidth().height(220.dp).clip(RsShapes.card).background(c.surface)) }
             return@LazyColumn
@@ -624,6 +624,12 @@ fun RightsContent(
                             }
                             if (p.eigen) RightsEditor(p.rechte) { onPerson(p, it) }
                         }
+                    }
+                    RightsBlock("Angaben und Bilder", Modifier.padding(top = 12.dp)) {
+                        if (p.admin) RsText("Admin – darf alles bearbeiten.", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                        // liegt bei den eigenen Rechten: wer bisher die Vorgabe hatte, behält deren Downloads-Rechte
+                        else if ("metadaten" in r.kann) SwitchLine("Titel, Beschreibung und Bilder bearbeiten", p.rechte.metadaten) { onPerson(p, p.rechte.copy(metadaten = !p.rechte.metadaten)) }
+                        else RsText("Braucht eine neuere rs-api mit eingetragenem Jellyfin-Schlüssel.", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 3)
                     }
                     val a = p.anfragen
                     if (a != null) RightsBlock("Anfragen", Modifier.padding(top = 12.dp)) {

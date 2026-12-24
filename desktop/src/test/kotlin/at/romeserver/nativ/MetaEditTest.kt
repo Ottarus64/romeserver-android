@@ -20,28 +20,28 @@ class MetaEditTest {
     )
 
     @Test fun lesen() = MetaRepo.read(film).let {
-        assertEquals("15.09.2021", it.date); assertEquals("7,8", it.score); assertEquals(listOf("Legendary"), it.studios); assertEquals("438631", it.tmdb); assertEquals("", it.tvdb); assertEquals("", it.sort)
+        assertEquals("15.09.2021", it.date); assertEquals("7,8", it.score); assertEquals(listOf("Drama"), it.genres)
     }
 
-    @Test fun ohneAenderungGleich() { val e = MetaRepo.read(film); assertEquals(film, MetaRepo.apply(film, e, e, true)) }
+    @Test fun ohneAenderungGleich() { val e = MetaRepo.read(film); assertEquals(film, MetaRepo.apply(film, e, e)) }
 
     @Test fun nurGeaendertes() {
         val e = MetaRepo.read(film)
-        val r = MetaRepo.apply(film, e, e.copy(title = "Dune: Teil 1", tvdb = "99", imdb = "", locked = e.locked - "Cast"), true)
-        assertEquals(setOf("Name", "ProviderIds", "LockedFields"), r.keys.filter { r[it] != film[it] }.toSet())
-        assertEquals("""{"Tmdb":"438631","Fremd":"x","Tvdb":"99"}""", r["ProviderIds"].toString()); assertEquals("""["Name"]""", r["LockedFields"].toString())
+        val r = MetaRepo.apply(film, e, e.copy(title = "Dune: Teil 1", locked = e.locked - "Cast"))
+        assertEquals(setOf("Name", "LockedFields"), r.keys.filter { r[it] != film[it] }.toSet())
+        assertEquals("""["Name"]""", r["LockedFields"].toString())
         // ungerundet: die angezeigte 7,8 darf die echte Bewertung nicht ersetzen
         assertEquals("7.786", r["CommunityRating"].toString())
     }
 
-    @Test fun ohneSchutzUndLeeren() {
+    @Test fun leeren() {
         val e = MetaRepo.read(film)
-        val r = MetaRepo.apply(film, e, e.copy(overview = " ", date = "1.2.2022", score = "8,25", tagline = "", lockAll = true), false)
+        val r = MetaRepo.apply(film, e, e.copy(overview = " ", date = "1.2.2022", score = "8,25"))
         assertEquals("null", r["Overview"].toString()); assertEquals("\"2022-02-01T00:00:00.0000000Z\"", r["PremiereDate"].toString()); assertEquals("8.25", r["CommunityRating"].toString())
-        assertEquals("[]", r["Taglines"].toString()); assertEquals("true", r["LockData"].toString()); assertEquals("""["Cast"]""", r["LockedFields"].toString())
+        assertEquals(film["Taglines"], r["Taglines"]); assertEquals("""["Cast","Overview"]""", r["LockedFields"].toString())
     }
 
-    @Test fun fehlendeListen() { val leer = obj("""{"Name":"x"}"""); val e = MetaRepo.read(leer); val r = MetaRepo.apply(leer, e, e, true); listOf("Genres", "Tags", "ProviderIds", "LockedFields").forEach { assertNotNull(it, r[it]) } }
+    @Test fun fehlendeListen() { val leer = obj("""{"Name":"x"}"""); val e = MetaRepo.read(leer); val r = MetaRepo.apply(leer, e, e); listOf("Genres", "Tags", "ProviderIds", "LockedFields").forEach { assertNotNull(it, r[it]) } }
 
     @Test fun pruefen() {
         val e = MetaRepo.read(film); assertNull(MetaRepo.problem(e))
@@ -53,5 +53,11 @@ class MetaEditTest {
         val l = listOf(o("a", 400, "fr"), o("b", 1920, "en"), o("c", 3840, null), o("d", 1000, "de"))
         assertEquals(listOf("d", "c", "b", "a"), MetaRepo.order(l, false).map { it.url }); assertEquals(listOf("c", "b", "d", "a"), MetaRepo.order(l, true).map { it.url })
         assertTrue(MetaRepo.preview("https://image.tmdb.org/t/p/original/x.jpg", "Primary", true).contains("/w500/"))
+    }
+
+    @Test fun filtern() {
+        val a = ImageOffer("a", "a", 3840, 2160, null, "TheTVDB"); val f = at.romeserver.nativ.feature.admin.OfferFilter()
+        assertTrue(f.fits(a)); assertTrue(f.copy(lang = "-", size = "3840", source = "TheTVDB").fits(a))
+        listOf(f.copy(lang = "de"), f.copy(source = "TheMovieDb"), f.copy(size = "3841")).forEach { assertTrue(!it.fits(a)) }
     }
 }

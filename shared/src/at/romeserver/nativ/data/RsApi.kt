@@ -25,7 +25,10 @@ import java.util.concurrent.TimeUnit
  * Antworten sind auf Deutsch benannt (wie im Vermittler) – die Datenklassen hier übernehmen die Namen 1:1.
  */
 
-@Serializable data class RsRechte(val downloads: String = "aus", val links: Boolean = false, val nzb: Boolean = false, val steuern: Boolean = false, val suchen: Boolean = false, val entfernen: Boolean = false)
+@Serializable data class RsRechte(val downloads: String = "aus", val links: Boolean = false, val nzb: Boolean = false, val steuern: Boolean = false, val suchen: Boolean = false, val entfernen: Boolean = false,
+    /** Angaben und Bilder von Titeln bearbeiten */
+    val metadaten: Boolean = false,
+)
 @Serializable data class RsDienste(val sab: Boolean = false, val sonarr: Boolean = false, val radarr: Boolean = false, val seerr: Boolean = false)
 @Immutable @Serializable
 data class RsMe(
@@ -152,7 +155,10 @@ data class RsDownloads(
     val rechte: RsRechte = RsRechte(), val anfragen: RsAnfrageRechte? = null,
 )
 /** seerr: null = Vermittler kennt Anfrage-Rechte noch nicht (vor Schnittstelle 8), false = kein Seerr eingerichtet */
-@Serializable data class RsRights(val standard: RsRechte = RsRechte(), val personen: List<RsPerson> = emptyList(), val seerr: Boolean? = null)
+@Serializable data class RsRights(val standard: RsRechte = RsRechte(), val personen: List<RsPerson> = emptyList(), val seerr: Boolean? = null,
+    /** was dieser Vermittler zusätzlich kann, z. B. „metadaten“ (dann ist auch der Jellyfin-Schlüssel eingetragen) */
+    val kann: List<String> = emptyList(),
+)
 
 /** Fehler des Vermittlers (status 0 = nicht erreichbar) – message ist schon für Menschen formuliert */
 class RsError(val status: Int, message: String) : IOException(message)

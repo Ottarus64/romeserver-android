@@ -341,13 +341,13 @@ fun Segmented(options: List<Pair<String, String>>, selected: String, onPick: (St
 
 /** Kapsel mit Auswahl: zeigt, was gilt; Antippen öffnet die Liste. active = es wird gefiltert (getönt wie ein gewählter Chip) */
 @Composable
-fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>, current: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>, current: String, modifier: Modifier = Modifier, ground: Color = Rs.colors.surface, onPick: (String) -> Unit) {
     val c = Rs.colors
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape.CircleShape
     Box(modifier) {
         Row(
-            Modifier.height(36.dp).clip(shape).background(if (active) c.accent.copy(alpha = 0.17f) else c.surface)
+            Modifier.height(36.dp).clip(shape).background(if (active) c.accent.copy(alpha = 0.17f) else ground)
                 .border(1.dp, if (active) c.accent.copy(alpha = 0.45f) else Color.Transparent, shape).rsPressable { open = true }.padding(start = 15.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

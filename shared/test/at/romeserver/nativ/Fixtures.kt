@@ -473,7 +473,7 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "server" to @Composable { at.romeserver.nativ.feature.admin.AdminServerContent(adminServerSet, {}) },
     "sicherungen" to @Composable { at.romeserver.nativ.feature.admin.AdminBackupsContent(at.romeserver.nativ.feature.admin.BackupsState(listOf(
         at.romeserver.nativ.data.BackupUi(adminNow - 3 * 24 * 60 * MIN, "10.11.5", "/config/data/backups/a.zip", "Datenbank"), at.romeserver.nativ.data.BackupUi(adminNow - 31L * 24 * 60 * MIN, "10.11.4", "/config/data/backups/b.zip", "Datenbank, Bilder und Angaben, Untertitel"))), {}) },
-    "angaben-film" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(edit = metaFilm.edit.copy(tagline = "Lang lebe der Kampf")), "", {}) },
+    "angaben-film" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(edit = metaFilm.edit.copy(score = "8,4")), "", {}) },
     "angaben-folge" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFolge, "", {}) },
     "angaben-bild" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFolge.copy(pick = at.romeserver.nativ.feature.admin.PickState("Primary", metaOffers, busy = "u2")), "", {}) },
     "angaben-poster" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(pick = at.romeserver.nativ.feature.admin.PickState("Backdrop", metaOffers)), "", {}) },
@@ -481,14 +481,14 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
 )
 
 private val metaEdit = at.romeserver.nativ.data.MetaEdit(
-    "Dune: Part Two", "Dune: Part Two", "", "2024", "27.02.2024", "Paul Atreides verbündet sich mit den Fremen, um sich an denen zu rächen, die seine Familie zerstört haben. Dabei muss er sich zwischen der Liebe seines Lebens und dem Schicksal des Universums entscheiden.",
-    "", listOf("Science-Fiction", "Abenteuer", "Drama"), listOf("wüste", "4k"), listOf("Legendary Pictures", "Warner Bros. Pictures"), "FSK-12", "8,2", imdb = "tt15239678", tmdb = "693134", locked = setOf("Overview"),
+    "Dune: Part Two", "2024", "27.02.2024", "Paul Atreides verbündet sich mit den Fremen, um sich an denen zu rächen, die seine Familie zerstört haben. Dabei muss er sich zwischen der Liebe seines Lebens und dem Schicksal des Universums entscheiden.",
+    listOf("Science-Fiction", "Abenteuer", "Drama"), "FSK-12", "8,2", locked = setOf("Overview"),
 )
 internal val metaFilm = at.romeserver.nativ.feature.admin.MetaState(
-    at.romeserver.nativ.data.MetaItem("m", "Movie", "dune part two", metaEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://3", 2000, 3000), at.romeserver.nativ.data.MetaImage("Backdrop", "img://4", 1280, 720), at.romeserver.nativ.data.MetaImage("Logo", null))), metaEdit,
+    at.romeserver.nativ.data.MetaItem("m", "Movie", metaEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://3", 2000, 3000), at.romeserver.nativ.data.MetaImage("Backdrop", "img://4", 1280, 720), at.romeserver.nativ.data.MetaImage("Logo", null)), listOf("Action", "Drama", "Komödie", "Thriller")), metaEdit,
 )
-private val epEdit = metaEdit.copy(title = "Goodbye, Mrs. Selvig", original = "", season = "2", episode = "2", tags = emptyList(), genres = emptyList(), studios = emptyList(), year = "2025", date = "24.01.2025", overview = "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft.")
-internal val metaFolge = at.romeserver.nativ.feature.admin.MetaState(at.romeserver.nativ.data.MetaItem("e", "Episode", "", epEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://5", 400, 225))), epEdit)
+private val epEdit = metaEdit.copy(title = "Goodbye, Mrs. Selvig", season = "2", episode = "2", genres = emptyList(), year = "2025", date = "24.01.2025", overview = "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft.")
+internal val metaFolge = at.romeserver.nativ.feature.admin.MetaState(at.romeserver.nativ.data.MetaItem("e", "Episode", epEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://5", 400, 225))), epEdit)
 internal val metaOffers = listOf(3840 to 2160, 1920 to 1080, 1920 to 1080, 1280 to 720, 1920 to 1080, 640 to 360, 400 to 225, 400 to 225).mapIndexed { i, (w, h) ->
     at.romeserver.nativ.data.ImageOffer("u$i", "img://${i + 3}", w, h, if (i == 1) "de" else if (i == 3) "en" else null, if (i > 4) "TheTVDB" else "TheMovieDb")
 }

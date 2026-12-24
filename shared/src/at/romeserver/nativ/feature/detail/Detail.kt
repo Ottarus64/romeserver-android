@@ -466,6 +466,8 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val st = androidx.compose.runtime.remember(raw, seerrOn) {
         if (seerrOn) raw else raw.copy(detail = raw.detail?.let { d -> d.copy(links = d.links.filter { it.name != "Seerr" }) })
     }
+    val rsMe by graph.rs.me.collectAsStateWithLifecycle()
+    val mayEdit = rsMe?.rechte?.metadaten == true
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
     val avatar by androidx.compose.runtime.produceState<String?>(null) {
@@ -538,7 +540,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             }
         }) else null,
         onIdentify = if (raw.admin && (raw.detail?.kind == at.romeserver.nativ.data.Kind.MOVIE || raw.detail?.kind == at.romeserver.nativ.data.Kind.SERIES)) ({ identify = true }) else null,
-        onEditMeta = if (raw.admin && raw.detail != null) ({ open(Route.EditMeta(route.id, raw.detail?.title.orEmpty())) }) else null,
+        onEditMeta = if ((raw.admin || mayEdit) && raw.detail != null) ({ open(Route.EditMeta(route.id, raw.detail?.title.orEmpty())) }) else null,
         shuffleUnseen = raw.shuffleUnseen,
         onShuffleMode = { vm.setShuffleMode(it, toast) },
         onLiked = vm::toggleLiked,

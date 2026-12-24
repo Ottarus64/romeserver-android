@@ -37,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.CircularProgressIndicator
@@ -85,12 +84,12 @@ import at.romeserver.nativ.design.RsButton
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsShapes
 import at.romeserver.nativ.design.RsText
-import at.romeserver.nativ.design.Segmented
 import at.romeserver.nativ.design.Toast
 import at.romeserver.nativ.design.readSide
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.sheetShape
+import at.romeserver.nativ.design.PickPill
 import at.romeserver.nativ.feature.requests.ConfirmDialog
 import at.romeserver.nativ.feature.requests.EmptyNote
 import at.romeserver.nativ.feature.requests.PageHead
@@ -105,9 +104,7 @@ import kotlinx.coroutines.launch
 @Immutable data class PickState(val type: String, val offers: List<ImageOffer>? = null, val err: String? = null, val busy: String? = null)
 
 @Immutable data class MetaState(
-    val item: MetaItem? = null, val edit: MetaEdit = MetaEdit(), val err: String? = null, val saving: Boolean = false,
-    /** Geändertes beim Speichern gegen Überschreiben schützen */
-    val protect: Boolean = true, val pick: PickState? = null,
+    val item: MetaItem? = null, val edit: MetaEdit = MetaEdit(), val err: String? = null, val saving: Boolean = false, val pick: PickState? = null,
 ) {
     val dirty get() = item != null && edit != item.edit
 }
@@ -128,7 +125,6 @@ class MetaViewModel(private val graph: AppGraph, private val id: String) : ViewM
     }
 
     fun edit(e: MetaEdit) { _state.value = _state.value.copy(edit = e) }
-    fun protect(on: Boolean) { _state.value = _state.value.copy(protect = on) }
     fun reset() { _state.value.item?.let { _state.value = _state.value.copy(edit = it.edit) } }
 
     fun save(toast: (Toast) -> Unit, done: () -> Unit) {
@@ -138,7 +134,7 @@ class MetaViewModel(private val graph: AppGraph, private val id: String) : ViewM
         MetaRepo.problem(st.edit)?.let { toast(Toast(it)); return }
         _state.value = st.copy(saving = true)
         viewModelScope.launch {
-            runCatching { graph.meta.save(id, item.edit, st.edit, st.protect) }
+            runCatching { graph.meta.save(id, item.edit, st.edit) }
                 .onSuccess { toast(Toast("Gespeichert")); done() }
                 .onFailure { e -> _state.value = _state.value.copy(saving = false); toast(Toast(e.message ?: "Hat nicht geklappt")) }
         }
@@ -172,7 +168,7 @@ class MetaViewModel(private val graph: AppGraph, private val id: String) : ViewM
     }
 }
 
-/** „Angaben bearbeiten“ (Admin, aus dem Menü der Detail- und Folgenseite) */
+/** „Angaben bearbeiten“ (Admins und wer das Recht hat, aus dem Menü der Detail- und Folgenseite) */
 @Composable
 fun MetaEditRoute(graph: AppGraph, route: Route.EditMeta, back: () -> Unit) {
     val vm: MetaViewModel = viewModel(key = "meta:${route.id}", factory = viewModelFactory { initializer { MetaViewModel(graph, route.id) } })
@@ -183,7 +179,7 @@ fun MetaEditRoute(graph: AppGraph, route: Route.EditMeta, back: () -> Unit) {
     BackHandler(enabled = ask) { ask = false }
     BackHandler(enabled = st.pick != null) { vm.closePick() }
     MetaEditContent(
-        st, route.title, back = { if (st.dirty) ask = true else back() }, onEdit = vm::edit, onProtect = vm::protect, onReset = vm::reset, onRetry = vm::load,
+        st, route.title, back = { if (st.dirty) ask = true else back() }, onEdit = vm::edit, onReset = vm::reset, onRetry = vm::load,
         onSave = { vm.save(toast, back) }, onPick = vm::pick, onClosePick = vm::closePick, onUse = { vm.use(it, toast) }, onRemove = { vm.remove(toast) },
     )
     if (ask) ConfirmDialog("Änderungen verwerfen?", "Du hast etwas geändert und noch nicht gespeichert.", "Verwerfen", danger = true, onDismiss = { ask = false }, onOk = { ask = false; back() })
@@ -192,7 +188,7 @@ fun MetaEditRoute(graph: AppGraph, route: Route.EditMeta, back: () -> Unit) {
 /** am Handy eine Spalte (Bilder oben), am Rechner die Bilder links und die Felder daneben */
 @Composable
 fun MetaEditContent(
-    st: MetaState, title: String, back: () -> Unit, onEdit: (MetaEdit) -> Unit = {}, onProtect: (Boolean) -> Unit = {}, onReset: () -> Unit = {}, onRetry: () -> Unit = {},
+    st: MetaState, title: String, back: () -> Unit, onEdit: (MetaEdit) -> Unit = {}, onReset: () -> Unit = {}, onRetry: () -> Unit = {},
     onSave: () -> Unit = {}, onPick: (String) -> Unit = {}, onClosePick: () -> Unit = {}, onUse: (ImageOffer) -> Unit = {}, onRemove: () -> Unit = {},
 ) {
     val c = Rs.colors
@@ -212,7 +208,7 @@ fun MetaEditContent(
                 }
                 wide -> Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                     Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) { item.images.forEach { i -> ImageSlot(i, item.kind, Modifier.fillMaxWidth()) { onPick(i.type) } } }
-                    Column(Modifier.weight(1f)) { Fields(st, item, onEdit, onProtect) }
+                    Column(Modifier.weight(1f)) { Fields(st, item, onEdit) }
                 }
                 else -> {
                     if (item.images.size == 1) ImageSlot(item.images[0], item.kind, Modifier.fillMaxWidth()) { onPick(item.images[0].type) }
@@ -221,7 +217,7 @@ fun MetaEditContent(
                         Column(Modifier.weight(1.32f), verticalArrangement = Arrangement.spacedBy(12.dp)) { item.images.drop(1).forEach { i -> ImageSlot(i, item.kind, Modifier.fillMaxWidth()) { onPick(i.type) } } }
                     }
                     Spacer(Modifier.height(22.dp))
-                    Fields(st, item, onEdit, onProtect)
+                    Fields(st, item, onEdit)
                 }
             }
         }
@@ -270,8 +266,11 @@ private fun ImageSlot(i: MetaImage, kind: String, modifier: Modifier, onClick: (
     }
 }
 
+private val FSK = listOf("FSK-0", "FSK-6", "FSK-12", "FSK-16", "FSK-18")
+
+/** bewusst nur, was man wirklich ändert; Seltenes (Kennungen, Sortiertitel, Studios …) bleibt in Jellyfin selbst */
 @Composable
-private fun Fields(st: MetaState, item: MetaItem, onEdit: (MetaEdit) -> Unit, onProtect: (Boolean) -> Unit) {
+private fun Fields(st: MetaState, item: MetaItem, onEdit: (MetaEdit) -> Unit) {
     val e = st.edit
     val episode = item.kind == "Episode"
     // Schloss am Feld: von Hand sperren oder freigeben
@@ -279,25 +278,28 @@ private fun Fields(st: MetaState, item: MetaItem, onEdit: (MetaEdit) -> Unit, on
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Labeled("Titel", lock("Name")) { Input(e.title, { onEdit(e.copy(title = it)) }, "Titel") }
         Labeled("Beschreibung", lock("Overview")) { Input(e.overview, { onEdit(e.copy(overview = it)) }, "Worum geht es?", lines = 5) }
-        if (!episode) Labeled("Slogan") { Input(e.tagline, { onEdit(e.copy(tagline = it)) }, "Kurzer Spruch") }
         if (episode) Pair2({ Labeled("Staffel") { Input(e.season, { onEdit(e.copy(season = it)) }, "1", KeyboardType.Number) } }, { Labeled("Folge") { Input(e.episode, { onEdit(e.copy(episode = it)) }, "1", KeyboardType.Number) } })
         Pair2({ Labeled("Jahr") { Input(e.year, { onEdit(e.copy(year = it)) }, "2024", KeyboardType.Number) } }, { Labeled("Erschienen am") { Input(e.date, { onEdit(e.copy(date = it)) }, "TT.MM.JJJJ") } })
-        Pair2({ Labeled("Bewertung") { Input(e.score, { onEdit(e.copy(score = it)) }, "0 bis 10", KeyboardType.Decimal) } }, { Labeled("Altersfreigabe", lock("OfficialRating")) { Input(e.fsk, { onEdit(e.copy(fsk = it)) }, "z. B. FSK-12") } })
-        if (item.kind == "Series") Labeled("Status") {
-            Segmented(listOf("Continuing" to "Läuft", "Ended" to "Beendet") + if (e.status == "Unreleased") listOf("Unreleased" to "Geplant") else emptyList(), e.status, { onEdit(e.copy(status = it)) }, segment = 96.dp)
-        }
+        Labeled("Bewertung") { Input(e.score, { onEdit(e.copy(score = it)) }, "0 bis 10", KeyboardType.Decimal) }
         if (!episode) {
-            Labeled("Genres", lock("Genres")) { Words(e.genres, "Genre") { onEdit(e.copy(genres = it)) } }
-            Labeled("Studios", lock("Studios")) { Words(e.studios, "Studio") { onEdit(e.copy(studios = it)) } }
+            Labeled("Genres", lock("Genres")) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    e.genres.forEach { g -> Word(g) { onEdit(e.copy(genres = e.genres - g)) } }
+                    val more = item.genres.filter { g -> e.genres.none { it.equals(g, true) } }
+                    if (more.isNotEmpty()) PickPill("Genre hinzufügen", false, more.map { it to it }, "") { onEdit(e.copy(genres = e.genres + it)) }
+                }
+            }
+            Labeled("Altersfreigabe", lock("OfficialRating")) {
+                // was schon dasteht (auch „DE-12“ oder „PG-13“), bleibt wählbar
+                val l = (listOf(item.edit.fsk, e.fsk) + FSK).filter { it.isNotBlank() }.distinct()
+                Row { PickPill(e.fsk.ifBlank { "Keine Angabe" }, e.fsk.isNotBlank(), listOf("" to "Keine Angabe") + l.map { it to it }, e.fsk) { onEdit(e.copy(fsk = it)) } }
+            }
         }
-        Labeled("Schlagwörter", lock("Tags")) { Words(e.tags, "Schlagwort") { onEdit(e.copy(tags = it)) } }
-        Pair2({ Labeled("Originaltitel") { Input(e.original, { onEdit(e.copy(original = it)) }, "wie im Original") } }, { Labeled("Sortieren unter") { Input(e.sort, { onEdit(e.copy(sort = it)) }, item.sortHint.ifBlank { "von selbst" }) } })
-        val ids = listOf<Triple<String, String, (String) -> MetaEdit>>(Triple("IMDb", e.imdb) { e.copy(imdb = it) }, Triple("TMDB", e.tmdb) { e.copy(tmdb = it) }, Triple("TVDB", e.tvdb) { e.copy(tvdb = it) })
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { ids.forEach { (n, v, set) -> Box(Modifier.weight(1f)) { Labeled(n) { Input(v, { onEdit(set(it)) }, "–") } } } }
-        Panel(Modifier.padding(top = 6.dp)) {
-            SwitchRow("Geändertes schützen", "Titel, Beschreibung, Genres, Studios, Schlagwörter und Altersfreigabe bleiben, wenn Jellyfin neu lädt. Das Schloss am Feld zeigt es.", st.protect) { onProtect(!st.protect) }
-            SwitchRow("Ganzen Titel sperren", "Jellyfin ändert dann gar nichts mehr von selbst, auch keine Bilder." + if (item.kind == "Series") " Gilt auch für alle Staffeln und Folgen." else "", e.lockAll, last = true) { onEdit(e.copy(lockAll = !e.lockAll)) }
+        if (item.kind == "Series") Labeled("Status") {
+            val l = listOf("Continuing" to "Läuft noch", "Ended" to "Beendet", "Unreleased" to "Noch nicht erschienen")
+            Row { PickPill(l.firstOrNull { it.first == e.status }?.second ?: "Keine Angabe", e.status.isNotBlank(), l, e.status) { onEdit(e.copy(status = it)) } }
         }
+        RsText("Was du änderst, bleibt, auch wenn Jellyfin die Angaben neu lädt: Das Schloss am Feld geht dabei von selbst zu. Jahr, Datum, Bewertung und Status lassen sich nicht schützen.", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), Rs.colors.textDim, Modifier.padding(top = 4.dp, start = 4.dp), maxLines = 5)
     }
 }
 
@@ -334,29 +336,36 @@ private fun Input(value: String, onChange: (String) -> Unit, hint: String, type:
     )
 }
 
-/** Wörter als Kärtchen: „×“ entfernt, das Feld am Ende fügt hinzu (Eingabetaste, Komma oder „+“) */
+/** ein Genre als Kärtchen, „×“ entfernt es */
 @Composable
-private fun Words(l: List<String>, what: String, onChange: (List<String>) -> Unit) {
+private fun Word(w: String, onRemove: () -> Unit) {
     val c = Rs.colors
-    var next by remember { mutableStateOf("") }
-    fun add(t: String) { val w = t.trim().trim(','); next = ""; if (w.isNotEmpty() && l.none { it.equals(w, true) }) onChange(l + w) }
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        l.forEach { w ->
-            Row(Modifier.height(38.dp).clip(CircleShape).background(c.surface2).padding(start = 14.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                RsText(w, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 19.sp), c.text, Modifier.weight(1f, fill = false), maxLines = 1)
-                Box(Modifier.padding(start = 3.dp).size(28.dp).clip(CircleShape).rsPressable { onChange(l - w) }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, "$w entfernen", tint = c.textDim, modifier = Modifier.size(16.dp)) }
-            }
-        }
-        BasicTextField(
-            next, { v -> if (v.endsWith(',')) add(v) else next = v }, singleLine = true, textStyle = Rs.type.body.copy(color = c.text, fontSize = 15.sp), cursorBrush = SolidColor(c.accent),
-            keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add(next) }), modifier = Modifier.width(176.dp),
-            decorationBox = { inner ->
-                Row(Modifier.height(38.dp).clip(CircleShape).background(c.surface).padding(start = 14.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { if (next.isEmpty()) RsText("$what dazu", Rs.type.body.copy(fontSize = 15.sp), c.textDim, maxLines = 1); inner() }
-                    Box(Modifier.size(28.dp).clip(CircleShape).rsPressable { add(next) }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, "$what hinzufügen", tint = if (next.isBlank()) c.textDim else c.accentText, modifier = Modifier.size(18.dp)) }
-                }
-            },
-        )
+    Row(Modifier.height(38.dp).clip(CircleShape).background(c.surface2).padding(start = 14.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText(w, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 19.sp), c.text, Modifier.weight(1f, fill = false), maxLines = 1)
+        Box(Modifier.padding(start = 3.dp).size(28.dp).clip(CircleShape).rsPressable(onRemove), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, "$w entfernen", tint = c.textDim, modifier = Modifier.size(16.dp)) }
+    }
+}
+
+/** Auswahl über den Vorschlägen: Sprache, Größe, Quelle */
+@Immutable data class OfferFilter(val lang: String = "", val size: String = "", val source: String = "") {
+    fun fits(o: ImageOffer) = (lang.isEmpty() || (o.lang ?: "-") == lang) && (size.isEmpty() || o.w >= size.toInt()) && (source.isEmpty() || o.source == source)
+}
+
+private fun langName(l: String?): String = when (l) { null, "-" -> "Ohne Text"; else -> java.util.Locale.forLanguageTag(l).getDisplayLanguage(java.util.Locale.GERMAN).ifBlank { l } }
+private fun sourceName(s: String) = s.replace("TheMovieDb", "TMDB").ifBlank { "Andere" }
+
+/** nur Menüs, bei denen es etwas zu wählen gibt */
+@Composable
+private fun OfferFilters(all: List<ImageOffer>, type: String, still: Boolean, f: OfferFilter, onChange: (OfferFilter) -> Unit) {
+    val langs = remember(all) { all.map { it.lang ?: "-" }.distinct().sortedBy { when (it) { "de" -> "0"; "-" -> "1"; "en" -> "2"; else -> "3" + langName(it) } } }
+    val sources = remember(all) { all.map { it.source }.distinct().filter { it.isNotBlank() }.sorted() }
+    val steps = (if (type == "Primary" && !still) listOf(1000 to "Ab 1000 Pixel breit", 2000 to "Ab 2000 Pixel breit") else if (type == "Logo") listOf(500 to "Ab 500 Pixel breit", 1000 to "Ab 1000 Pixel breit") else listOf(1280 to "Ab HD (1280)", 1920 to "Ab Full HD (1920)", 3840 to "Nur 4K (3840)"))
+        .filter { (w, _) -> all.any { it.w >= w } && all.any { it.w < w } }
+    FlowRow(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Folgenbilder tragen keine Sprache
+        if (langs.size > 1 && !still) PickPill(if (f.lang.isEmpty()) "Sprache" else langName(f.lang), f.lang.isNotEmpty(), listOf("" to "Alle Sprachen") + langs.map { it to langName(it) }, f.lang, ground = Rs.colors.surface2) { onChange(f.copy(lang = it)) }
+        if (steps.isNotEmpty()) PickPill(steps.firstOrNull { it.first.toString() == f.size }?.second ?: "Größe", f.size.isNotEmpty(), listOf("" to "Alle Größen") + steps.map { it.first.toString() to it.second }, f.size, ground = Rs.colors.surface2) { onChange(f.copy(size = it)) }
+        if (sources.size > 1) PickPill(if (f.source.isEmpty()) "Quelle" else sourceName(f.source), f.source.isNotEmpty(), listOf("" to "Alle Quellen") + sources.map { it to sourceName(it) }, f.source, ground = Rs.colors.surface2) { onChange(f.copy(source = it)) }
     }
 }
 
@@ -367,6 +376,8 @@ private fun ImagePicker(p: PickState, item: MetaItem, onClose: () -> Unit, onUse
     val wide = Rs.layout.wide
     val name = slotName(p.type, item.kind)
     val ratio = ratio(p.type, item.kind)
+    var filter by remember(p.type) { mutableStateOf(OfferFilter()) }
+    val shown = p.offers?.filter(filter::fits)
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onClose), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.sheetBox(1080.dp).fillMaxWidth().clip(sheetShape()).background(c.surface).rsPressable {}.padding(top = 18.dp, bottom = 14.dp)) {
             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -378,15 +389,17 @@ private fun ImagePicker(p: PickState, item: MetaItem, onClose: () -> Unit, onUse
                 if (p.type != "Primary" && item.images.any { it.type == p.type && it.url != null }) { SmallButton(if (p.busy == "weg") "Entfernt …" else "Entfernen", onClick = onRemove); Spacer(Modifier.width(8.dp)) }
                 SmallButton("Schließen", onClick = onClose)
             }
+            if (!p.offers.isNullOrEmpty()) OfferFilters(p.offers, p.type, item.kind == "Episode", filter) { filter = it }
             Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(at.romeserver.nativ.platform.screenDp().height * if (wide) 0.66f else 0.62f)) {
                 when {
                     p.err != null -> RsText(p.err, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(18.dp), maxLines = 3)
-                    p.offers == null -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp), color = c.accent, strokeWidth = 3.dp)
-                    p.offers.isEmpty() -> RsText("Dafür gibt es im Netz keine Bilder. Stimmt die Zuordnung (IMDb, TMDB, TVDB)?", Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(18.dp), maxLines = 3)
+                    shown == null -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp), color = c.accent, strokeWidth = 3.dp)
+                    p.offers.isNullOrEmpty() -> RsText("Dafür gibt es im Netz keine Bilder. Stimmt die Zuordnung (IMDb, TMDB, TVDB)?", Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(18.dp), maxLines = 3)
+                    shown.isEmpty() -> RsText("Kein Bild passt zu dieser Auswahl.", Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(18.dp))
                     else -> LazyVerticalGrid(
                         GridCells.Adaptive(cell(ratio, wide)), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) { items(p.offers, key = { it.url }) { o -> Offer(o, p, item.kind, ratio) { if (p.busy == null) onUse(o) } } }
+                    ) { items(shown, key = { it.url }) { o -> Offer(o, p, item.kind, ratio) { if (p.busy == null) onUse(o) } } }
                 }
             }
         }
@@ -404,7 +417,7 @@ private fun Offer(o: ImageOffer, p: PickState, kind: String, ratio: Float, onCli
             if (p.busy == o.url) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), color = Color.White, strokeWidth = 2.5.dp) }
         }
         RsText(if (o.w > 0) "${o.w} × ${o.h}" else "Größe unbekannt", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold), if (small(p.type, kind, o.w)) Warn else c.text, Modifier.padding(top = 5.dp), maxLines = 1)
-        val lang = o.lang?.let { runCatching { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.GERMAN) }.getOrNull() }
-        RsText(listOfNotNull(lang ?: if (p.type == "Logo" || kind == "Episode") null else "ohne Text", o.source.replace("TheMovieDb", "TMDB").ifBlank { null }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 15.sp), c.textDim, maxLines = 1)
+        val lang = if (o.lang == null && (p.type == "Logo" || kind == "Episode")) null else langName(o.lang)
+        RsText(listOfNotNull(lang, o.source.ifBlank { null }?.let(::sourceName)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 15.sp), c.textDim, maxLines = 1)
     }
 }

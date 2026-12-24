@@ -211,6 +211,7 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
     val vm: EpisodeViewModel = viewModel(key = "ep:${route.id}", factory = viewModelFactory { initializer { EpisodeViewModel(graph, route.id, route.seriesHint) } })
     val st by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshIfOld() }
+    val rsMe by graph.rs.me.collectAsStateWithLifecycle()
     val avatar by androidx.compose.runtime.produceState<String?>(null) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
@@ -267,7 +268,7 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
                 val to = if (d > 0) next else prev
                 to?.let { replace(Route.Episode(it.id, it.title, it.imageUrl, dir = d, seriesHint = sid)) }
             },
-            onEditMeta = if (st.admin && st.detail != null) ({ open(Route.EditMeta(route.id, st.detail?.title.orEmpty())) }) else null,
+            onEditMeta = if ((st.admin || rsMe?.rechte?.metadaten == true) && st.detail != null) ({ open(Route.EditMeta(route.id, st.detail?.title.orEmpty())) }) else null,
             avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName.orEmpty(),
             onAvatar = { open(Route.Settings) },
         )

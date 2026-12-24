@@ -192,13 +192,13 @@ class RandomState(private val graph: AppGraph) {
     }
 
     /** Poster vorab laden, damit die Walze nicht mit leeren Kacheln läuft (höchstens kurz warten) */
-    private suspend fun load(urls: List<String>, ms: Long, backdrop: String? = null) {
+    private suspend fun load(urls: List<String>, ms: Long) {
         withTimeoutOrNull(ms) {
             kotlinx.coroutines.coroutineScope {
-                (urls + listOfNotNull(backdrop)).map { u ->
+                urls.map { u ->
                     async {
                         val b = coil3.request.ImageRequest.Builder(graph.platform.coil).data(u)
-                        if (graph.platform.isDesktop && posterPx > 0 && u != backdrop) b.size(posterPx, posterPx * 3 / 2).scale(coil3.size.Scale.FILL)
+                        if (graph.platform.isDesktop && posterPx > 0) b.size(posterPx, posterPx * 3 / 2).scale(coil3.size.Scale.FILL)
                         runCatching { coil3.SingletonImageLoader.get(graph.platform.coil).execute(b.build()) }
                     }
                 }.awaitAll()
@@ -224,7 +224,7 @@ class RandomState(private val graph: AppGraph) {
             pool = left - pick
             seen += pick.id
             val urls = (left.filter { it.id != pick.id }.mapNotNull { it.posterUrl } + ui.strip.filterNotNull()).filter { it != pick.posterUrl }.distinct().take(8)
-            load(listOfNotNull(pick.posterUrl) + urls, 600, pick.backdropUrl)
+            load(listOfNotNull(pick.posterUrl) + urls, 600)
             val (strip, hit) = stripOf(ui.strip.drop(ui.hit - 2).take(5), urls, pick.posterUrl)
             ui = ui.copy(busy = false, count = n ?: ui.count, pick = pick, strip = strip, hit = hit, roll = ui.roll + 1)
         }
@@ -339,11 +339,6 @@ fun RandomContent(
                     }
                 },
         ) {
-            // Szenenbild des Treffers füllt den oberen Teil des Blatts und läuft weich in den Grund
-            if (pick?.backdropUrl != null) Box((if (wide) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(470.dp)).graphicsLayer { alpha = (if (wide) 0.62f else 0.5f) * (if (ui.roll == 0) 1f else shown.value) }) {
-                RsImage(pick.backdropUrl, Modifier.fillMaxSize(), ground = false)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.55f), 0.35f to c.bg.copy(alpha = 0.15f), (if (wide) 0.86f else 1f) to c.bg.copy(alpha = if (wide) 0.9f else 1f), 1f to c.bg)))
-            }
             if (wide) WideBody(ui, { pos.value }, landed, done, { pulse.value }, { glow.value }, { veil }, { if (ui.roll == 0) 1f else shown.value }, onPrefs, onRoll, onPlay, onDetails, onClose, onStage)
             else Column(Modifier.verticalScroll(scroll).padding(bottom = bottom + 20.dp)) {
                 Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {

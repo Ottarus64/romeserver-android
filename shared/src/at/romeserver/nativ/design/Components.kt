@@ -196,6 +196,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true,
     @Suppress("NAME_SHADOWING") val url = if (Rs.layout.wide) sharpUrl(url) else url
     // [soft]: kleine Originale (Standbilder) werden vergrößert – weiche Kurve statt sichtbarer Kästchen
     val quality = if (soft) androidx.compose.ui.graphics.FilterQuality.High else imageQuality()
+    val exact = Rs.layout.wide
     val ctx = LocalPlatformContext.current
     // Offline gescheiterte Bilder nach dem Wiederverbinden still neu laden (die anderen bleiben unberührt)
     val epoch = LocalNetEpoch.current
@@ -213,7 +214,12 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true,
         if (url != null) {
             AsyncImage(
                 // schon da → ohne Überblenden (sonst würde es über dem gleichen Bild noch einmal einblenden)
-                model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).apply { if (retry > 0) extras[RETRY] = retry }.build(),
+                model = ImageRequest.Builder(ctx).data(url).crossfade(if (cached != null) 0 else 180).apply {
+                    if (retry > 0) extras[RETRY] = retry
+                    // Rechner: genau in der gezeichneten Größe. Sonst nimmt Coil ein schon gemerktes größeres Bild (vorbereitete
+                    // Detailseite) und verkleinert es beim Zeichnen nur grob – die Poster wirken dann verpixelt
+                    if (exact) precision(coil3.size.Precision.EXACT)
+                }.build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 filterQuality = quality,

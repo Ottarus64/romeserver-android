@@ -30,7 +30,9 @@ class SharpDecoder(private val source: ImageSource, private val options: Options
         try {
             val w = (options.size.width as? Dimension.Pixels)?.px
             val h = (options.size.height as? Dimension.Pixels)?.px
-            val k = if (w == null && h == null) 1.0 else DecodeUtils.computeSizeMultiplier(image.width, image.height, w ?: image.width, h ?: image.height, options.scale).coerceAtMost(1.0)
+            // genau verlangt: kleine Originale hier weich vergrößern (höchstens dreifach), sonst gälte das Gemerkte nie als passend
+            val most = if (options.precision == coil3.size.Precision.EXACT) 3.0 else 1.0
+            val k = if (w == null && h == null) 1.0 else DecodeUtils.computeSizeMultiplier(image.width, image.height, w ?: image.width, h ?: image.height, options.scale).coerceAtMost(most)
             val bmp = shrink(image, (image.width * k).roundToInt().coerceAtLeast(1), (image.height * k).roundToInt().coerceAtLeast(1))
             bmp.setImmutable()
             return DecodeResult(bmp.asImage(), isSampled = k < 1.0)
