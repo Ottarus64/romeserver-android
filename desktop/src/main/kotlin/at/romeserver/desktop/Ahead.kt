@@ -17,15 +17,23 @@ import androidx.compose.ui.platform.PlatformPrefetchScheduler
 import androidx.compose.ui.unit.dp
 import at.romeserver.nativ.design.LocalPageList
 import at.romeserver.nativ.design.LocalRowList
+import at.romeserver.nativ.design.LocalWheel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.yield
 
-/** Listen bauen über den Rand hinaus vor: Besetzung, Reihen und Poster sind beim Scrollen schon da */
+/**
+ * Listen bauen über den Rand hinaus vor: Besetzung, Reihen und Poster sind beim Scrollen schon da. Das Fenster ist so groß,
+ * dass die Startseite ganz steht, bevor jemand scrollt – während der Bewegung ist dann nichts mehr zu bauen.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 object Ahead {
-    private val pageWindow = LazyLayoutCacheWindow(ahead = 1100.dp, behind = 700.dp)
+    private val pageWindow = LazyLayoutCacheWindow(ahead = 2600.dp, behind = 2600.dp)
     private val rowWindow = LazyLayoutCacheWindow(ahead = 500.dp, behind = 400.dp)
-    val page: @Composable () -> LazyListState = { rememberLazyListState(pageWindow) }
+    /** nur zum Messen (--debug): die zuletzt geöffnete Seite und wie lange je Bild vorausgebaut wurde */
+    var lastPage: LazyListState? = null
+        private set
+    val work = ArrayList<Long>()
+    val page: @Composable () -> LazyListState = { rememberLazyListState(pageWindow).also { lastPage = it } }
     val row: @Composable () -> LazyListState = { rememberLazyListState(rowWindow) }
 
     @OptIn(InternalComposeUiApi::class)
@@ -33,7 +41,7 @@ object Ahead {
     fun Host(content: @Composable () -> Unit) {
         val idle = remember { IdleBuilder() }
         LaunchedEffect(idle) { idle.run() }
-        CompositionLocalProvider(LocalPlatformPrefetchScheduler provides idle, LocalPageList provides page, LocalRowList provides row, content = content)
+        CompositionLocalProvider(LocalPlatformPrefetchScheduler provides idle, LocalPageList provides page, LocalRowList provides row, LocalWheel provides Wheel.modifier, content = content)
     }
 }
 
@@ -59,7 +67,8 @@ internal class IdleBuilder(private val budget: Long = 2_500_000L) : PlatformPref
             withFrameNanos { }
             // erst das Bild selbst, dann das Vorausbauen
             yield()
-            val end = System.nanoTime() + (budget shl (stuck / 2).coerceAtMost(4))
+            // … und solange sich die Seite bewegt, höchstens das Doppelte: 40 ms am Stück sah man als Ruck
+            val end = System.nanoTime() + (budget shl (stuck / 2).coerceAtMost(if (Wheel.moving) 1 else 4))
             val start = System.nanoTime()
             val scope = object : PlatformPrefetchRequestScope { override fun availableTimeNanos() = (end - System.nanoTime()).coerceAtLeast(0L) }
             while (System.nanoTime() < end) {
@@ -70,6 +79,7 @@ internal class IdleBuilder(private val budget: Long = 2_500_000L) : PlatformPref
                 stuck = 0
                 if (System.nanoTime() - start > budget) break
             }
+            if (DesktopLog.echo) Ahead.work += System.nanoTime() - start
         }
     }
 }

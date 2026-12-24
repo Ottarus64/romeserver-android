@@ -14,7 +14,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * „gdbus call“ können deshalb nie funktionieren. Angesprochen wird GIO aus der Flatpak-Laufzeit über JNA.
  */
 internal object FlatpakPortal {
-    class Progress(val status: Int, val percent: Int, val error: String?)
+    /** [kind]: Name des D-Bus-Fehlers (die Meldung selbst ist übersetzt und taugt nicht zum Vergleichen) */
+    class Progress(val status: Int, val percent: Int, val error: String?, val kind: String? = null)
 
     @Suppress("FunctionName")
     private interface Gio : Library {
@@ -134,6 +135,7 @@ internal object FlatpakPortal {
     fun parse(s: String): Progress {
         fun num(k: String) = Regex("'$k': <(?:uint32 )?(\\d+)>").find(s)?.groupValues?.get(1)?.toIntOrNull()
         val msg = Regex("'error_message': <(?:'((?:[^'\\\\]|\\\\.)*)'|\"((?:[^\"\\\\]|\\\\.)*)\")>").find(s)
-        return Progress(num("status") ?: 0, num("progress") ?: 0, msg?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }?.ifBlank { null })
+        return Progress(num("status") ?: 0, num("progress") ?: 0, msg?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } }?.ifBlank { null },
+            Regex("'error': <'([^']+)'>").find(s)?.groupValues?.get(1))
     }
 }

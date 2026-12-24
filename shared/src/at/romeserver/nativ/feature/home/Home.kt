@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.home
 
+import at.romeserver.nativ.design.wheel
 import kotlinx.coroutines.isActive
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -403,7 +404,7 @@ fun HomeContent(
         else
         LazyColumn(
             state = list,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().wheel(list),
             contentPadding = PaddingValues(top = if (spot || st.loading) 0.dp else top + 72.dp, bottom = bottom + BarSpace + 12.dp),
         ) {
             if (spot) item(key = "spot") {

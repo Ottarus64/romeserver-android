@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +25,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +47,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -65,6 +72,7 @@ import at.romeserver.nativ.data.CardStyle
 import at.romeserver.nativ.data.RsRequest
 import at.romeserver.nativ.data.SeerrItem
 import at.romeserver.nativ.data.genreColors
+import at.romeserver.nativ.design.HeaderCircle
 import at.romeserver.nativ.design.HoverRow
 import at.romeserver.nativ.design.POSTER_W
 import at.romeserver.nativ.design.Rs
@@ -82,14 +90,16 @@ import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.design.tileDp
 import at.romeserver.nativ.feature.home.Spotlight
 import at.romeserver.nativ.feature.home.WidePill
+import at.romeserver.nativ.ui.BarSpace
 
 /**
- * Anfragen am Rechner – eigener Aufbau, dieselbe Sprache wie die Startseite: randloses Startbild mit Empfehlungen, die
- * eigenen Anfragen als Zettel mit ihrem Weg, Poster-Reihen, eine große Tafel „Weil du …“, die Rangliste mit Zahlen und
- * unten Stöbern als Kachelfeld mit Umschalter (statt vier Reihen untereinander). Kein Schleier beim Scrollen.
+ * Anfragen, dieselbe Sprache wie die Startseite: randloses Startbild mit Empfehlungen und ihrem Grund, die eigenen
+ * Anfragen als Zettel mit ihrem Weg, Poster-Reihen, eine große Tafel „Weil du …“, die Rangliste mit Zahlen und unten
+ * Stöbern als Kachelfeld mit Umschalter (statt vier Reihen untereinander). Derselbe Aufbau am Rechner und am Handy;
+ * am Handy liegt der Kopf mit den runden Knöpfen darüber (mit Verlauf beim Scrollen), am Rechner stehen sie im Bild.
  */
 @Composable
-internal fun RequestsWide(
+internal fun RequestsPage(
     st: RequestsState,
     onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit, onRequest: (RsRequest) -> Unit, onList: (String, String) -> Unit,
     onAllRequests: () -> Unit, onDownloads: () -> Unit, onCalendar: () -> Unit, onRetry: () -> Unit,
@@ -100,7 +110,11 @@ internal fun RequestsWide(
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
     val seerrOn = me?.dienste?.seerr != false && !st.down
     val screenH = at.romeserver.nativ.platform.screenDp().height
-    val spotH = (screenH * 0.66f).coerceIn(480.dp, 880.dp)
+    val wide = Rs.layout.wide
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // so hoch wie das Startbild auf der Startseite
+    val spotH = if (wide) (screenH * 0.66f).coerceIn(480.dp, 880.dp) else (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val pw = POSTER_W.dp * Rs.layout.cards
     val pad = Rs.layout.pad
     val rq = st.req
@@ -125,7 +139,9 @@ internal fun RequestsWide(
         }
     }
 
-    LazyColumn(state = pageListState(), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+    val list = pageListState()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = if (wide) 40.dp else bottom + BarSpace + 16.dp)) {
         if (seerrOn) item(key = "hero") {
             Box(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
                 AnimatedContent(spots, contentKey = { l -> l.map { it.id } }, transitionSpec = { fadeIn(tween(380)) togetherWith fadeOut(tween(380)) }, label = "empfehlungen") { l ->
@@ -138,9 +154,10 @@ internal fun RequestsWide(
                         label = { s -> st.whys[s.id] ?: st.pickWhy?.takeIf { s.id == st.pick?.spotId() } ?: "Empfehlung für dich" },
                     )
                 }
-                tools(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp))
+                if (wide) tools(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp))
             }
-        } else item(key = "top") {
+        } else if (!wide) item(key = "top") { Spacer(Modifier.height(top + 84.dp)) }
+        else item(key = "top") {
             Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 22.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Anfragen", Rs.type.pageTitle, Rs.colors.text, Modifier.weight(1f))
                 tools(Modifier)
@@ -165,7 +182,7 @@ internal fun RequestsWide(
             val list = remember(rq, st.arrived) { st.arrived + rq.eintraege.filter { it.id !in here } }
             val w = ticketDp()
             WideShelf(
-                if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", list, key = { it.id }, arrowY = TICKET_H / 2,
+                if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", list, key = { it.id }, arrowY = ticketH() / 2,
                 caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet auf dich" else "$it warten auf dich" }, onAll = onAllRequests,
             ) { _, r ->
                 val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
@@ -177,7 +194,7 @@ internal fun RequestsWide(
             }
         } else if (seerrOn && rq == null) item(key = "sk0") { SkeletonRow(CardStyle.WIDE) }
         if (seerrOn && st.picked == 0 && rq?.verknuepft != false) item(key = "taste") {
-            Box(Modifier.widthIn(max = 640.dp)) { TastePrompt(fyItems.mapNotNull { it.poster }.take(3), onTaste, Modifier.padding(bottom = 34.dp)) }
+            Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TastePrompt(fyItems.mapNotNull { it.poster }.take(3), onTaste, Modifier.padding(bottom = 34.dp)) }
         }
         if (fyItems.isNotEmpty()) item(key = "fy") {
             WideShelf("Für dich", fyItems, key = { it.spotId() }, arrowY = pw * 0.75f, onAll = if (st.picked > 0) onTaste else null, allLabel = "Anpassen") { _, x -> SeerrCard(x, pw) { onItem(x) } }
@@ -215,6 +232,37 @@ internal fun RequestsWide(
         }
         item(key = "stoebern") { Browse(st, onList) }
     }
+    if (!wide) PhoneHead(list, top, seerrOn, st.activeDownloads, onCalendar, if (dlOk) onDownloads else null)
+    }
+}
+
+/** Kopf am Handy, wie auf der Startseite: Zeichen links, Kalender und Downloads rechts; beim Scrollen kommt ein Verlauf dahinter */
+@Composable
+private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top: Dp, hero: Boolean, active: Int, onCalendar: () -> Unit, onDownloads: (() -> Unit)?) {
+    val c = Rs.colors
+    // erst, wenn das Bild fast weg ist: darüber stehen die Kreise auf dem Bild gut genug
+    val edge = with(LocalDensity.current) { (if (hero) 260.dp else 12.dp).toPx() }
+    val past by remember(edge) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > edge } }
+    val a by animateFloatAsState(if (past) 1f else 0f, tween(200), label = "kopf")
+    val k = androidx.compose.ui.graphics.lerp(c.bg, Color.Black, 0.35f)
+    Box(
+        Modifier.fillMaxWidth().height(top + 112.dp).graphicsLayer { alpha = a }
+            .background(Brush.verticalGradient(0f to k, 0.5f to k.copy(alpha = 0.97f), 0.66f to k.copy(alpha = 0.74f), 0.84f to k.copy(alpha = 0.26f), 1f to k.copy(alpha = 0f))),
+    )
+    Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        HeaderCircle(onClick = {}) {
+            androidx.compose.foundation.Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Romeserver", modifier = Modifier.size(22.dp))
+        }
+        if (!hero) RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text, Modifier.padding(start = 12.dp).graphicsLayer { alpha = 1f - a })
+        Spacer(Modifier.weight(1f))
+        HeaderCircle(onClick = onCalendar) { Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = Color.White, modifier = Modifier.size(21.dp)) }
+        if (onDownloads != null) Box(Modifier.padding(start = 10.dp)) {
+            HeaderCircle(onClick = onDownloads) { Icon(Icons.Rounded.Download, "Downloads", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            if (active > 0) Box(Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
+                RsText(active.coerceAtMost(9).toString(), Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold), c.onAccent)
+            }
+        }
+    }
 }
 
 /** Kennung wie im Startbild („film:123“) */
@@ -232,11 +280,14 @@ internal fun bestOf(l: List<SeerrItem>?): List<SeerrItem> {
     return (pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)).take(20)
 }
 
-private val TICKET_H = 156.dp
+/** Höhe eines Zettels: am Handy etwas flacher, damit das Poster nicht die halbe Karte füllt */
+@Composable
+private fun ticketH(): Dp = if (Rs.layout.wide) 156.dp else 132.dp
 
-/** Zettel: gut drei je Reihe, der nächste schaut herein */
+/** Zettel: gut drei je Reihe (Handy: einer), der nächste schaut herein */
 @Composable
 private fun ticketDp(): Dp {
+    if (!Rs.layout.wide) return (at.romeserver.nativ.platform.screenDp().width * 0.82f).coerceAtMost(360.dp)
     val inner = Rs.layout.inner
     val n = (inner / 400.dp).toInt().coerceAtLeast(2)
     return (inner - RsLayout.GAP * n) / (n + 0.22f)
@@ -289,7 +340,7 @@ private fun SwitchShelf(title: String, kind: String, onKind: (String) -> Unit, c
 @Composable
 private fun SkeletonCards(w: Dp) {
     Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(RsLayout.GAP)) {
-        repeat(8) { Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
+        repeat(if (Rs.layout.wide) 8 else 3) { Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
     }
 }
 
@@ -328,19 +379,20 @@ internal fun TicketCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?,
         else -> c.accentText
     }
     val shape = RoundedCornerShape(16.dp)
+    val wide = Rs.layout.wide
     Box(
-        Modifier.width(width).height(TICKET_H).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)
+        Modifier.width(width).height(ticketH()).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)
             .clip(shape).background(c.surface).border(1.dp, if (here) Status.good.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.05f), shape),
     ) {
         Row(Modifier.fillMaxSize()) {
             RsImage(r.poster ?: r.hinter, Modifier.fillMaxHeight().aspectRatio(2f / 3f))
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp)) {
-                RsText(r.titel, Rs.type.button.copy(fontSize = 18.sp, lineHeight = 23.sp), c.text, Modifier.padding(end = if (here) 26.dp else 0.dp), maxLines = 1)
+            Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (wide) 18.dp else 14.dp, end = if (wide) 18.dp else 14.dp, top = if (wide) 16.dp else 13.dp, bottom = if (wide) 18.dp else 15.dp)) {
+                RsText(r.titel, Rs.type.button.copy(fontSize = if (wide) 18.sp else 17.sp, lineHeight = if (wide) 23.sp else 21.sp), c.text, Modifier.padding(end = if (here) 26.dp else 0.dp), maxLines = 1)
                 val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 3.dp))
+                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = if (wide) 14.sp else 13.sp, lineHeight = if (wide) 19.sp else 17.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 1)
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RsText(if (here) "Neu da – jetzt ansehen" else journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold), tint, Modifier.weight(1f, fill = false))
+                    RsText(if (here) "Neu da – jetzt ansehen" else journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = if (wide) 14.5.sp else 13.5.sp, lineHeight = if (wide) 19.sp else 18.sp, fontWeight = FontWeight.SemiBold), tint, Modifier.weight(1f, fill = false), maxLines = if (wide) 1 else 2)
                     if (here) Icon(Icons.Rounded.PlayArrow, null, tint = tint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
                 }
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -363,6 +415,7 @@ internal fun TicketCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?,
 /** Tafel über die ganze Breite: links groß der erste Titel auf seinem Bild, rechts die nächsten vier als Poster */
 @Composable
 private fun FeaturePanel(title: String, l: List<SeerrItem>, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
+    if (!Rs.layout.wide) { PhonePanel(title, l, onItem, onAdd); return }
     val c = Rs.colors
     val x = l.first()
     val shape = RoundedCornerShape(22.dp)
@@ -394,9 +447,38 @@ private fun FeaturePanel(title: String, l: List<SeerrItem>, onItem: (SeerrItem) 
     }
 }
 
+/** Tafel am Handy: der erste Titel groß auf seinem Bild, darunter die übrigen als Reihe */
+@Composable
+private fun PhonePanel(title: String, l: List<SeerrItem>, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
+    val c = Rs.colors
+    val x = l.first()
+    Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
+        ChapterHeader(title)
+        Box(
+            Modifier.padding(horizontal = Rs.layout.pad).fillMaxWidth().aspectRatio(1.24f).clip(RoundedCornerShape(20.dp)).background(c.surface)
+                .clickable(remember { MutableInteractionSource() }, indication = null) { onItem(x) },
+        ) {
+            RsImage(x.hinter ?: x.poster, Modifier.fillMaxSize())
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 0.55f to c.bg.copy(alpha = 0.66f), 1f to c.bg.copy(alpha = 0.95f))))
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp)) {
+                RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
+                val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.firstOrNull()).joinToString("  ·  ")
+                RsText(meta, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), Color.White.copy(alpha = 0.78f), Modifier.padding(top = 3.dp), maxLines = 1)
+                if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 7.dp), maxLines = 2)
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    WidePill(Icons.Rounded.Add, "Anfragen", c.accentFill, c.onAccent) { onAdd(x) }
+                    WidePill(Icons.Outlined.Info, "Details", Color.White.copy(alpha = 0.16f)) { onItem(x) }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        WideCards(l.drop(1), key = { it.spotId() }) { _, y -> SeerrCard(y, POSTER_W.dp * Rs.layout.cards) { onItem(y) } }
+    }
+}
+
 /** Stöbern: ein Kachelfeld über die ganze Breite, oben umschalten zwischen Genres, Studios und Sendern */
 @Composable
-private fun Browse(st: RequestsState, onList: (String, String) -> Unit) {
+internal fun Browse(st: RequestsState, onList: (String, String) -> Unit) {
     val g = st.genres
     val s = st.sender
     val tabs = buildList {
@@ -408,21 +490,37 @@ private fun Browse(st: RequestsState, onList: (String, String) -> Unit) {
     if (tabs.isEmpty()) return
     var want by rememberSaveable { mutableStateOf("gf") }
     val tab = if (tabs.any { it.first == want }) want else tabs.first().first
-    val gap = 14.dp
-    val cols = ((Rs.layout.inner + gap) / (212.dp + gap)).toInt().coerceAtLeast(3)
-    val w = (Rs.layout.inner - gap * (cols - 1)) / cols
+    val wide = Rs.layout.wide
+    val gap = if (wide) 14.dp else 12.dp
+    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
+    val cols = if (wide) ((inner + gap) / (212.dp + gap)).toInt().coerceAtLeast(3) else (inner / 180.dp).toInt().coerceAtLeast(2)
+    val w = (inner - gap * (cols - 1)) / cols
+    // Handy: erst vier Zeilen, der Rest auf Wunsch (sonst ist das Ende der Seite weit weg)
+    var all by rememberSaveable { mutableStateOf(false) }
+    val most = if (wide || all) Int.MAX_VALUE else cols * 4
     Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
-        ChapterHeader("Stöbern") { Segmented(tabs, tab, { want = it }, segment = 124.dp) }
+        if (wide) ChapterHeader("Stöbern") { Segmented(tabs, tab, { want = it }, segment = 124.dp) }
+        else {
+            ChapterHeader("Stöbern")
+            // vier Wörter nebeneinander: am Handy ohne „-Genres“, sonst wird es zu eng
+            val short = tabs.map { (k, l) -> k to when (k) { "gf" -> "Filme"; "gs" -> "Serien"; else -> l } }
+            Box(Modifier.padding(start = Rs.layout.pad, bottom = 14.dp)) { Segmented(short, tab, { want = it; all = false }, segment = (inner - 6.dp) / short.size) }
+        }
         AnimatedContent(tab, Modifier.padding(horizontal = Rs.layout.pad), transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "stöbern") { t ->
             Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                var more = false
                 if (t == "gf" || t == "gs") {
                     val l = (if (t == "gf") g?.film else g?.serie).orEmpty()
                     val tint = remember(l) { genreColors(l.map { it.name }) }
-                    l.withIndex().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (i, x) -> GenreTile(x, w, tint[i]) { onList("$t-${x.id}", x.name) } } } }
+                    more = l.size > most
+                    // erst kürzen, dann zählen: nach withIndex() legte take() eine Liste in voller Länge von „most“ an (Absturz)
+                    l.take(most).withIndex().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (i, x) -> GenreTile(x, w, tint[i]) { onList("$t-${x.id}", x.name) } } } }
                 } else {
                     val l = (if (t == "st") s?.studios else s?.sender).orEmpty()
-                    l.chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { x -> LogoTile(x, w) { onList("$t-${x.id}", x.name) } } } }
+                    more = l.size > most
+                    l.take(most).chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { x -> LogoTile(x, w) { onList("$t-${x.id}", x.name) } } } }
                 }
+                if (more) at.romeserver.nativ.design.RsButton("Alle zeigen", Modifier.fillMaxWidth(), primary = false, onClick = { all = true })
             }
         }
     }

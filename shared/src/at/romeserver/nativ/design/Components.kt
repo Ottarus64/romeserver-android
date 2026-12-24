@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -144,11 +145,13 @@ val LocalWarm = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) ->
 
 /** sichtbar und nicht nur vorbeigescrollt (die Wirkung endet, wenn die Karte den Bildschirm verlässt) */
 @Composable
-private fun WarmWhenSeen(card: MediaCard) {
+private fun Modifier.warmWhenSeen(card: MediaCard): Modifier {
     val warm = LocalWarm.current
-    // am Rechner bereitet schon die Maus darüber vor – hier nur nachrangig, sonst laden beim Start Dutzende Seiten auf einmal
-    val wait = if (Rs.layout.wide) 2_500L else 900L
-    androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(wait); warm(card) }
+    // am Rechner bereitet schon die Maus darüber vor – hier nur nachrangig. Reihen sind dort weit über den Rand hinaus
+    // vorgebaut: gezählt wird deshalb, was wirklich zu sehen ist, sonst laden beim Start Dutzende Seiten auf einmal
+    if (Rs.layout.wide) return this.onVisibilityChanged(minDurationMs = 2_500) { if (it) warm(card) }
+    androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(900); warm(card) }
+    return this
 }
 
 /** Abspielen vorbereiten (Spotlight) – Root setzt es */
@@ -279,8 +282,7 @@ private val CardSub @Composable get() = Rs.type.cardSub.copy(fontSize = 13.5.sp,
 fun WideCard(card: MediaCard, width: Dp, onClick: () -> Unit, onPlay: (() -> Unit)? = null, onLong: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val c = Rs.colors
     val pre = LocalPrefetch.current
-    WarmWhenSeen(card)
-    Column(modifier.width(width).rsPressable({ pre(card) }, onLong, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.width(width).warmWhenSeen(card).rsPressable({ pre(card) }, onLong, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
@@ -313,8 +315,7 @@ fun LibraryCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
 fun PosterCard(card: MediaCard, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     val pre = LocalPrefetch.current
-    WarmWhenSeen(card)
-    Column(Modifier.width(width).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(width).warmWhenSeen(card).rsPressable({ pre(card) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card)) {
             RsImage(card.imageUrl, Modifier.fillMaxSize())
             Progress(card.progress, Modifier.align(Alignment.BottomStart))
@@ -335,8 +336,7 @@ fun RankCard(card: MediaCard, rank: Int, width: Dp, onClick: () -> Unit) {
     val c = Rs.colors
     val zone = width * 0.36f
     val pre = LocalPrefetch.current
-    WarmWhenSeen(card)
-    Column(Modifier.width(width + zone).rsPressable({ pre(card) }, onClick)) {
+    Column(Modifier.width(width + zone).warmWhenSeen(card).rsPressable({ pre(card) }, onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio((width + zone) / (width * 1.5f))) {
             val big = if (rank >= 10) 0.9f else 1.12f
             androidx.compose.foundation.text.BasicText(

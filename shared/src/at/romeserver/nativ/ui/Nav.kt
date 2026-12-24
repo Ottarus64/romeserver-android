@@ -76,6 +76,8 @@ sealed interface Route {
     data class SeerrCollection(val id: Int, val name: String = "", val poster: String? = null, val hinter: String? = null) : Route { override val key = "sc:$id" }
 
     // ---- Server verwalten (nur Admins) ----
+    /** Angaben und Bilder eines Titels bearbeiten */
+    data class EditMeta(val id: String, val title: String = "") : Route { override val key = "meta:$id" }
     /** Überblick: wer schaut, Zahlen, Speicher, Zuletzt; von hier zu den Bereichen */
     data object Admin : Route { override val key = "admin" }
     data object AdminUsers : Route { override val key = "admin-users" }

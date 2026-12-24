@@ -149,6 +149,12 @@ val LocalPageList = androidx.compose.runtime.staticCompositionLocalOf<@Composabl
 /** dasselbe für Reihen (seitlich) */
 val LocalRowList = androidx.compose.runtime.staticCompositionLocalOf<@Composable () -> LazyListState> { { androidx.compose.foundation.lazy.rememberLazyListState() } }
 
+/** Mausrad: am Rechner gleitet die Seite dem Rad nach (Main setzt es); Handy und Fototests: nichts */
+val LocalWheel = androidx.compose.runtime.staticCompositionLocalOf<@Composable (androidx.compose.foundation.gestures.ScrollableState) -> Modifier> { { Modifier } }
+
+@Composable
+fun Modifier.wheel(state: androidx.compose.foundation.gestures.ScrollableState): Modifier = this.then(LocalWheel.current(state))
+
 @Composable
 fun pageListState(): LazyListState = LocalPageList.current()
 

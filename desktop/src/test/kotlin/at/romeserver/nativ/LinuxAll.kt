@@ -197,6 +197,21 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(count = 0, strip = emptyList()), {}, {}, {}, {}, {})
     }
 
+    /** ganze Seite am Handy (reqWide: mit Tafel, Rangliste und Stöbern) */
+    @Test fun anfragenGanz() = shot("p44-anfragen-ganz", w = 450, h = 7750, scale = 1f) {
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) { at.romeserver.nativ.feature.requests.RequestsContent(reqWide, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) }
+    }
+
+    /** Stöbern am Handy: erst vier Zeilen, nach einem Tipp auf „Alle zeigen“ der Rest */
+    @Test fun stoebern() = listOf(false, true).forEach { tap ->
+        val logos = (1..5).map { at.romeserver.nativ.data.SeerrLogo(it, "Sender $it", null) }
+        shot("p45-stoebern${if (tap) "-alle" else ""}", w = 900, h = 1700, scale = 2f, click = if (tap) androidx.compose.ui.geometry.Offset(450f, 1236f) else null) {
+            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) {
+                Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { at.romeserver.nativ.feature.requests.Browse(reqWide.copy(sender = at.romeserver.nativ.data.SeerrSender(logos, logos))) { _, _ -> } }
+            }
+        }
+    }
+
     private val reqWide get() = reqState.copy(
         picks = listOf(reqState.pick!!) + seerrRow.map { it.copy(status = "") }.take(4),
         fy = reqState.fy!!.copy(

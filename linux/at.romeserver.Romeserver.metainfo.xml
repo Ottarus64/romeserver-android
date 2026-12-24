@@ -9,9 +9,12 @@
     <p>Die Romeserver-App für Linux: Bibliothek, Empfehlungen, Anfragen, Downloads und ein schneller Player (mpv) – wie am Handy, für große Bildschirme gemacht.</p>
   </description>
   <launchable type="desktop-id">at.romeserver.Romeserver.desktop</launchable>
+  <url type="homepage">https://ottarus64.github.io/romeserver-android/</url>
   <developer id="at.romeserver"><name>Romeserver</name></developer>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="@VERSION@" date="@DATE@"/>
+    <release version="@VERSION@" date="@DATE@">
+      <description>@NOTES@</description>
+    </release>
   </releases>
 </component>

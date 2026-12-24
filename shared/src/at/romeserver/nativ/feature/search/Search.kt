@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.search
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.ui.draw.drawWithCache
 import at.romeserver.nativ.design.RsShapes
 import androidx.compose.foundation.layout.widthIn
@@ -457,7 +458,7 @@ fun SearchContent(
             }
         }
         LazyColumn(
-            state = list, modifier = Modifier.fillMaxSize(),
+            state = list, modifier = Modifier.fillMaxSize().wheel(list),
             contentPadding = PaddingValues(top = if (has) 8.dp else 14.dp, bottom = bottom + BarSpace + 16.dp, start = side, end = side),
         ) {
             if (!has) {

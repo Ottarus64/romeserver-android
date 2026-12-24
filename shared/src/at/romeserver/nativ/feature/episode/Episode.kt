@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.episode
 
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.design.sheetBox
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.animation.core.Animatable
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
@@ -140,6 +142,8 @@ data class EpisodeState(
     /** gewählte Spuren (null = was der Player ohnehin nähme) */
     val audio: Int? = null,
     val sub: Int? = null,
+    /** darf Angaben bearbeiten */
+    val admin: Boolean = false,
 )
 
 class EpisodeViewModel(private val graph: AppGraph, private val id: String, seriesHint: String?) : ViewModel() {
@@ -147,7 +151,10 @@ class EpisodeViewModel(private val graph: AppGraph, private val id: String, seri
     val state: StateFlow<EpisodeState> = _state
     private var loadedAt = 0L
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch { graph.sessions.session.value?.let { s -> if (graph.repo.isAdmin(s)) _state.value = _state.value.copy(admin = true) } }
+    }
 
     private fun show(d: Detail) {
         loadedAt = System.currentTimeMillis()
@@ -260,6 +267,7 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
                 val to = if (d > 0) next else prev
                 to?.let { replace(Route.Episode(it.id, it.title, it.imageUrl, dir = d, seriesHint = sid)) }
             },
+            onEditMeta = if (st.admin && st.detail != null) ({ open(Route.EditMeta(route.id, st.detail?.title.orEmpty())) }) else null,
             avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName.orEmpty(),
             onAvatar = { open(Route.Settings) },
         )
@@ -290,12 +298,13 @@ fun EpisodeContent(
     hasPrev: Boolean = false,
     hasNext: Boolean = false,
     onSwipe: (Int) -> Unit = {},
+    onEditMeta: (() -> Unit)? = null,
     avatarUrl: String? = null,
     userInitial: String = "",
     onAvatar: () -> Unit = {},
 ) {
     if (Rs.layout.wide) {
-        WideEpisode(st, hintTitle, hintImage, onBack, onPlay, onLiked, onFromStart, onPlayed, onSeries, onEpisode, onEpisodePlay, hasPrev, hasNext, onSwipe)
+        WideEpisode(st, hintTitle, hintImage, onBack, onPlay, onLiked, onFromStart, onPlayed, onSeries, onEpisode, onEpisodePlay, hasPrev, hasNext, onSwipe, onEditMeta)
         return
     }
     val c = Rs.colors
@@ -455,7 +464,7 @@ fun EpisodeContent(
                     }
                     if (d != null) {
                         Spacer(Modifier.height(22.dp))
-                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
+                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries, onEditMeta)
                         // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
                         d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
                             MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
@@ -487,7 +496,7 @@ fun EpisodeContent(
 @Composable
 private fun WideEpisode(
     st: EpisodeState, hintTitle: String, hintImage: String?, onBack: () -> Unit, onPlay: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onPlayed: () -> Unit,
-    onSeries: (() -> Unit)?, onEpisode: (EpisodeCard) -> Unit, onEpisodePlay: (EpisodeCard) -> Unit, hasPrev: Boolean, hasNext: Boolean, onSwipe: (Int) -> Unit,
+    onSeries: (() -> Unit)?, onEpisode: (EpisodeCard) -> Unit, onEpisodePlay: (EpisodeCard) -> Unit, hasPrev: Boolean, hasNext: Boolean, onSwipe: (Int) -> Unit, onEditMeta: (() -> Unit)?,
 ) {
     val c = Rs.colors
     val d = st.detail
@@ -506,7 +515,7 @@ private fun WideEpisode(
     }
     // deckt die Seite darunter ganz ab (auch für Klicks)
     Box(Modifier.fillMaxSize().background(c.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "kopf") {
                 at.romeserver.nativ.feature.detail.WideHero(
                     backdrop = null, hintBackdrop = null, poster = ep?.still ?: hintImage, logo = null, title = d?.title ?: hintTitle,
@@ -515,7 +524,7 @@ private fun WideEpisode(
                     side = {
                         if (d != null) {
                             Spacer(Modifier.height(26.dp))
-                            EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
+                            EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries, onEditMeta)
                             d.overview?.let {
                                 ExpandableText(
                                     it, Modifier.padding(top = 26.dp).widthIn(max = 1000.dp), lines = 4,
@@ -570,7 +579,7 @@ private fun WideEpisode(
  * Etwas kleinere Kreise als beim Film, damit auch fünf Knöpfe in eine Zeile passen; Abspielen gibt notfalls nach.
  */
 @Composable
-private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onSeries: (() -> Unit)?) {
+private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onSeries: (() -> Unit)?, onEditMeta: (() -> Unit)? = null) {
     var more by remember { mutableStateOf(false) }
     val resume = d.progress != null && !d.played
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -583,6 +592,7 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
         at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
+        onEditMeta?.let { CircleButton(Icons.Rounded.Edit, "Angaben bearbeiten", size = 48.dp, onClick = it) }
         // (kein ⋮ mehr: „Von vorne abspielen“ liegt im Menü der Karte – gedrückt halten in „Weiter ansehen“)
     }
 }

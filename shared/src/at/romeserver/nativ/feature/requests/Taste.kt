@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -109,8 +110,9 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
     // schon Gewähltes steht vorn (auch wenn es nicht mehr unter den Vorschlägen ist)
     val list = st.items?.let { l -> st.picked + l.filter { it.art + it.tmdb !in keys } }
     Box(Modifier.fillMaxSize()) {
+        val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(104.dp)), modifier = Modifier.fillMaxSize(),
+            columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(104.dp)), state = grid, modifier = Modifier.fillMaxSize().wheel(grid),
             contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 110.dp),
             horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(16.dp)),
         ) {

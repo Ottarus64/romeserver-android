@@ -386,6 +386,7 @@ fun MainScaffold(graph: AppGraph) {
                     Route.Taste -> at.romeserver.nativ.feature.requests.TasteRoute(graph, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })
+                    is Route.EditMeta -> at.romeserver.nativ.feature.admin.MetaEditRoute(graph, r, back = { nav.back() })
                     Route.Admin -> at.romeserver.nativ.feature.admin.AdminRoute(graph, open, back = { nav.back() })
                     Route.AdminUsers -> at.romeserver.nativ.feature.admin.AdminUsersRoute(graph, open, back = { nav.back() })
                     is Route.AdminUser -> at.romeserver.nativ.feature.admin.AdminUserRoute(graph, r, back = { nav.back() })

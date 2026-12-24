@@ -16,7 +16,8 @@ sealed interface UpdateState {
     /** heruntergeladen, wartet auf Erlaubnis „Unbekannte Apps installieren“ oder ein erneutes Antippen */
     data class Ready(val rel: Release, val needsPermission: Boolean = false) : UpdateState
     data class Installing(val rel: Release) : UpdateState
-    data class Failed(val msg: String, val rel: Release? = null) : UpdateState
+    /** [action]: Beschriftung des Knopfs, wenn etwas anderes hilft als „Erneut“ (Linux: Softwareverwaltung) */
+    data class Failed(val msg: String, val rel: Release? = null, val action: String? = null) : UpdateState
     /** gerade aktualisiert (einmal nach dem Neustart) */
     data class Updated(val version: String) : UpdateState
 }

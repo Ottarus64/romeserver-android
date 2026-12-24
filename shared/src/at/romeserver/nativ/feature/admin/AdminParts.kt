@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.admin
 
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.design.Status
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,7 +72,7 @@ internal fun AdminPage(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val side = 15.dp + readSide()
-    LazyColumn(Modifier.fillMaxSize().background(Rs.colors.bg), state = state, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = side, end = side)) {
+    LazyColumn(Modifier.fillMaxSize().background(Rs.colors.bg).wheel(state), state = state, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = side, end = side)) {
         item(key = "head") { PageHead(title, caption, back, Modifier.padding(bottom = 18.dp), end) }
         content()
     }

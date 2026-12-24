@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -80,7 +81,7 @@ fun Spotlight(
     warm: Boolean = true,
     /** bleibt ein Titel eine Weile stehen (z. B. Seerr-Angaben vorladen) */
     onSettle: ((SpotItem) -> Unit)? = null,
-    /** nur breit: kleine Zeile über dem Titel (z. B. warum empfohlen) */
+    /** kleine Zeile über dem Titel (z. B. warum empfohlen) */
     label: (SpotItem) -> String? = { null },
 ) {
     if (items.isEmpty()) return
@@ -145,6 +146,12 @@ fun Spotlight(
                 .graphicsLayer { alpha = max(0f, 1f - abs(off) * 2.2f) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            label(cur)?.let { l ->
+                Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFFFD84D), modifier = Modifier.size(15.dp))
+                    RsText(l, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.92f), Modifier.padding(start = 7.dp), maxLines = 1)
+                }
+            }
             if (cur.logoUrl != null) {
                 AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                     model = cur.logoUrl,

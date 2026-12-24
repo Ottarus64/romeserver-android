@@ -66,6 +66,15 @@ jobs:
           ./gradlew --no-daemon :desktop:createDistributable
           tar -C desktop/build/compose/binaries/main/app -czf linux/romeserver-dist.tar.gz romeserver
           sed -i "s/@VERSION@/$RS_VERSION/g; s/@DATE@/$RS_DATE/g" linux/romeserver.sh linux/at.romeserver.Romeserver.metainfo.xml
+          # Neuerungen für die Softwareverwaltung (dieselben wie in latest.json)
+          python3 - <<'PY'
+          import subprocess, html, re
+          l = [re.sub(r'^\s*[-•]\s*', '', x) for x in subprocess.check_output(['git', 'log', '-1', '--format=%B'], text=True).splitlines() if re.match(r'^\s*[-•]', x)][:8]
+          l = l or [subprocess.check_output(['git', 'log', '-1', '--format=%s'], text=True).strip()]
+          p = 'linux/at.romeserver.Romeserver.metainfo.xml'
+          t = open(p, encoding='utf-8').read().replace('@NOTES@', '<ul>' + ''.join('<li>' + html.escape(x, quote=False) + '</li>' for x in l) + '</ul>')
+          open(p, 'w', encoding='utf-8').write(t)
+          PY
 
       - name: Flatpak-Werkzeuge
         run: |

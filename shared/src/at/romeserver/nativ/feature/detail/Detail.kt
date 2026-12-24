@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.detail
 
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.feature.requests.ref
 import at.romeserver.nativ.feature.requests.route
 import kotlinx.coroutines.flow.first
@@ -537,6 +538,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             }
         }) else null,
         onIdentify = if (raw.admin && (raw.detail?.kind == at.romeserver.nativ.data.Kind.MOVIE || raw.detail?.kind == at.romeserver.nativ.data.Kind.SERIES)) ({ identify = true }) else null,
+        onEditMeta = if (raw.admin && raw.detail != null) ({ open(Route.EditMeta(route.id, raw.detail?.title.orEmpty())) }) else null,
         shuffleUnseen = raw.shuffleUnseen,
         onShuffleMode = { vm.setShuffleMode(it, toast) },
         onLiked = vm::toggleLiked,
@@ -613,6 +615,7 @@ fun DetailContent(
     /** Admin: fehlende Angaben/Bilder holen bzw. „Neu zuordnen“ öffnen */
     onAdminRefresh: (() -> Unit)? = null,
     onIdentify: (() -> Unit)? = null,
+    onEditMeta: (() -> Unit)? = null,
     onSeasonShuffle: (List<EpisodeCard>) -> Unit = {},
     /** Staffel als gesehen/ungesehen (Knopf am Staffelkopf) */
     onSeasonPlayed: () -> Unit = {},
@@ -645,7 +648,7 @@ fun DetailContent(
     // Knöpfe, Fortschritt, Spruch, Beschreibung
     val meta: @Composable () -> Unit = {
         if (d != null) Column(Modifier.widthIn(max = if (wide) 1000.dp else Dp.Infinity).fillMaxWidth()) {
-            Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify, inset = ip)
+            Actions(d, onPlay, onPlayed, onLiked, onTrailer, onFromStart, onShuffle, Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp), d.seasons.getOrNull(st.season), shuffleUnseen, onShuffleMode, st.arrRemove, onRemoveArr, onAdminRefresh, onIdentify, onEditMeta, inset = ip)
             Column(Modifier.padding(horizontal = tp)) {
                 d.tagline?.let {
                     RsText(it, TextStyle(fontFamily = RsFont.family, fontSize = 16.5.sp, lineHeight = 22.sp, fontStyle = FontStyle.Italic), c.textDim, Modifier.padding(top = if (wide) 24.dp else 30.dp), maxLines = 3)
@@ -668,7 +671,7 @@ fun DetailContent(
     }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             if (wide) item(key = "hero") { Hero(d, hintTitle, hintImage, hintBackdrop, screenH, posterTop, meta) }
             else item(key = "hero") { FitHero(fit, d?.id, meta) { top -> Hero(d, hintTitle, hintImage, hintBackdrop, screenH, top) } }
             if (d == null) {
@@ -1096,7 +1099,7 @@ private fun Actions(
     onFromStart: () -> Unit, onShuffle: () -> Unit, modifier: Modifier, season: at.romeserver.nativ.data.SeasonRef? = null,
     shuffleUnseen: Boolean = false, onShuffleMode: (Boolean) -> Unit = {},
     arrRemove: String? = null, onRemoveArr: (() -> Unit)? = null,
-    onAdminRefresh: (() -> Unit)? = null, onIdentify: (() -> Unit)? = null, inset: Dp = Rs.layout.pad,
+    onAdminRefresh: (() -> Unit)? = null, onIdentify: (() -> Unit)? = null, onEditMeta: (() -> Unit)? = null, inset: Dp = Rs.layout.pad,
 ) {
     var more by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var shuffleMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -1122,7 +1125,7 @@ private fun Actions(
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
         val removable = arrRemove != null && onRemoveArr != null
-        val adminItems = onAdminRefresh != null || onIdentify != null
+        val adminItems = onAdminRefresh != null || onIdentify != null || onEditMeta != null
         if ((series && season != null) || removable || adminItems) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
             androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
@@ -1137,6 +1140,7 @@ private fun Actions(
                 }
                 if (adminItems) {
                     if (series && season != null) androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
+                    onEditMeta?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Angaben bearbeiten …", Rs.type.body, Rs.colors.text) } }
                     onAdminRefresh?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Angaben aktualisieren", Rs.type.body, Rs.colors.text) } }
                     onIdentify?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Neu zuordnen …", Rs.type.body, Rs.colors.text) } }
                 }

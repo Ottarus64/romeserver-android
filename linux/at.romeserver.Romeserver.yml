@@ -6,6 +6,8 @@ runtime: org.freedesktop.Platform
 runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: romeserver
+# Achtung: Kommt hier ein Recht DAZU, sperrt Flatpak einmalig das Update aus der App heraus (nur die Softwareverwaltung
+# darf das dann) – also nur, wenn es wirklich nötig ist.
 finish-args:
   - --share=ipc
   - --share=network

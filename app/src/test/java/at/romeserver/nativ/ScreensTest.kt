@@ -847,5 +847,10 @@ class ScreensTest {
     @Test fun adminPluginsCat() = adminShot(18)
     @Test fun adminServer() = adminShot(19)
     @Test fun adminBackups() = adminShot(20)
+    @Test fun metaFilm() = adminShot(21)
+    @Test fun metaFolge() = adminShot(22)
+    @Test fun metaBild() = adminShot(23)
+    @Test fun metaPoster() = adminShot(24)
+    @Test fun metaSerie() = adminShot(25)
     private fun adminShot(i: Int) = adminScreens[i].let { (n, c) -> shot("${88 + i}-$n") { c() } }
 }

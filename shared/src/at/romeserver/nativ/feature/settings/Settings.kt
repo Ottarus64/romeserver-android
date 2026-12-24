@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.settings
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -401,7 +402,8 @@ fun SettingsContent(
         // Rechner: links die Bereiche, rechts der gewählte – ein Klick statt hin und zurück
         val shown = page ?: SettingsPage.LOOK
         Row(Modifier.fillMaxSize().background(c.bg).padding(horizontal = Rs.layout.pad - 14.dp), horizontalArrangement = Arrangement.Center) {
-            Column(Modifier.width(if (Rs.layout.railWide) 410.dp else 360.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
+            val left = rememberScrollState()
+            Column(Modifier.width(if (Rs.layout.railWide) 410.dp else 360.dp).fillMaxHeight().wheel(left).verticalScroll(left).padding(top = 16.dp, bottom = 32.dp)) {
                 Head("Einstellungen", back)
                 overview(shown)
             }
@@ -410,7 +412,8 @@ fun SettingsContent(
                 shown, Modifier.widthIn(max = 1080.dp).weight(1f, fill = false).fillMaxHeight(), label = "bereich",
                 transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
             ) { p ->
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 16.dp, bottom = 32.dp)) {
+                val right = rememberScrollState()
+                Column(Modifier.fillMaxSize().wheel(right).verticalScroll(right).padding(top = 16.dp, bottom = 32.dp)) {
                     Box(Modifier.height(42.dp).padding(start = 20.dp), contentAlignment = Alignment.CenterStart) { RsText(SettingsPage.title(p), Rs.type.sectionTitle, c.text) }
                     area(p)
                 }
@@ -1160,7 +1163,7 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
         when (u) {
             is UpdateState.Available, is UpdateState.Ready -> RsButton(if (u is UpdateState.Ready && at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Aktualisieren", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onStart)
             is UpdateState.Downloading -> RsButton("Abbrechen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCancel)
-            is UpdateState.Failed -> RsButton(if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
+            is UpdateState.Failed -> RsButton(u.action ?: if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
             UpdateState.Checking, is UpdateState.Installing -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = false, onClick = {})
             else -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCheck)
         }

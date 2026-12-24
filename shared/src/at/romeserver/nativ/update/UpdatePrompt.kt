@@ -72,7 +72,7 @@ fun UpdatePromptContent(u: UpdateState, onStart: () -> Unit, onCancel: () -> Uni
                     RsText(u.msg, Rs.type.cardSub.copy(fontSize = 14.sp), Status.bad, Modifier.padding(top = 18.dp), maxLines = 3)
                     Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         RsButton("Schließen", Modifier.weight(1f), primary = false, onClick = onClose)
-                        if (u.rel != null) RsButton("Erneut", Modifier.weight(1f), onClick = onStart)
+                        if (u.rel != null) RsButton(u.action ?: "Erneut", Modifier.weight(if (u.action != null) 1.7f else 1f), onClick = onStart)
                     }
                 }
                 else -> Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -46,6 +46,7 @@ class AppGraph(
     val admin = at.romeserver.nativ.data.AdminRepo(this)
     /** Plugins, Intro-Videos, Server-Einstellungen, Sicherungen */
     val server = at.romeserver.nativ.data.ServerRepo(this)
+    val meta = at.romeserver.nativ.data.MetaRepo(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
     /** was eine Benachrichtigung wert ist */

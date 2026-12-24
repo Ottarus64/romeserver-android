@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.person
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -131,8 +132,9 @@ fun PersonContent(hintName: String, hintImage: String?, st: PersonState, onCard:
     val born = p?.born ?: sp?.geboren?.let(::dayDe)
     val died = p?.died ?: sp?.gestorben?.let(::dayDe)
     val place = p?.place ?: sp?.ort
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), modifier = Modifier.fillMaxSize(),
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), state = grid, modifier = Modifier.fillMaxSize().wheel(grid),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),
     ) {

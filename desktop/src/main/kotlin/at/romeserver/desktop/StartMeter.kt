@@ -12,7 +12,8 @@ object StartMeter {
     private fun age() = System.currentTimeMillis() - ProcessHandle.current().info().startInstant().get().toEpochMilli()
 
     /** [tour]: danach von selbst Anfragen und Zufall öffnen (nur zum Messen) */
-    suspend fun run(graph: AppGraph, tour: Boolean = false) = coroutineScope {
+    suspend fun run(graph: AppGraph, tour: Boolean = false, scroll: Boolean = false) = coroutineScope {
+        if (scroll) { launch { scrolling(graph) }; return@coroutineScope }
         launch { graph.homeReady.first { it }; Timber.i("Start: Startseite bereit nach %d ms", age()) }
         launch {
             var on = false; var n = 0; var worst = 0L; var sum = 0L
@@ -32,5 +33,27 @@ object StartMeter {
             }
             Timber.i("Start: Abschnitt %d – %d Bilder/s, %d Hänger über 34 ms, längster %d ms", part + 1, (n / 2.5).toInt(), slow, worst)
         }
+    }
+
+    /** [scroll]: die Startseite wie mit dem Mausrad hinunter und wieder hinauf (erster Weg: alles neu, dann schon gesehen) */
+    private suspend fun scrolling(graph: AppGraph) = coroutineScope {
+        graph.homeReady.first { it }
+        kotlinx.coroutines.delay(2_500)
+        for ((name, dir) in listOf("hinunter, neu" to 1, "hinauf" to -1, "hinunter, bekannt" to 1, "hinauf 2" to -1)) {
+            val list = Ahead.lastPage ?: return@coroutineScope
+            val gaps = ArrayList<Float>(); Ahead.work.clear(); val where = ArrayList<String>();
+            val meter = launch { var last = withFrameNanos { it }; while (true) {
+                val now = withFrameNanos { it }; val g = (now - last) / 1e6f; gaps += g; last = now
+                if (g > 12) where += "%d+%d: %.0f".format(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset, g)
+            } }
+            // das Mausrad: alle 70 ms eine Raste (gut 110 Bildpunkte)
+            repeat(70) { Wheel.last?.add(dir * 114f); kotlinx.coroutines.delay(70) }
+            kotlinx.coroutines.delay(500); meter.cancel()
+            val sorted = gaps.sorted()
+            Timber.i("Scrollen %s: %d Bilder in %d ms, mittel %.1f, 99 %% unter %.1f, längstes %.1f ms; über 12 ms: %d, über 25 ms: %d; Vorausbau längster %.1f ms, über 5 ms: %d; Stelle %d", name, gaps.size, gaps.sum().toInt(), gaps.average(), sorted[(sorted.size * 0.99).toInt()], sorted.last(), gaps.count { it > 12 }, gaps.count { it > 25 }, (Ahead.work.maxOrNull() ?: 0L) / 1e6, Ahead.work.count { it > 5_000_000 }, list.firstVisibleItemIndex)
+            if (where.isNotEmpty()) Timber.i("Scrollen lang: %s", where.joinToString(" | "))
+            kotlinx.coroutines.delay(700)
+        }
+        Timber.i("Scrollen fertig")
     }
 }

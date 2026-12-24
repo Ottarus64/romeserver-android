@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.design.RsFont
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -133,7 +134,7 @@ fun SeerrCollectionContent(
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
         val pad = Rs.layout.pad
         val cols = at.romeserver.nativ.design.setCols(maxWidth - pad * 2)
-        androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             item(key = "hero") {
                 // Knopf und Beschreibung: breit im Kopf, am Handy darunter
                 val wide = Rs.layout.wide

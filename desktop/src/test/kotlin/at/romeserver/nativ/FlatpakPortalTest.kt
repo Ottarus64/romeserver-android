@@ -12,6 +12,6 @@ class FlatpakPortalTest {
     }
     @Test fun nichtsZuTun() = assertEquals(1, FlatpakPortal.parse("({'status': <uint32 1>},)").status)
     @Test fun fehlerMitHochkomma() = FlatpakPortal.parse("({'status': <uint32 3>, 'error': <'x.Failed'>, 'error_message': <\"Can't pull\">},)").let {
-        assertEquals(3, it.status); assertEquals("Can't pull", it.error)
+        assertEquals(3, it.status); assertEquals("Can't pull", it.error); assertEquals("x.Failed", it.kind)
     }
 }

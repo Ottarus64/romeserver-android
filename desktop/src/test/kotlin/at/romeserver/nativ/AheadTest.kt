@@ -38,10 +38,37 @@ class AheadTest {
                     items(40) { i -> built += i; Box(Modifier.fillMaxWidth().height(200.dp)) }
                 }
             }
-        }, done = { (built.maxOrNull() ?: 0) >= 7 })
+        }, done = { (built.maxOrNull() ?: 0) >= 15 })
         println("vorausgebaut: ${built.max()}")
-        assertTrue("nur bis ${built.max()}", built.max() >= 6)
-        assertTrue("zu viel: ${built.max()}", built.max() <= 12)
+        assertTrue("nur bis ${built.max()}", built.max() >= 14)
+        assertTrue("zu viel: ${built.max()}", built.max() <= 20)
+    }
+
+    /** eine Raste: gleitet weich aus, ohne Sprung, der ganze Weg kommt an; am Anfang der Seite bleibt sie stehen */
+    @Test fun mausradGleitet() {
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        val pos = ArrayList<Int>()
+        val queue = ConcurrentLinkedQueue<Runnable>()
+        val here = object : CoroutineDispatcher() { override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { queue += block } }
+        val scene = ImageComposeScene(800, 900, Density(1f), coroutineContext = here) {
+            at.romeserver.desktop.Ahead.Host {
+                LazyColumn(Modifier.fillMaxSize().then(at.romeserver.nativ.design.LocalWheel.current(list)), state = list) { items(60) { Box(Modifier.fillMaxWidth().height(200.dp)) } }
+            }
+        }
+        fun wheel(y: Float) = scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.geometry.Offset(400f, 400f), androidx.compose.ui.geometry.Offset(0f, y))
+        try {
+            for (i in 0 until 400) {
+                if (i == 10) wheel(3f)
+                if (i == 200) wheel(-9f)
+                while (true) (queue.poll() ?: break).run(); scene.render(i * 5_555_555L).close()
+                pos += list.firstVisibleItemIndex * 200 + list.firstVisibleItemScrollOffset
+            }
+        } finally { scene.close() }
+        val steps = pos.zipWithNext { a, b -> b - a }
+        assertEquals("ganzer Weg", 90f, pos[199].toFloat(), 1.5f)
+        assertTrue("kein Sprung: ${steps.max()}", steps.max() in 3..12)
+        assertTrue("läuft aus", steps.subList(10, 199).count { it > 0 } > 25)
+        assertEquals("oben ist Schluss", 0, pos.last())
     }
 
     @Test fun wechselWartetAufDasBild() {

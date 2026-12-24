@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.library
 
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.design.PickPill
 import androidx.compose.ui.unit.sp
 import at.romeserver.nativ.design.rsPressable
@@ -107,9 +108,10 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
     val shown = androidx.compose.runtime.remember(st.items, unseen, genre) { st.items.filter { (!unseen || !it.played) && (genre == null || genre in it.genres) } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
-        modifier = Modifier.fillMaxSize(),
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), state = grid,
+        modifier = Modifier.fillMaxSize().wheel(grid),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(15.dp), end = at.romeserver.nativ.design.gridPad(15.dp), top = top + 16.dp, bottom = bottom + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)),
         verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),

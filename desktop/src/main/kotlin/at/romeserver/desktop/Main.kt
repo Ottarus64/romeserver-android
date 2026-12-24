@@ -146,7 +146,7 @@ fun main(args: Array<String>) {
                 var was = true
                 nucleusWindow.focusFlow.collect { f -> if (f && !was) { graph.conn.onForeground(); graph.updater.check() }; was = f }
             }
-            if (debug) LaunchedEffect(Unit) { StartMeter.run(graph, tour = "--rundgang" in args) }
+            if (debug) LaunchedEffect(Unit) { StartMeter.run(graph, tour = "--rundgang" in args, scroll = "--scrollen" in args) }
             val d0 = androidx.compose.ui.platform.LocalDensity.current
             val d1 = if (d0.density > 1.01f) d0 else androidx.compose.ui.unit.Density(d0.density * screenBoost, d0.fontScale)
             androidx.compose.runtime.CompositionLocalProvider(

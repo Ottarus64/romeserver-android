@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.requests
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import kotlinx.coroutines.async
 import at.romeserver.nativ.design.Status
@@ -540,7 +541,7 @@ fun SeerrPageContent(
         )
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             if (wide) item(key = "hero") { head(posterTop) }
             else item(key = "hero") { at.romeserver.nativ.feature.detail.FitHero(fit, d?.tmdb?.toString(), info, frozen = ui.msg != null, hero = head) }
             if (d == null) {

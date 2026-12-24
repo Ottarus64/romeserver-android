@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -80,13 +81,14 @@ class DesktopUpdater(override val current: String, private val platform: Desktop
     override fun start() {
         val s = _state.value
         if (s is UpdateState.Ready) { restart(); return }
+        if (s is UpdateState.Failed && s.action != null) { platform.openUrl(STORE); return }
         val rel = (s as? UpdateState.Available)?.rel ?: (s as? UpdateState.Failed)?.rel ?: latest ?: return check(true)
         if (!flatpak) { platform.openUrl(PAGE); return }
         job?.cancel()
         _state.value = UpdateState.Downloading(rel, 0f)
         job = scope.launch {
             val ok = runCatching { portalUpdate(rel) { !isActive } }.onFailure { Timber.w(it, "Flatpak-Update") }.getOrDefault(false)
-            if (!ok && isActive && _state.value is UpdateState.Downloading) _state.value = UpdateState.Failed("Aktualisieren ging nicht – bitte in der Softwareverwaltung aktualisieren", rel)
+            if (!ok && isActive && _state.value is UpdateState.Downloading) _state.value = viaStore("Aktualisieren ging hier nicht. In der Softwareverwaltung klappt es.", rel)
         }
     }
 
@@ -98,34 +100,38 @@ class DesktopUpdater(override val current: String, private val platform: Desktop
                 0 -> if (!stop()) _state.value = UpdateState.Downloading(rel, p.percent / 100f)
                 // 1 = schon geladen (z. B. von der Softwareverwaltung): dann fehlt nur der Neustart
                 1, 2 -> { _state.value = UpdateState.Ready(rel); done = true }
-                else -> { Timber.w("Flatpak-Update: %s", p.error ?: "ohne Angabe"); _state.value = UpdateState.Failed(p.error ?: "Aktualisieren fehlgeschlagen", rel); done = true }
+                else -> { Timber.w("Flatpak-Update: %s", p.error ?: "ohne Angabe"); _state.value = failed(p, rel); done = true }
             }
         }
         return done
     }
 
-    /** neue Version starten (Portal „Spawn“ mit „neueste Version“) und diese beenden */
+    private fun viaStore(msg: String, rel: Release) = UpdateState.Failed(msg, rel, action = "Softwareverwaltung öffnen")
+
+    /** Flatpak erlaubt einer App kein Update, das ihr neue Rechte gibt – das darf nur die Softwareverwaltung */
+    private fun failed(p: FlatpakPortal.Progress, rel: Release): UpdateState =
+        if (p.kind?.endsWith("NotSupported") == true) viaStore("Diese Version braucht neue Rechte. Bitte einmal in der Softwareverwaltung aktualisieren.", rel)
+        else viaStore(p.error ?: "Aktualisieren fehlgeschlagen", rel)
+
+    /**
+     * Neue Version starten und diese beenden. `flatpak-spawn` gehört zur Flatpak-Laufzeit und reicht die Ein- und
+     * Ausgabekanäle mit; ohne sie lehnt Flatpak den Start ab (ein Aufruf über gdbus kann das nicht).
+     */
     private fun restart() {
         val s = _state.value as? UpdateState.Ready ?: return
         _state.value = UpdateState.Installing(s.rel)
         scope.launch {
-            val ok = gdbus(
-                "--dest", "org.freedesktop.portal.Flatpak", "--object-path", "/org/freedesktop/portal/Flatpak",
-                "--method", "org.freedesktop.portal.Flatpak.Spawn", "b'/'", "[b'romeserver']", "{}", "{}", "uint32 4", "{}",
-            ) != null
-            if (ok) {
-                platform.flushPrefs()
-                kotlin.system.exitProcess(0)
-            } else _state.value = UpdateState.Failed("Bitte die App neu starten", s.rel)
+            platform.flushPrefs()
+            val ok = runCatching {
+                // voller Pfad: das Portal startet mit dem Suchpfad des Systems, dort fehlt /app/bin
+                val p = ProcessBuilder("flatpak-spawn", "--latest-version", "/app/bin/romeserver")
+                    .redirectInput(File("/dev/null")).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                // läuft nach kurzer Zeit noch = gestartet (bei einem Fehler endet der Aufruf sofort)
+                !p.waitFor(1500, TimeUnit.MILLISECONDS)
+            }.onFailure { Timber.w(it, "Neustart") }.getOrDefault(false)
+            if (ok) kotlin.system.exitProcess(0) else _state.value = UpdateState.Failed("Die neue Version ist installiert. Bitte schließ die App und öffne sie neu.")
         }
     }
-
-    private fun gdbus(vararg args: String): String? = runCatching {
-        val p = ProcessBuilder(listOf("gdbus", "call", "--session") + args).redirectErrorStream(true).start()
-        if (!p.waitFor(20, TimeUnit.SECONDS)) { p.destroy(); return null }
-        val out = p.inputStream.bufferedReader().readText()
-        if (p.exitValue() != 0) { Timber.w("gdbus: %s", out.take(300)); null } else out
-    }.getOrNull()
 
     override fun cancel() {
         job?.cancel()
@@ -137,6 +143,8 @@ class DesktopUpdater(override val current: String, private val platform: Desktop
     companion object {
         const val PAGE = "https://ottarus64.github.io/romeserver-android/"
         const val LATEST = PAGE + "latest.json"
+        /** öffnet die Seite der App in Bazaar, GNOME Software oder Discover */
+        const val STORE = "appstream:at.romeserver.Romeserver"
 
         /** „2.1.10“ neuer als „2.1.9“ (Zahl für Zahl) */
         fun newer(a: String, b: String): Boolean {

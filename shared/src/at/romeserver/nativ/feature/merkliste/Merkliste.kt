@@ -1,5 +1,6 @@
 package at.romeserver.nativ.feature.merkliste
 
+import at.romeserver.nativ.design.wheel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,10 +102,12 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val haptic = LocalHapticFeedback.current
     val shown = st.shown
+    val grid = rememberLazyGridState()
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
-        state = rememberLazyGridState(),
-        modifier = Modifier.fillMaxSize(),
+        // am Rechner eine Spur kleiner als in der Bibliothek: mehr auf einen Blick
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(if (Rs.layout.wide) 92.dp else 108.dp)),
+        state = grid,
+        modifier = Modifier.fillMaxSize().wheel(grid),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(16.dp), end = at.romeserver.nativ.design.gridPad(16.dp), top = top + 8.dp, bottom = bottom + BarSpace + 16.dp),
         horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(10.dp)),
         verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(16.dp)),
