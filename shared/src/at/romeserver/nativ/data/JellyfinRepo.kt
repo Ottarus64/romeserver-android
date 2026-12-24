@@ -307,7 +307,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     }
 
     /** Startseite: Spotlight und alle Reihen gleichzeitig laden; eine fehlende Reihe hält die anderen nicht auf */
-    suspend fun home(s: Session, rows: List<String>, prefs: Prefs, withSpotlight: Boolean = true): HomeData = withContext(Dispatchers.IO) {
+    suspend fun home(s: Session, rows: List<String>, prefs: Prefs, withSpotlight: Boolean = true, onPart: ((HomeData) -> Unit)? = null): HomeData = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         val fields = listOf(ItemFields.PRIMARY_IMAGE_ASPECT_RATIO, ItemFields.CHILD_COUNT)
@@ -359,6 +359,11 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                         }
                     }.onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) { fails.incrementAndGet(); if (firstErr == null) firstErr = e } }.getOrNull()
                 }
+            }
+            // von oben nach unten zeigen, was schon da ist – die langsamste Reihe hält nicht die ganze Seite auf
+            if (onPart != null) {
+                val top = spot.await(); val done = ArrayList<HomeSection>()
+                rows.forEach { k -> jobs[k]?.await()?.takeIf { it.cards.isNotEmpty() }?.let { done += it; onPart(HomeData(top, done.toList())) } }
             }
             val out = HomeData(
                 spotlight = spot.await(),

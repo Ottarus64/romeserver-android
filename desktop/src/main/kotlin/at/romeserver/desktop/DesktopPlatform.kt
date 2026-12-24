@@ -2,6 +2,7 @@ package at.romeserver.desktop
 
 import at.romeserver.nativ.platform.Platform
 import at.romeserver.nativ.platform.Prefs
+import at.romeserver.nativ.platform.Timber
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -18,8 +19,6 @@ import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -90,7 +89,7 @@ class DesktopPlatform(override val appVersion: String, override val versionCode:
     /** über xdg-open (im Flatpak geht das über das Portal an den Standard-Browser) */
     override fun openUrl(url: String) {
         runCatching { ProcessBuilder("xdg-open", url).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start() }
-            .onFailure { runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) } }
+            .onFailure { Timber.w("xdg-open: $it") }
     }
 
     override suspend fun pickFile(mime: String, extensions: List<String>): Pair<String, ByteArray>? =
@@ -98,13 +97,13 @@ class DesktopPlatform(override val appVersion: String, override val versionCode:
 
     /** Linux hat kein Teilen-Menü: Text in die Zwischenablage, Datei (falls da) im Dateimanager zeigen */
     override fun shareText(subject: String, text: String, file: File?) {
-        runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
+        runCatching { DesktopWindow.copy(text) }
         file?.let { openUrl(it.toURI().toString()) }
     }
 
     override val displayHdr: String get() = "keins"
 
-    /** Fehlerbericht: Kopf + Protokoll als Datei in „Downloads“, Inhalt zusätzlich in der Zwischenablage, Datei öffnen */
+    /** Fehlerbericht: Kopf + Protokoll als Datei im eigenen Ordner der App, Inhalt zusätzlich in der Zwischenablage, Datei öffnen */
     override fun report(head: List<Pair<String, String>>) {
         val all = listOf(
             "App" to "$appVersion (Linux)",
@@ -117,7 +116,8 @@ class DesktopPlatform(override val appVersion: String, override val versionCode:
             append('\n')
             append(DesktopLog.dump())
         }
-        val dir = downloadDir()
+        // eigener Ordner: so braucht die App keinen Zugriff auf Dateien des Benutzers
+        val dir = File(filesDir, "berichte").apply { mkdirs() }
         val f = File(dir, "Romeserver-Bericht-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")) + ".txt")
         runCatching { f.writeText(text) }
         shareText("Romeserver-Fehlerbericht", text, f.takeIf { it.exists() })
@@ -126,14 +126,4 @@ class DesktopPlatform(override val appVersion: String, override val versionCode:
     private fun osName(): String = runCatching {
         File("/etc/os-release").readLines().firstOrNull { it.startsWith("PRETTY_NAME=") }?.substringAfter('=')?.trim('"')
     }.getOrNull() ?: System.getProperty("os.name")
-
-    /** Downloads-Ordner des Benutzers (xdg-user-dirs), sonst ~/Downloads */
-    private fun downloadDir(): File {
-        val home = System.getProperty("user.home")
-        val fromCfg = runCatching {
-            File(System.getenv("XDG_CONFIG_HOME") ?: "$home/.config", "user-dirs.dirs").readLines()
-                .firstOrNull { it.startsWith("XDG_DOWNLOAD_DIR=") }?.substringAfter('=')?.trim('"')?.replace("\$HOME", home)
-        }.getOrNull()
-        return File(fromCfg ?: "$home/Downloads").takeIf { it.isDirectory } ?: File(home)
-    }
 }

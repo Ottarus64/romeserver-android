@@ -8,7 +8,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Dateien wählen mit dem Dialog des Systems: über das XDG-Portal (GNOME, KDE, Cinnamon … und im Flatpak der einzige
- * saubere Weg), sonst zenity/kdialog, zuletzt der Java-Dialog. Gibt Name und Inhalt zurück.
+ * saubere Weg), sonst zenity/kdialog. Gibt Name und Inhalt zurück.
  */
 object FileChooser {
     suspend fun pick(extensions: List<String>, multiple: Boolean, title: String = "Datei wählen"): List<Pair<String, ByteArray>> =
@@ -18,7 +18,7 @@ object FileChooser {
 
     /** nur die Dateien selbst (für Großes, das man nicht in den Speicher liest) */
     suspend fun files(extensions: List<String>, multiple: Boolean, title: String): List<File> =
-        withContext(Dispatchers.IO) { portal(extensions, multiple, title) ?: tool(extensions, multiple, title) ?: swing(extensions, multiple, title) }
+        withContext(Dispatchers.IO) { portal(extensions, multiple, title) ?: tool(extensions, multiple, title) ?: emptyList() }
 
     /** null = Portal nicht da (dann der nächste Weg); leer = abgebrochen */
     private fun portal(ext: List<String>, multiple: Boolean, title: String): List<File>? =
@@ -74,20 +74,5 @@ object FileChooser {
             return out.lines().filter { it.isNotBlank() }.map { File(it.trim()) }
         }
         return null
-    }
-
-    private fun swing(ext: List<String>, multiple: Boolean, title: String): List<File> {
-        var res: List<File> = emptyList()
-        javax.swing.SwingUtilities.invokeAndWait {
-            val fc = javax.swing.JFileChooser().apply {
-                dialogTitle = title
-                isMultiSelectionEnabled = multiple
-                if (ext.isNotEmpty()) fileFilter = javax.swing.filechooser.FileNameExtensionFilter(ext.joinToString(), *ext.toTypedArray())
-            }
-            if (fc.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
-                res = if (multiple) fc.selectedFiles.toList() else listOfNotNull(fc.selectedFile)
-            }
-        }
-        return res
     }
 }

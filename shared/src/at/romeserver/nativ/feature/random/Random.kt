@@ -3,7 +3,6 @@ package at.romeserver.nativ.feature.random
 import at.romeserver.nativ.design.PickPill
 import androidx.compose.foundation.layout.widthIn
 import kotlinx.coroutines.ensureActive
-import at.romeserver.nativ.design.sheetBox
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -52,6 +51,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.runtime.Composable
@@ -97,6 +97,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.zIndex
 
 /*
  * Zufall – ein Blatt von unten, alles auf einen Blick: oben die Auswahl als kleine Knöpfe, in der Mitte die Bühne mit den
@@ -127,6 +130,8 @@ class RandomState(private val graph: AppGraph) {
     private var pool = emptyList<RandomItem>()
     private val seen = HashSet<String>()
     private var look: kotlinx.coroutines.Job? = null
+    /** Breite des mittleren Posters in Bildpunkten: genau so groß wird entpackt (0 = noch unbekannt, dann volle Größe) */
+    var posterPx = 0
 
     private fun read(): RandomPrefs {
         val p = graph.prefs
@@ -181,14 +186,22 @@ class RandomState(private val graph: AppGraph) {
             val u = l.map { it.posterUrl }
             // die Mitte zuerst, dann nach außen – bei wenigen Titeln bleiben die Ränder leer
             ui = ui.copy(count = n, strip = listOf(u.getOrNull(3), u.getOrNull(1), u.getOrNull(0), u.getOrNull(2), u.getOrNull(4)), hit = 2, roll = 0)
+            // Rechner: auch die übrigen schon holen – „Würfeln“ läuft dann ohne Wartezeit los
+            if (graph.platform.isDesktop) load(u.filterNotNull().drop(5), 10_000)
         }
     }
 
     /** Poster vorab laden, damit die Walze nicht mit leeren Kacheln läuft (höchstens kurz warten) */
-    private suspend fun load(urls: List<String>, ms: Long) {
+    private suspend fun load(urls: List<String>, ms: Long, backdrop: String? = null) {
         withTimeoutOrNull(ms) {
             kotlinx.coroutines.coroutineScope {
-                urls.map { u -> async { runCatching { coil3.SingletonImageLoader.get(graph.platform.coil).execute(coil3.request.ImageRequest.Builder(graph.platform.coil).data(u).build()) } } }.awaitAll()
+                (urls + listOfNotNull(backdrop)).map { u ->
+                    async {
+                        val b = coil3.request.ImageRequest.Builder(graph.platform.coil).data(u)
+                        if (graph.platform.isDesktop && posterPx > 0 && u != backdrop) b.size(posterPx, posterPx * 3 / 2).scale(coil3.size.Scale.FILL)
+                        runCatching { coil3.SingletonImageLoader.get(graph.platform.coil).execute(b.build()) }
+                    }
+                }.awaitAll()
             }
         }
     }
@@ -211,7 +224,7 @@ class RandomState(private val graph: AppGraph) {
             pool = left - pick
             seen += pick.id
             val urls = (left.filter { it.id != pick.id }.mapNotNull { it.posterUrl } + ui.strip.filterNotNull()).filter { it != pick.posterUrl }.distinct().take(8)
-            load(listOfNotNull(pick.posterUrl, pick.backdropUrl) + urls, 600)
+            load(listOfNotNull(pick.posterUrl) + urls, 600, pick.backdropUrl)
             val (strip, hit) = stripOf(ui.strip.drop(ui.hit - 2).take(5), urls, pick.posterUrl)
             ui = ui.copy(busy = false, count = n ?: ui.count, pick = pick, strip = strip, hit = hit, roll = ui.roll + 1)
         }
@@ -257,8 +270,11 @@ fun RandomContent(
     onPlay: (RandomItem) -> Unit,
     onDetails: (RandomItem) -> Unit,
     onClose: () -> Unit,
+    /** Breite des mittleren Posters in Bildpunkten (nur breit) */
+    onStage: (Int) -> Unit = {},
 ) {
     val c = Rs.colors
+    val wide = Rs.layout.wide
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val scroll = rememberScrollState()
@@ -290,10 +306,11 @@ fun RandomContent(
     // Würfel über der Mitte, solange nichts gezogen ist – beim Start der Walze geht er weg
     val veil by animateFloatAsState(if (pick == null) 1f else 0f, tween(260), label = "schleier")
 
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = if (wide) Alignment.Center else Alignment.BottomCenter) {
         Box(
-            Modifier.sheetBox(780.dp).fillMaxWidth()
-                .heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - if (Rs.layout.wide) 76.dp else 12.dp)
+            // am Rechner fast das ganze Fenster: die Poster sind das Thema
+            (if (wide) Modifier.padding(28.dp).widthIn(max = 1760.dp).fillMaxSize().clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}
+            else Modifier.fillMaxWidth().heightIn(max = at.romeserver.nativ.platform.screenDp().height - top - 12.dp))
                 .graphicsLayer { translationY = drop.value }
                 .shadow(24.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(shape).background(c.bg)
@@ -323,17 +340,18 @@ fun RandomContent(
                 },
         ) {
             // Szenenbild des Treffers füllt den oberen Teil des Blatts und läuft weich in den Grund
-            if (pick?.backdropUrl != null) Box(Modifier.fillMaxWidth().height(470.dp).graphicsLayer { alpha = 0.5f * (if (ui.roll == 0) 1f else shown.value) }) {
+            if (pick?.backdropUrl != null) Box((if (wide) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(470.dp)).graphicsLayer { alpha = (if (wide) 0.62f else 0.5f) * (if (ui.roll == 0) 1f else shown.value) }) {
                 RsImage(pick.backdropUrl, Modifier.fillMaxSize(), ground = false)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.55f), 0.35f to c.bg.copy(alpha = 0.15f), 1f to c.bg)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to c.bg.copy(alpha = 0.55f), 0.35f to c.bg.copy(alpha = 0.15f), (if (wide) 0.86f else 1f) to c.bg.copy(alpha = if (wide) 0.9f else 1f), 1f to c.bg)))
             }
-            Column(Modifier.verticalScroll(scroll).padding(bottom = bottom + 20.dp)) {
+            if (wide) WideBody(ui, { pos.value }, landed, done, { pulse.value }, { glow.value }, { veil }, { if (ui.roll == 0) 1f else shown.value }, onPrefs, onRoll, onPlay, onDetails, onClose, onStage)
+            else Column(Modifier.verticalScroll(scroll).padding(bottom = bottom + 20.dp)) {
                 Box(Modifier.fillMaxWidth().height(24.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
                 }
                 Header(ui)
                 Filters(ui, onPrefs)
-                Stage(ui, pos.value, landed, pulse.value, glow.value, veil, onRoll)
+                Stage(ui, { pos.value }, landed, { pulse.value }, { glow.value }, { veil }, onRoll)
                 // feste Höhe: das Blatt springt nicht, egal wie lang der Text ist
                 Box(Modifier.fillMaxWidth().height(152.dp).padding(horizontal = 24.dp), contentAlignment = Alignment.TopCenter) {
                     if (pick != null) Info(pick, Modifier.graphicsLayer { val v = if (ui.roll == 0) 1f else shown.value; alpha = v; translationY = (1f - v) * 6.dp.toPx() })
@@ -385,10 +403,17 @@ private fun Filters(ui: RandomUi, onPrefs: (RandomPrefs) -> Unit) {
 
 /** Bühne: die Poster nebeneinander, das mittlere groß; während des Wurfs laufen sie durch */
 @Composable
-private fun Stage(ui: RandomUi, pos: Float, landed: Boolean, pulse: Float, glow: Float, veil: Float, onRoll: () -> Unit) {
+private fun Stage(
+    ui: RandomUi, pos: () -> Float, landed: Boolean, pulse: () -> Float, glow: () -> Float, veil: () -> Float, onRoll: () -> Unit,
+    modifier: Modifier = Modifier.padding(top = 6.dp), onStage: (Int) -> Unit = {},
+) {
     val c = Rs.colors
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        val tw = min(maxWidth.value * 0.44f, 184f).dp
+    val wide = Rs.layout.wide
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        // breit: so hoch, wie das Fenster hergibt
+        val tw = (if (wide) min((maxHeight.value - 40f) / 1.5f, maxWidth.value * 0.26f).coerceAtLeast(120f) else min(maxWidth.value * 0.44f, 184f)).dp
+        val px = with(LocalDensity.current) { tw.roundToPx() }
+        LaunchedEffect(px) { onStage(px) }
         val h = tw * 1.5f
         val center = maxWidth / 2
         Box(
@@ -400,19 +425,22 @@ private fun Stage(ui: RandomUi, pos: Float, landed: Boolean, pulse: Float, glow:
                     drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.16f to Color.Black, 0.84f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 },
         ) {
-            val step = tw * 1.1f
+            // breit: bei flachem Fenster rücken die Poster auseinander, damit die Ränder nicht leer bleiben
+            val step = if (wide) ((center - tw * 0.4f) / 2).coerceIn(tw * 1.08f, tw * 1.3f) else tw * 1.1f
+            // nur wenn das nächste Poster in die Mitte rückt, ändert sich der Aufbau – das Gleiten selbst ist reines Zeichnen
+            val mid by remember(ui.roll) { androidx.compose.runtime.derivedStateOf { pos().roundToInt() } }
             // von außen nach innen zeichnen: die Mitte liegt oben
-            ui.strip.indices.filter { abs(it - pos) <= 2.6f }.sortedByDescending { abs(it - pos) }.forEach { i ->
+            ui.strip.indices.filter { abs(it - mid) <= 3 }.forEach { i ->
                 val u = ui.strip[i]
-                val d = i - pos
-                val near = min(abs(d), 1.4f)
                 val hit = i == ui.hit && landed && ui.pick != null
                 if (u == null && !hit) return@forEach
                 androidx.compose.runtime.key(i) {
                     Box(
-                        Modifier.offset(x = center - tw / 2 + step * d, y = 18.dp).width(tw).height(h)
+                        Modifier.zIndex(-abs(i - mid).toFloat()).offset(x = center - tw / 2, y = 18.dp).width(tw).height(h)
                             .graphicsLayer {
-                                val s = (1f - near * 0.17f) * (if (hit) pulse else 1f)
+                                val d = i - pos()
+                                translationX = step.toPx() * d
+                                val s = (1f - min(abs(d), 1.4f) * (if (wide) 0.09f else 0.17f)) * (if (hit) pulse() else 1f)
                                 scaleX = s; scaleY = s
                                 alpha = 1f - min(abs(d), 1f) * 0.55f
                             },
@@ -421,13 +449,13 @@ private fun Stage(ui: RandomUi, pos: Float, landed: Boolean, pulse: Float, glow:
                             RsImage(u, Modifier.fillMaxSize())
                             if (u == null) RsText(ui.pick?.title.orEmpty(), Rs.type.button, c.text, Modifier.align(Alignment.Center).padding(12.dp), maxLines = 4, align = TextAlign.Center)
                         }
-                        if (hit && glow > 0f) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow }.border(2.dp, c.accent, RoundedCornerShape(14.dp)))
+                        if (hit) Box(Modifier.fillMaxSize().graphicsLayer { alpha = glow() }.border(2.dp, c.accent, RoundedCornerShape(14.dp)))
                     }
                 }
             }
             // noch nichts gezogen: die Mitte ist verdeckt, der Würfel lädt zum Antippen ein
-            if (veil > 0f && ui.count != 0) Box(
-                Modifier.offset(x = center - tw / 2, y = 18.dp).width(tw).height(h).graphicsLayer { alpha = veil }.clip(RoundedCornerShape(14.dp))
+            if (ui.count != 0 && (ui.pick == null || !landed)) Box(
+                Modifier.zIndex(1f).offset(x = center - tw / 2, y = 18.dp).width(tw).height(h).graphicsLayer { alpha = veil() }.clip(RoundedCornerShape(14.dp))
                     .background(c.surface.copy(alpha = 0.86f)).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).rsPressable { if (ui.pick == null) onRoll() },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Rounded.Casino, "Würfeln", tint = c.accentText, modifier = Modifier.size(64.dp)) }
@@ -450,12 +478,49 @@ private fun Hint(ui: RandomUi, modifier: Modifier, onReset: () -> Unit) {
     }
 }
 
+/**
+ * Aufbau am Rechner: oben Name, Auswahl und Schließen, in der Mitte die Walze so groß wie möglich, unten Angaben und
+ * Knöpfe. Nichts scrollt, nichts springt – jede Zone hat ihren festen Platz.
+ */
+@Composable
+private fun WideBody(
+    ui: RandomUi, pos: () -> Float, landed: Boolean, done: Boolean, pulse: () -> Float, glow: () -> Float, veil: () -> Float, shown: () -> Float,
+    onPrefs: (RandomPrefs) -> Unit, onRoll: () -> Unit, onPlay: (RandomItem) -> Unit, onDetails: (RandomItem) -> Unit, onClose: () -> Unit, onStage: (Int) -> Unit,
+) {
+    val c = Rs.colors
+    val pick = ui.pick
+    Column(Modifier.fillMaxSize().padding(top = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText("Zufall", Rs.type.pageTitle, c.text)
+            AnimatedContent(ui.count, Modifier.padding(start = 16.dp, top = 6.dp).weight(1f), transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) }, label = "zahl") { n ->
+                RsText(when (n) { null -> " "; 1 -> "1 Titel passt"; else -> "$n Titel passen" }, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim)
+            }
+            at.romeserver.nativ.design.HeaderCircle(onClose) { Icon(Icons.Rounded.Close, "Schließen", tint = Color.White, modifier = Modifier.size(22.dp)) }
+        }
+        Box(Modifier.padding(start = 10.dp, end = 10.dp, top = 14.dp)) { Filters(ui, onPrefs) }
+        Stage(ui, pos, landed, pulse, glow, veil, onRoll, Modifier.weight(1f).padding(top = 8.dp), onStage)
+        Box(Modifier.fillMaxWidth().height(176.dp).padding(horizontal = 40.dp), contentAlignment = Alignment.TopCenter) {
+            if (pick != null) Info(pick, Modifier.graphicsLayer { val v = shown(); alpha = v; translationY = (1f - v) * 6.dp.toPx() })
+            else Hint(ui, Modifier.graphicsLayer { alpha = veil() }) { onPrefs(RandomPrefs(src = "lib")) }
+        }
+        AnimatedContent(pick != null, Modifier.widthIn(max = 560.dp), transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(140)) }, label = "knöpfe") { has ->
+            if (!has) BigButton(Icons.Rounded.Casino, "Würfeln", busy = ui.busy || ui.count == 0, shake = ui.busy, onClick = onRoll)
+            else Row(Modifier.graphicsLayer { alpha = if (done) 1f else 0.45f }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                BigButton(Icons.Rounded.PlayArrow, "Abspielen", Modifier.weight(1f)) { if (done) pick?.let(onPlay) }
+                at.romeserver.nativ.design.CircleButton(Icons.Outlined.Info, "Details", size = 52.dp) { if (done) pick?.let(onDetails) }
+                at.romeserver.nativ.design.CircleButton(Icons.Rounded.Casino, "Nochmal würfeln", size = 52.dp) { if (done) onRoll() }
+            }
+        }
+    }
+}
+
 /** Titel, Infozeile, Genres, zwei Zeilen Text */
 @Composable
 private fun Info(it: RandomItem, modifier: Modifier) {
     val c = Rs.colors
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        RsText(it.title, Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 27.sp), c.text, Modifier.padding(top = 8.dp), align = TextAlign.Center)
+        val big = Rs.layout.wide
+        RsText(it.title, Rs.type.sectionTitle.copy(fontSize = if (big) 30.sp else 22.sp, lineHeight = if (big) 35.sp else 27.sp), c.text, Modifier.padding(top = 8.dp), align = TextAlign.Center)
         Row(Modifier.padding(top = 5.dp).height(20.dp), verticalAlignment = Alignment.CenterVertically) {
             val meta = Rs.type.body.copy(fontSize = 14.sp, lineHeight = 18.sp)
             val parts = ArrayList<@Composable () -> Unit>()
@@ -474,7 +539,7 @@ private fun Info(it: RandomItem, modifier: Modifier) {
             parts.forEachIndexed { i, p -> if (i > 0) RsText("  ·  ", meta, c.textDim); p() }
         }
         if (it.genres.isNotEmpty()) RsText(it.genres.joinToString(" • "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.accentText, Modifier.padding(top = 5.dp))
-        it.overview?.let { o -> RsText(o, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, Modifier.padding(top = 9.dp).widthIn(max = 560.dp), maxLines = 2, align = TextAlign.Center) }
+        it.overview?.let { o -> RsText(o, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, Modifier.padding(top = 9.dp).widthIn(max = if (big) 820.dp else 560.dp), maxLines = 2, align = TextAlign.Center) }
     }
 }
 

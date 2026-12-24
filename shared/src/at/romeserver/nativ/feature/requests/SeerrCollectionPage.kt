@@ -126,7 +126,7 @@ fun SeerrCollectionContent(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val posterTop = at.romeserver.nativ.feature.detail.detailPosterTop(screenH)
-    val list = rememberLazyListState()
+    val list = at.romeserver.nativ.design.pageListState()
     val parts = d?.teile.orEmpty()
     val have = parts.count { it.status == "verfuegbar" }
     val free = parts.filter { it.status.isEmpty() }

@@ -41,6 +41,12 @@ jobs:
           gpg --export "$ID" | base64 -w0 > "$RUNNER_TEMP/pub.b64"
           { echo "id=$ID"; echo "home=$GNUPGHOME"; echo "ok=1"; } >> "$GITHUB_OUTPUT"
 
+      # Java 25 nur als mitgelieferte Laufzeit der App (kann den Start vorberechnen); gebaut wird mit der Fassung darunter
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -56,6 +62,7 @@ jobs:
 
       - name: App bauen (mit eigener Java-Laufzeit)
         run: |
+          export RS_RUNTIME_JDK="$JAVA_HOME_25_X64"
           ./gradlew --no-daemon :desktop:createDistributable
           tar -C desktop/build/compose/binaries/main/app -czf linux/romeserver-dist.tar.gz romeserver
           sed -i "s/@VERSION@/$RS_VERSION/g; s/@DATE@/$RS_DATE/g" linux/romeserver.sh linux/at.romeserver.Romeserver.metainfo.xml

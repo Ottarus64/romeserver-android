@@ -27,8 +27,10 @@ jellyfin-media3-ffmpeg = "1.9.0+1"
 timber = "5.0.1"
 slf4j-timber = "0.0.4"
 
-# Linux (Compose Desktop): gleiche Compose-Fassung wie Android (1.12), Lebenszyklus wie androidx 2.11
-compose-multiplatform = "1.12.2"
+# Linux (Compose Desktop; Nucleus verlangt 1.13), Lebenszyklus wie androidx 2.11
+compose-multiplatform = "1.13.0"
+# Fenster ohne Javas altes Fenstersystem: zeichnet direkt über Wayland (sonst X11), mit den Rahmen des Desktops
+nucleus = "3.0.9"
 jb-lifecycle = "2.11.0"
 jb-material-icons = "1.7.3"
 jna = "5.19.1"
@@ -89,6 +91,7 @@ jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 lwjgl = { module = "org.lwjgl:lwjgl", version.ref = "lwjgl" }
 lwjgl-egl = { module = "org.lwjgl:lwjgl-egl", version.ref = "lwjgl" }
 lwjgl-opengl = { module = "org.lwjgl:lwjgl-opengl", version.ref = "lwjgl" }
+nucleus-application = { module = "dev.nucleusframework:nucleus.nucleus-application", version.ref = "nucleus" }
 
 [bundles]
 compose = ["compose-runtime", "compose-ui", "compose-ui-tooling-preview", "compose-animation", "compose-foundation", "compose-material", "compose-material-icons"]

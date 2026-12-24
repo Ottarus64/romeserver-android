@@ -517,7 +517,7 @@ fun CastRow(title: String, people: List<PersonCard>, onPerson: (PersonCard) -> U
     val w = if (Rs.layout.wide) 190.dp else 160.dp
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title)
-        val castState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val castState = at.romeserver.nativ.design.rowListState()
         at.romeserver.nativ.design.HoverRow(castState, arrowY = w * 0.75f) {
         LazyRow(state = castState, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             items(people.distinctBy { it.id + (it.role ?: "") }, key = { it.id + (it.role ?: "") }) { p ->

@@ -146,7 +146,9 @@ val LocalWarm = androidx.compose.runtime.staticCompositionLocalOf<(MediaCard) ->
 @Composable
 private fun WarmWhenSeen(card: MediaCard) {
     val warm = LocalWarm.current
-    androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(900); warm(card) }
+    // am Rechner bereitet schon die Maus darüber vor – hier nur nachrangig, sonst laden beim Start Dutzende Seiten auf einmal
+    val wait = if (Rs.layout.wide) 2_500L else 900L
+    androidx.compose.runtime.LaunchedEffect(card.id) { kotlinx.coroutines.delay(wait); warm(card) }
 }
 
 /** Abspielen vorbereiten (Spotlight) – Root setzt es */
@@ -174,6 +176,9 @@ fun RsText(
 
 /** TMDB-Bilder für den Rechner eine Stufe größer (Server liefert Handygrößen) */
 fun sharpUrl(u: String?): String? = u?.replace(SMALL_POSTER, "/w500/")?.replace("/w780/", "/w1280/")
+/** TMDB-Bild über die ganze Breite: 1920 statt 1280 Bildpunkte (nur dafür, die Dateien sind fast dreimal so groß) */
+fun heroUrl(u: String?): String? = u?.replace(BIG, "/w1920_and_h1080_multi_faces/")
+private val BIG = Regex("/w(780|1280)/")
 private val SMALL_POSTER = Regex("/w(92|154|185|342)/")
 
 /** Rechner: beim Zeichnen mitteln statt Bildpunkte auszulassen – sonst wirken verkleinerte Bilder und Schriftzüge zackig */
@@ -183,10 +188,11 @@ fun imageQuality(): androidx.compose.ui.graphics.FilterQuality =
 
 /** Bild mit ruhigem Platzhalter (Fläche in Kartenfarbe), weich eingeblendet */
 @Composable
-fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true) {
+fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true, soft: Boolean = false, onReady: (() -> Unit)? = null) {
     val c = Rs.colors
     @Suppress("NAME_SHADOWING") val url = if (Rs.layout.wide) sharpUrl(url) else url
-    val quality = imageQuality()
+    // [soft]: kleine Originale (Standbilder) werden vergrößert – weiche Kurve statt sichtbarer Kästchen
+    val quality = if (soft) androidx.compose.ui.graphics.FilterQuality.High else imageQuality()
     val ctx = LocalPlatformContext.current
     // Offline gescheiterte Bilder nach dem Wiederverbinden still neu laden (die anderen bleiben unberührt)
     val epoch = LocalNetEpoch.current
@@ -210,7 +216,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true)
                 filterQuality = quality,
                 modifier = Modifier.fillMaxSize(),
                 onError = { failedAt = nowEpoch },
-                onSuccess = { failedAt = -1 },
+                onSuccess = { failedAt = -1; onReady?.invoke() },
             )
         }
     }
@@ -378,7 +384,7 @@ fun MediaRow(
 ) {
     // steht vorn eine neue Karte (z. B. die nächste Folge unter „Als Nächstes“), an den Anfang springen – sonst hielt die
     // Reihe die alte erste Karte im Blick und die neue lag links außerhalb. Sonst bleibt die Stelle (auch nach Zurück).
-    val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val rowState = rowListState()
     val first = cards.firstOrNull()?.id
     var seenFirst by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(first) }
     androidx.compose.runtime.LaunchedEffect(first) {
@@ -388,7 +394,8 @@ fun MediaRow(
     // breit überall gleich große Poster
     val cw = (if (Rs.layout.wide) POSTER_W.dp else cardWidth) * Rs.layout.cards
     val pw = POSTER_W.dp * Rs.layout.cards
-    val ww = tileDp(WIDE_W.dp)
+    // Bibliotheken eine mehr je Reihe als „Weiter ansehen“
+    val ww = if (style == RowStyle.LIBRARY) libDp(WIDE_W.dp) else tileDp(WIDE_W.dp)
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
         // Pfeile (nur am Rechner) auf Höhe der Bildmitte
@@ -423,7 +430,7 @@ fun SkeletonRow(style: RowStyle) {
         Box(Modifier.padding(start = Rs.layout.pad, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
         Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
             repeat(if (Rs.layout.wide) 8 else 4) {
-                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp * Rs.layout.cards).aspectRatio(2f / 3f) else Modifier.width(tileDp(WIDE_W.dp)).aspectRatio(16f / 9f)
+                val m = if (style == RowStyle.POSTER) Modifier.width(POSTER_W.dp * Rs.layout.cards).aspectRatio(2f / 3f) else Modifier.width(if (style == RowStyle.LIBRARY) libDp(WIDE_W.dp) else tileDp(WIDE_W.dp)).aspectRatio(16f / 9f)
                 Box(m.clip(RsShapes.card).background(c.surface))
             }
         }

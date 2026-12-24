@@ -478,7 +478,7 @@ fun SeerrPageContent(
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val posterTop = at.romeserver.nativ.feature.detail.detailPosterTop(screenH)
-    val list = rememberLazyListState()
+    val list = at.romeserver.nativ.design.pageListState()
     val serie = r.art == "serie"
     val st = d?.status ?: r.status
     val wide = Rs.layout.wide
@@ -533,7 +533,8 @@ fun SeerrPageContent(
             else -> seerrStatusText(st)
         }
         DetailHero(
-            backdrop = d?.hinterGross ?: d?.hinter ?: r.hinter, hintBackdrop = r.hinter, poster = d?.poster ?: r.poster, logo = null,
+            backdrop = (d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
+            hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = d?.poster ?: r.poster, logo = null,
             title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
             labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info,
         )
@@ -554,7 +555,7 @@ fun SeerrPageContent(
             }
             // Anfragen zu diesem Titel (wer, wann, welche Staffeln – Verwalter: genehmigen, ablehnen, löschen)
             if (d.anfragen.isNotEmpty()) item(key = "req") {
-                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
+                Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
                 Section("Anfragen") {
                     d.anfragen.forEachIndexed { i, q ->
                         Column(Modifier.widthIn(max = if (wide) 860.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().padding(vertical = 10.dp)) {
@@ -585,7 +586,7 @@ fun SeerrPageContent(
             // Staffeln: antippen zeigt die Folgen
             d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
                 item(key = "seasons") {
-                    Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
+                    Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
                     Section("Staffeln") {
                         if (wide) SeasonGrid(ss, d.poster, onSeason) else ss.forEachIndexed { i, s ->
                                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -605,7 +606,7 @@ fun SeerrPageContent(
             // Regie bzw. Erfinder vorne, dann die Besetzung (gleiche Person nur einmal)
             val cast = (d.regiePersonen + d.besetzung).distinctBy { it.id }
             if (cast.isNotEmpty()) item(key = "cast") {
-                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
+                Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
                     CastRow(if (d.regiePersonen.isEmpty()) "Besetzung" else "Besetzung & Mitwirkende", cast.map { PersonCard(it.id.toString(), it.name, it.rolle.ifBlank { null }, it.bild) }, onPerson)
                 }
             }
@@ -613,7 +614,7 @@ fun SeerrPageContent(
             // Empfehlungen und Ähnliches in einer Reihe (Empfehlungen zuerst)
             val more = (ui.similar + ui.alike).distinctBy { it.art + it.tmdb }.take(20)
             if (more.isNotEmpty()) item(key = "similar") {
-                Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
+                Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
                 Shelf("Ähnliches", more, key = { it.art + it.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards) { onItem(x) } }
                             }
 }

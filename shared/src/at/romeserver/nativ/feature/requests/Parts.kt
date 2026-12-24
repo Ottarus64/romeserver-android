@@ -281,7 +281,7 @@ fun <T> Shelf(title: String, list: List<T>, key: (T) -> Any, caption: String? = 
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
         SectionHeader(title, caption = caption, onAll = onAll)
-        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        val row = at.romeserver.nativ.design.rowListState()
         at.romeserver.nativ.design.HoverRow(row) {
             LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 items(list.distinctBy(key), key = key) { item(it) }
@@ -417,7 +417,7 @@ fun <T> Chapter(title: String, list: List<T>, key: (T) -> Any, caption: String? 
     if (list.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
         ChapterHeader(title, caption = caption, onAll = onAll, allLabel = allLabel)
-        val row = androidx.compose.foundation.lazy.rememberLazyListState()
+        val row = at.romeserver.nativ.design.rowListState()
         at.romeserver.nativ.design.HoverRow(row) {
             androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 items(list.distinctBy(key), key = key) { item(it) }

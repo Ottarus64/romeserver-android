@@ -197,9 +197,39 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(count = 0, strip = emptyList()), {}, {}, {}, {}, {})
     }
 
-    @Test fun requests() = shot("m42-anfragen") {
-        requestsPage(reqState)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
+    private val reqWide get() = reqState.copy(
+        picks = listOf(reqState.pick!!) + seerrRow.map { it.copy(status = "") }.take(4),
+        fy = reqState.fy!!.copy(
+            items = (1..9).map { si(it + 600, listOf("Heat", "Sicario", "Prisoners", "Alien", "Drive", "Her", "Dark", "Blade Runner", "Zodiac")[it - 1]) },
+            weil = listOf("Dune", "The Bear").mapIndexed { k, t ->
+                at.romeserver.nativ.feature.requests.ForYou.Because(t, "film", (1..8).map { si(it + 700 + k * 20, listOf("Foundation", "Arrival", "Interstellar", "Ad Astra", "Moon", "Sunshine", "Gravity", "Solaris")[it - 1]).copy(genres = listOf(18, 878), text = "Ein Mathematiker sagt den Untergang des Imperiums voraus und sammelt eine kleine Gruppe um sich, die das Wissen der Menschheit retten soll.") })
+            },
+        ),
+        whys = mapOf("serie:1301" to "Gerade angesagt – und passt zu „Severance“"),
+        genres = reqState.genres!!.copy(film = listOf("Action", "Abenteuer", "Animation", "Komödie", "Krimi", "Dokumentarfilm", "Drama", "Familie", "Fantasy", "Historie", "Horror").mapIndexed { i, n -> at.romeserver.nativ.data.SeerrGenre(i + 1, n, "img://${20 + i % 6}") }),
+    )
+
+    @Test fun requests() = shot("m42-anfragen", w = 2560, h = 1440, scale = 1.25f) {
+        withRail(Tab.ANFRAGEN) { requestsPage(reqWide) }
+    }
+
+    /** die ganze Seite auf einen Blick (sehr hohes Fenster) */
+    @Test fun requestsLong() = shot("m42b-anfragen-ganz", h = 5200) {
+        withRail(Tab.ANFRAGEN) { requestsPage(reqWide) }
+    }
+
+    @Test fun requestsLaptop() = shot("m42c-anfragen-laptop", w = 1366, h = 768) {
+        withRail(Tab.ANFRAGEN) { requestsPage(reqWide) }
+    }
+
+    @Test fun randomBig() = shot("m41c-zufall-1440p", w = 2560, h = 1440, scale = 1.25f) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick, strip = listOf("img://3", "img://4", rndPick.posterUrl, "img://7", "img://8"), roll = 0), {}, {}, {}, {}, {})
+    }
+
+    @Test fun randomLaptop() = shot("m41d-zufall-laptop", w = 1366, h = 768) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f)))
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle, {}, {}, {}, {}, {})
     }
 
     @Test fun updatePrompt() = shot("m86-update-hinweis") {

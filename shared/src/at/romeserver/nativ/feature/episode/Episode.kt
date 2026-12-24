@@ -480,9 +480,9 @@ fun EpisodeContent(
 }
 
 /**
- * Folgenseite am Rechner: eine ganze Seite wie die Detailseiten statt eines Blatts – Bild der Serie über das ganze Fenster,
- * davor das Standbild der Folge, darunter Knöpfe, Technik und Beschreibung. Weiter unten alle Folgen der Staffel, oben
- * rechts blättern Pfeile zur Nachbarfolge.
+ * Folgenseite am Rechner: eine ganze Seite statt eines Blatts, auf ruhigem Grund ohne Hintergrundbild – oben das Standbild
+ * der Folge mit Titel, darunter Knöpfe, Beschreibung und Technik, dann alle Folgen der Staffel; oben rechts blättern Pfeile
+ * zur Nachbarfolge. Das Standbild bleibt bewusst mäßig groß: Viele liegen am Server nur mit 400–640 Bildpunkten vor.
  */
 @Composable
 private fun WideEpisode(
@@ -493,8 +493,8 @@ private fun WideEpisode(
     val d = st.detail
     val ep = d?.ep
     val screenH = at.romeserver.nativ.platform.screenDp().height
-    val posterTop = at.romeserver.nativ.feature.detail.detailPosterTop(screenH)
-    val list = rememberLazyListState()
+    val posterTop = 104.dp
+    val list = at.romeserver.nativ.design.pageListState()
     val me = remember(st.all, d?.id) { st.all?.firstOrNull { it.id == d?.id } }
     val season = remember(st.all, me) { if (me == null) emptyList() else st.all.orEmpty().filter { it.season == me.season } }
     val meta = remember(d) {
@@ -509,9 +509,9 @@ private fun WideEpisode(
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "kopf") {
                 at.romeserver.nativ.feature.detail.WideHero(
-                    backdrop = d?.backdropUrl ?: if (d != null) ep?.still else null, hintBackdrop = null, poster = ep?.still ?: hintImage, logo = null, title = d?.title ?: hintTitle,
+                    backdrop = null, hintBackdrop = null, poster = ep?.still ?: hintImage, logo = null, title = d?.title ?: hintTitle,
                     label = ep?.let { listOfNotNull(it.seriesName?.ifBlank { null }, it.code.ifBlank { null }).joinToString("  ·  ") } ?: " ",
-                    meta = meta, posterTop = posterTop, labelColor = c.accentText, full = true,
+                    meta = meta, posterTop = posterTop, labelColor = c.accentText, full = false,
                     side = {
                         if (d != null) {
                             Spacer(Modifier.height(26.dp))
@@ -528,7 +528,7 @@ private fun WideEpisode(
                             }
                         }
                     },
-                    ratio = 16f / 9f, onImage = if (d != null) onPlay else null,
+                    ratio = 16f / 9f, imageH = (screenH * 0.27f).coerceIn(200.dp, 260.dp), onImage = if (d != null) onPlay else null,
                     over = {
                         ep?.clock?.let {
                             Box(Modifier.align(Alignment.BottomEnd).padding(14.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xB80A0B0E)).padding(horizontal = 8.dp, vertical = 3.dp)) {

@@ -230,11 +230,10 @@ internal fun PlayerScreen(
         if (sg.type == MediaSegmentType.OUTRO && ctl.next != null && pp.autoNext) ctl.playNext() else { ctl.seek(sg.endMs); pos = sg.endMs }
     }
 
-    // unsichtbarer Zeiger, solange die Bedienung zu ist (ohne Bildschirm – Fotos – bleibt der normale)
-    val blank = remember {
-        runCatching { PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB), java.awt.Point(0, 0), "leer")) }
-            .getOrDefault(PointerIcon.Default)
-    }
+    // unsichtbarer Zeiger, solange die Bedienung zu ist
+    val hideCursor = !(controls || menu != null || panel != null || ctl.error != null)
+    LaunchedEffect(hideCursor) { at.romeserver.desktop.MouseCursor.hide(hideCursor) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { at.romeserver.desktop.MouseCursor.hide(false) } }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(focus).focusable()
@@ -268,7 +267,7 @@ internal fun PlayerScreen(
                 val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                 if (dy != 0f && menu == null && panel == null) { ctl.changeVolume(ctl.volume - (dy * 4).roundToInt()); volHint++ }
             }
-            .pointerHoverIcon(if (controls || menu != null || panel != null || ctl.error != null) PointerIcon.Default else blank),
+            .pointerHoverIcon(PointerIcon.Default),
     ) {
         VideoSurface(ctl, Modifier.fillMaxSize().pointerInput(Unit) {
             detectTapGestures(

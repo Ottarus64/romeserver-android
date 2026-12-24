@@ -137,6 +137,24 @@ fun setCols(content: Dp): Int =
 @Composable
 fun tileDp(phone: Dp, part: Float = 1f): Dp = if (Rs.layout.wide) Rs.layout.tile * part else phone
 
+/** Bibliotheken: breit etwas kleiner als die übrigen Querkarten */
+@Composable
+fun libDp(phone: Dp): Dp = if (Rs.layout.wide) Rs.layout.lib else phone
+
+/**
+ * Am Rechner bauen Seiten ein Stück über den Rand hinaus vor: was man herunterscrollt, ist samt Bildern schon da, statt
+ * erst dann einzublenden (das spart nur am Handy Strom). Main setzt es; Handy und Fototests: gewöhnliche Liste.
+ */
+val LocalPageList = androidx.compose.runtime.staticCompositionLocalOf<@Composable () -> LazyListState> { { androidx.compose.foundation.lazy.rememberLazyListState() } }
+/** dasselbe für Reihen (seitlich) */
+val LocalRowList = androidx.compose.runtime.staticCompositionLocalOf<@Composable () -> LazyListState> { { androidx.compose.foundation.lazy.rememberLazyListState() } }
+
+@Composable
+fun pageListState(): LazyListState = LocalPageList.current()
+
+@Composable
+fun rowListState(): LazyListState = LocalRowList.current()
+
 /** Spalten der Poster-Raster am Rechner bei [width] nutzbarer Breite – gleich viele wie in der Bibliothek */
 @Composable
 fun gridCols(width: Dp): Int = ((width + gridGap(12.dp)) / (gridCell(108.dp) + gridGap(12.dp))).toInt().coerceAtLeast(3)

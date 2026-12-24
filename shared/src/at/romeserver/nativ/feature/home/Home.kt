@@ -100,7 +100,15 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     private var loadedAt = 0L
     private var liveAt = 0L
 
+    /** Rechner: Startseite vom letzten Mal, damit beim Öffnen sofort alles dasteht */
+    private val cache = if (graph.platform.isDesktop) at.romeserver.nativ.data.HomeCache(graph.platform) else null
+
     init {
+        graph.sessions.session.value?.let { s -> cache?.read(s) }?.let { old ->
+            val keys = rows()
+            val by = old.sections.associateBy { it.key }
+            _state.value = HomeState(spotlight = old.spotlight, sections = keys.mapNotNull { by[it] }, loading = false)
+        }
         load()
         // während der Player läuft, die Reihen schon im Hintergrund umstellen – beim Zurückkommen steht alles an seinem
         // Platz (sonst wanderte die Folge erst dann sichtbar von „Als Nächstes“ nach „Weiter ansehen“)
@@ -150,11 +158,19 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
                 val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { graph.conn.probe(base, 2_500).ok || graph.conn.probe(graph.conn.current() ?: s.server, 4_000).ok }
                 if (!ok && _state.value.sections.isEmpty()) fail("Server nicht erreichbar")
             }
-            runCatching { graph.repo.home(s, rows(), graph.prefs) }
+            // steht schon etwas da (vom letzten Mal), wird es nur still erneuert; sonst erscheinen die Reihen nach und nach
+            val first = _state.value.sections.isEmpty()
+            val part: ((at.romeserver.nativ.data.HomeData) -> Unit)? =
+                if (cache != null && first) { d -> _state.value = _state.value.copy(spotlight = d.spotlight, sections = d.sections, loading = false, error = null) } else null
+            runCatching { graph.repo.home(s, rows(), graph.prefs, onPart = part) }
                 .onSuccess {
                     quick.cancel()
+                    val again = loadedAt > 0
                     loadedAt = System.currentTimeMillis(); liveAt = loadedAt
-                    _state.value = HomeState(spotlight = it.spotlight, sections = it.sections, loading = false)
+                    // gemerkt wird immer das Frische (das nächste Öffnen zeigt so neue Zufallsreihen); gezeigt nur, was nicht springt
+                    cache?.let { c -> graph.scope.launch { c.write(s, it) } }
+                    val show = if (cache != null && !first && !again) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it) else it
+                    _state.value = HomeState(spotlight = show.spotlight, sections = show.sections, loading = false)
                     graph.serverDown.value = false
                 }
                 .onFailure {
@@ -367,7 +383,7 @@ fun HomeContent(
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val list = rememberLazyListState()
+    val list = at.romeserver.nativ.design.pageListState()
     val screenH = at.romeserver.nativ.platform.screenDp().height
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val wide = Rs.layout.wide

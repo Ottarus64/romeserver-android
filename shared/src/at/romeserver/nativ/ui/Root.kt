@@ -270,6 +270,11 @@ fun MainScaffold(graph: AppGraph) {
     // Zufall: Blatt von unten über allem (Auswahl bleibt für die ganze Sitzung gemerkt)
     val random = remember { at.romeserver.nativ.feature.random.RandomState(graph) }
     var randomOpen by remember { mutableStateOf(false) }
+    // Rechner: Gemerktes der Anfragen-Seite vorbereiten, sobald die Startseite steht und zur Ruhe gekommen ist
+    if (graph.platform.isDesktop) androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(3_000)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { at.romeserver.nativ.feature.requests.RequestsViewModel.prepare(graph) } }
+    }
     val openRandom: () -> Unit = remember { { random.opened(); randomOpen = true } }
     // Seerr-Titel (aus Anfragen, Suche, Kalender): eigene Seite wie die Detailseiten
     val openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = { r -> openPrepared(Route.Seerr(r.art, r.tmdb, r.titel, r.poster, r.hinter, r.status, r.request)) }
@@ -347,7 +352,10 @@ fun MainScaffold(graph: AppGraph) {
     // Tastenkürzel (Linux): Strg+F bzw. „/“ öffnet die Suche
     val nowScreen by androidx.compose.runtime.rememberUpdatedState(screen)
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        graph.shortcuts.collect { k -> if (k == "suche" && nowScreen.route !is Route.Player) nav.select(Tab.SUCHE) }
+        graph.shortcuts.collect { k ->
+            if (nowScreen.route is Route.Player) return@collect
+            when (k) { "suche" -> nav.select(Tab.SUCHE); "anfragen" -> nav.select(Tab.ANFRAGEN); "start" -> nav.select(Tab.START); "zufall" -> openRandom() }
+        }
     }
     // breit (Linux): Leiste links statt unten; der Player bekommt das ganze Fenster
     val wide = Rs.layout.wide
@@ -513,6 +521,7 @@ fun MainScaffold(graph: AppGraph) {
                 onPlay = { randomOpen = false; openPrepared(Route.Player(it.id)) },
                 onDetails = { randomOpen = false; openPrepared(Route.Detail(it.id, it.title, it.posterUrl, it.backdropUrl, it.logoUrl)) },
                 onClose = { randomOpen = false },
+                onStage = { random.posterPx = it },
             )
         }
         androidx.compose.animation.AnimatedVisibility(

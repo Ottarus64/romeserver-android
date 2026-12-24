@@ -9,13 +9,12 @@ command: romeserver
 finish-args:
   - --share=ipc
   - --share=network
-  # Java zeichnet über X11 (unter Wayland über XWayland)
-  - --socket=x11
+  # Fenster direkt über Wayland; X11 nur dort, wo es kein Wayland gibt
+  - --socket=wayland
+  - --socket=fallback-x11
   - --socket=pulseaudio
   # Grafikkarte: Hardware-Dekodierung (VA-API, NVDEC) und OpenGL für das Videobild
   - --device=dri
-  # Fehlerbericht landet in „Downloads“
-  - --filesystem=xdg-download
   # Bildschirmschoner aus, solange ein Video läuft (falls das Portal fehlt)
   - --talk-name=org.freedesktop.ScreenSaver
   - --env=LC_NUMERIC=C
@@ -106,6 +105,8 @@ modules:
       # App samt eigener Java-Laufzeit (createDistributable)
       - mkdir -p /app/lib/romeserver
       - cp -a romeserver/. /app/lib/romeserver/
+      # Startarchiv: am endgültigen Ort und mit der mitgelieferten Java-Laufzeit
+      - sh startarchiv.sh /app/lib/romeserver
       - install -Dm755 romeserver.sh /app/bin/romeserver
       - install -Dm644 at.romeserver.Romeserver.desktop /app/share/applications/at.romeserver.Romeserver.desktop
       - install -Dm644 at.romeserver.Romeserver.svg /app/share/icons/hicolor/scalable/apps/at.romeserver.Romeserver.svg
@@ -116,6 +117,8 @@ modules:
         strip-components: 0
       - type: file
         path: romeserver.sh
+      - type: file
+        path: startarchiv.sh
       - type: file
         path: at.romeserver.Romeserver.desktop
       - type: file

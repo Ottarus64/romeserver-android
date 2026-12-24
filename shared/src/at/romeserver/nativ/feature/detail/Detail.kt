@@ -629,7 +629,7 @@ fun DetailContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val screenH = at.romeserver.nativ.platform.screenDp().height
-    val list = rememberLazyListState()
+    val list = at.romeserver.nativ.design.pageListState()
     val density = LocalDensity.current
     val wide = Rs.layout.wide
     // breit: Bild höher hinauf, Poster und Titel größer; darunter eine ruhige Spalte statt über die ganze Breite
@@ -681,7 +681,7 @@ fun DetailContent(
                 val season = d.seasons.getOrNull(st.season) ?: d.seasons.first()
                 val eps = st.episodes[season.id]
                 item(key = "seasonhead") {
-                    Box(Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) {
+                    Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
                     Column {
                         Box(Modifier.padding(horizontal = if (wide) pad else pad + 7.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         Spacer(Modifier.height(22.dp))
@@ -729,9 +729,9 @@ fun DetailContent(
             // Medieninfo gleich unter der Beschreibung (Filme/Folgen) – auf einen Blick, was die Datei kann
             d.media?.let { m -> item(key = "media") { MediaInfoSection(m, Modifier.padding(bottom = 34.dp)) } }
             val fade = Modifier
-            item(key = "people") { Box(fade.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) { CastRow("Besetzung & Mitwirkende", d.people, onPerson) } }
+            item(key = "people") { Box(fade.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) { CastRow("Besetzung & Mitwirkende", d.people, onPerson) } }
             if (st.similar.isNotEmpty()) item(key = "similar") {
-                Box(fade.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null)) { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
+                Box(fade.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) { MediaRow("Ähnliches", st.similar, RowStyle.POSTER, onCard = onCard, cardWidth = 160.dp) }
             }
         }
 
@@ -849,7 +849,8 @@ fun DetailTopBar(
         }
     }
     val a by animateFloatAsState(barAlpha, tween(200), label = "bar")
-    Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
+    // am Rechner kein Schleier beim Scrollen: dort schwebt nur der Zurück-Knopf mit eigenem Grund
+    if (!minimal) Box(Modifier.fillMaxWidth().height(top + 86.dp).graphicsLayer { alpha = a }.background(Brush.verticalGradient(listOf(c.bg, c.bg.copy(alpha = 0.92f), c.bg.copy(alpha = 0f)))))
     // wie bisher: knapp unter der Statusleiste
     Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = if (minimal) Rs.layout.pad - 4.dp else 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         HeaderCircle(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
@@ -970,17 +971,18 @@ fun WideHero(
     backdrop: String?, hintBackdrop: String?, poster: String?, logo: String?, title: String, label: String?, meta: List<Meta>, posterTop: Dp,
     labelColor: Color, full: Boolean, side: (@Composable () -> Unit)?,
     /** Folgenseite: Standbild 16:9 statt Poster; [onImage]: Klick darauf, [over]: was auf dem Bild liegt */
-    ratio: Float = 2f / 3f, onImage: (() -> Unit)? = null, over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+    ratio: Float = 2f / 3f, imageH: Dp? = null, onImage: (() -> Unit)? = null, over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
 ) {
     val c = Rs.colors
     val screenH = at.romeserver.nativ.platform.screenDp().height
-    val posterH = widePosterH(screenH)
+    val posterH = imageH ?: widePosterH(screenH)
     // Angaben kamen erst nach dem Öffnen: weich einblenden
     val ready = meta.isNotEmpty()
     val f = remember { androidx.compose.animation.core.Animatable(if (ready) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(ready) { if (ready) f.animateTo(1f, tween(260, easing = at.romeserver.nativ.design.RsMotion.standard)) }
     Box(Modifier.fillMaxWidth().heightIn(min = if (full) screenH else 0.dp)) {
-        Box(Modifier.fillMaxWidth().height(screenH * 0.86f)) {
+        // ohne Hintergrundbild (Folgenseite) bleibt es beim ruhigen Grund
+        if (backdrop != null || hintBackdrop != null || imageH == null) Box(Modifier.fillMaxWidth().height(screenH * 0.86f)) {
             Box(Modifier.fillMaxSize().background(c.surface))
             hintBackdrop?.takeIf { it != backdrop }?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
             backdrop?.let { RsImage(it, Modifier.fillMaxSize(), ground = false) }
@@ -994,7 +996,7 @@ fun WideHero(
                     Modifier.fillMaxHeight().aspectRatio(ratio).then(if (onImage != null) Modifier.rsPressable(onImage) else Modifier).shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
                         .clip(RoundedCornerShape(14.dp)).background(c.surface2),
                 ) {
-                    RsImage(poster, Modifier.fillMaxSize())
+                    RsImage(poster, Modifier.fillMaxSize(), soft = imageH != null)
                     over?.invoke(this)
                 }
                 Spacer(Modifier.width(38.dp))

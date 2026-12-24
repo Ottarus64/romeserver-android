@@ -3,7 +3,6 @@ package at.romeserver.desktop
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -19,10 +18,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
+import dev.nucleusframework.application.Window
+import dev.nucleusframework.application.nucleusApplication
 import androidx.compose.ui.window.WindowPlacement
-import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.design.RsLogoMark
@@ -40,36 +38,26 @@ import coil3.request.crossfade
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
-import java.awt.Dimension
-import java.awt.GraphicsEnvironment
 import java.io.File
 
 /**
- * Skalierung für große Bildschirme: Java kennt unter Linux nur GDK_SCALE. Ist nichts gesetzt, nach der Auflösung des
- * Bildschirms (aus /sys, ohne AWT – das muss vor dem ersten Fenster feststehen): 4K → 2×, 1440p → 1,25×.
+ * Skalierung für große Bildschirme: Die Einstellung des Desktops gilt. Steht sie auf 100 %, nach der Auflösung (aus /sys):
+ * 4K → 2×, 1440p → 1,25× – sonst wäre am großen Monitor alles winzig.
  */
-private fun uiScale() {
-    if (System.getProperty("sun.java2d.uiScale") != null || System.getenv("GDK_SCALE") != null) return
+private val screenBoost: Float by lazy {
     val h = runCatching {
-        java.io.File("/sys/class/drm").listFiles().orEmpty()
-            .filter { java.io.File(it, "status").takeIf { f -> f.exists() }?.readText()?.trim() == "connected" }
-            .mapNotNull { java.io.File(it, "modes").takeIf { f -> f.exists() }?.readLines()?.firstOrNull()?.substringAfter('x')?.toIntOrNull() }
+        File("/sys/class/drm").listFiles().orEmpty()
+            .filter { File(it, "status").takeIf { f -> f.exists() }?.readText()?.trim() == "connected" }
+            .mapNotNull { File(it, "modes").takeIf { f -> f.exists() }?.readLines()?.firstOrNull()?.substringAfter('x')?.toIntOrNull() }
             .maxOrNull()
-    }.getOrNull() ?: return
-    val scale = when { h >= 2000 -> "2"; h >= 1400 -> "1.25"; else -> return }
-    System.setProperty("sun.java2d.uiScale", scale)
-}
-
-/** Fensterklasse wie die .desktop-Datei – so zeigen Dock und Alt+Tab das richtige Symbol */
-private fun wmClass() = runCatching {
-    val tk = java.awt.Toolkit.getDefaultToolkit()
-    tk.javaClass.getDeclaredField("awtAppClassName").apply { isAccessible = true }.set(tk, "at.romeserver.Romeserver")
+    }.getOrNull() ?: 0
+    when { h >= 2000 -> 2f; h >= 1400 -> 1.25f; else -> 1f }
 }
 
 @OptIn(ExperimentalComposeUiApi::class, kotlinx.coroutines.FlowPreview::class)
 fun main(args: Array<String>) {
-    uiScale()
-    wmClass()
+    // Name wie die .desktop-Datei – so zeigen Dock und Alt+Tab das richtige Symbol
+    System.setProperty("nucleus.app.id", "at.romeserver.Romeserver")
     val version = System.getProperty("romeserver.version") ?: "0.0.1"
     val debug = "--debug" in args
     DesktopLog.echo = debug
@@ -80,6 +68,7 @@ fun main(args: Array<String>) {
     AppInfo.desktop = true
     // Schrift vor allem anderen: die Textstile übernehmen sie beim Anlegen
     at.romeserver.nativ.design.RsFont.family = Fonts.roboto()
+    if ("--vorwaermen" in args) { WarmUp.run(); kotlin.system.exitProcess(0) }
 
     val platform = DesktopPlatform(version, AppInfo.code, debug)
     val graph = AppGraph(
@@ -103,14 +92,12 @@ fun main(args: Array<String>) {
     Runtime.getRuntime().addShutdownHook(Thread { platform.flushPrefs() })
 
     val win = platform.prefs("rs-window")
-    application {
-        // erstes Öffnen: 16:9, gut 80 % des Bildschirms; danach wie zuletzt
-        val screen = runCatching { GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds }.getOrNull()
-        val defW = screen?.let { minOf(it.width * 0.82f, it.height * 0.82f * 16f / 9f) } ?: 1440f
+    nucleusApplication(args, enableSingleInstance = false) {
+        // erstes Öffnen: 16:9 in ruhiger Größe; danach wie zuletzt (wo das Fenster steht, bestimmt unter Wayland der Desktop)
         val state = rememberWindowState(
             placement = if (win.getBoolean("max", false)) WindowPlacement.Maximized else WindowPlacement.Floating,
-            position = if (win.contains("x")) WindowPosition(win.getFloat("x", 0f).dp, win.getFloat("y", 0f).dp) else WindowPosition.PlatformDefault,
-            size = DpSize(win.getFloat("w", defW).dp, win.getFloat("h", defW * 9f / 16f).dp),
+            size = if (win.contains("breite")) DpSize(win.getFloat("breite", 0f).dp, win.getFloat("hoehe", 0f).dp)
+            else DpSize((win.getFloat("w", 1440f) * screenBoost).dp, (win.getFloat("h", 810f) * screenBoost).dp),
         )
         DesktopWindow.state = state
         Window(
@@ -139,26 +126,32 @@ fun main(args: Array<String>) {
                 }
             },
         ) {
-            window.minimumSize = Dimension(960, 600)
-            // Größe und Lage merken (ohne Vollbild, das ist nur vorübergehend)
+            LaunchedEffect(Unit) { nucleusWindow.setMinimumSize(DpSize(960.dp, 600.dp)) }
+            val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+            androidx.compose.runtime.SideEffect { DesktopWindow.copy = { t -> clip.setText(androidx.compose.ui.text.AnnotatedString(t)) } }
+            // Größe merken (ohne Vollbild, das ist nur vorübergehend)
             LaunchedEffect(state) {
-                snapshotFlow { Triple(state.size, state.position, state.placement) }.debounce(600).collect { (sz, pos, pl) ->
+                snapshotFlow { state.size to state.placement }.debounce(600).collect { (sz, pl) ->
                     if (pl == WindowPlacement.Fullscreen) return@collect
                     win.edit().apply {
                         putBoolean("max", pl == WindowPlacement.Maximized)
                         if (pl == WindowPlacement.Floating) {
-                            putFloat("w", sz.width.value); putFloat("h", sz.height.value)
-                            if (pos is WindowPosition.Absolute) { putFloat("x", pos.x.value); putFloat("y", pos.y.value) }
+                            putFloat("breite", sz.width.value); putFloat("hoehe", sz.height.value)
                         }
                     }.apply()
                 }
             }
             // zurück ins Fenster nach einer Pause: Netz neu prüfen (wie onResume am Handy)
-            val focused by androidx.compose.runtime.rememberUpdatedState(window.isFocused)
             LaunchedEffect(Unit) {
                 var was = true
-                snapshotFlow { focused }.collect { f -> if (f && !was) { graph.conn.onForeground(); graph.updater.check() }; was = f }
+                nucleusWindow.focusFlow.collect { f -> if (f && !was) { graph.conn.onForeground(); graph.updater.check() }; was = f }
             }
+            if (debug) LaunchedEffect(Unit) { StartMeter.run(graph, tour = "--rundgang" in args) }
+            val d0 = androidx.compose.ui.platform.LocalDensity.current
+            val d1 = if (d0.density > 1.01f) d0 else androidx.compose.ui.unit.Density(d0.density * screenBoost, d0.fontScale)
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides d1,
+            ) { Ahead.Host {
             Box(
                 Modifier.fillMaxSize().onPointerEvent(PointerEventType.Press) { ev ->
                     if (ev.button == PointerButton.Back) DesktopBack.dispatch()
@@ -170,6 +163,7 @@ fun main(args: Array<String>) {
                     at.romeserver.desktop.player.TestPlayer(testFile) { exitApplication() }
                 } else AppShell(graph, coldStart = true, ui = DesktopUi, back = DesktopBack.handler)
             }
+            } }
         }
     }
 }

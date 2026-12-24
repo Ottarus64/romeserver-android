@@ -28,6 +28,8 @@ data class RsLayout(
     val inner: Dp = 0.dp,
     /** Breite der Querkarten („Weiter ansehen“, Bibliotheken, Anfragen; nur breit) */
     val tile: Dp = 0.dp,
+    /** Breite der Bibliotheks-Karten (nur breit): etwas kleiner, eine mehr je Reihe */
+    val lib: Dp = 0.dp,
 ) {
     companion object {
         val Phone = RsLayout()
@@ -35,9 +37,10 @@ data class RsLayout(
         val GAP = 19.dp
 
         /** Poster, wie sie am Rechner ungefähr sein sollen – die genaue Breite geht in der Reihe auf */
-        private const val POSTER = 186f
-        private const val POSTER_SMALL = 172f
+        private const val POSTER = 165f
+        private const val POSTER_SMALL = 152f
         private const val TILE = 305f
+        private const val LIB = 246f
 
         /** Layout für eine Fensterbreite: so viele Poster, dass das letzte angeschnitten ist (zeigt: hier geht es weiter) */
         fun wide(width: Dp): RsLayout {
@@ -52,7 +55,7 @@ data class RsLayout(
                 return (inner.value - n * GAP.value) / (n + (v - n).coerceIn(0.3f, 0.85f))
             }
             val poster = fit(if (railWide) POSTER else POSTER_SMALL, 3).coerceIn(140f, 260f)
-            return RsLayout(wide = true, pad = pad, cards = poster / POSTER_W, column = 1120.dp, rail = rail, railWide = railWide, inner = inner, tile = fit(TILE, 2).coerceIn(240f, 420f).dp)
+            return RsLayout(wide = true, pad = pad, cards = poster / POSTER_W, column = 1120.dp, rail = rail, railWide = railWide, inner = inner, tile = fit(TILE, 2).coerceIn(240f, 420f).dp, lib = fit(LIB, 3).coerceIn(200f, 340f).dp)
         }
 
         /**

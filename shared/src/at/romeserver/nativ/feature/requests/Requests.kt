@@ -90,7 +90,11 @@ import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /*
@@ -138,6 +142,8 @@ data class RequestsState(
     /** die Empfehlungen oben, zum Durchwischen (die erste ist [pick]) */
     val picks: List<SeerrItem> = emptyList(),
     val pickWhy: String? = null,
+    /** warum empfohlen, je Titel im Startbild („film:123“) */
+    val whys: Map<String, String> = emptyMap(),
     /** neue Staffeln und Lücken in Filmreihen (aus der eigenen Bibliothek) */
     val gaps: LibraryGaps.Result? = null,
     /** laufende Downloads – für den Fortschritt auf den Anfragen */
@@ -161,10 +167,23 @@ fun interleave(a: List<SeerrItem>, b: List<SeerrItem>): List<SeerrItem> =
     (0 until maxOf(a.size, b.size)).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i)) }.filter { it.poster != null }.distinctBy { it.art + it.tmdb }
 
 class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
-    private val _state = MutableStateFlow(fromCache())
+    private val _state = MutableStateFlow(takeReady(graph) ?: fromCache(graph))
     val state: StateFlow<RequestsState> = _state
 
-    private fun fromCache(): RequestsState {
+    /** Rechner: fertig abgeleitet, gerechnet neben der Oberfläche (dort kostete jede eintreffende Antwort ein paar Bilder) */
+    val shown: StateFlow<RequestsState> by lazy {
+        _state.map { derive(it) }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, derive(_state.value))
+    }
+
+    companion object {
+        const val REQ = "/anfragen?filter=alle&seite=1"
+        @Volatile private var ready: Pair<String?, RequestsState>? = null
+        private fun takeReady(graph: AppGraph) = ready?.takeIf { it.first == graph.sessions.session.value?.userId }?.second.also { ready = null }
+
+        /** Rechner: Gemerktes schon kurz nach dem Start entpacken – die Seite steht beim ersten Öffnen im ersten Bild */
+        fun prepare(graph: AppGraph) { ready = graph.sessions.session.value?.userId to fromCache(graph) }
+
+    private fun fromCache(graph: AppGraph): RequestsState {
         val rs = graph.rs
         fun l(k: String) = rs.peek<SeerrList>("/seerr/entdecken?liste=$k")?.first?.ergebnisse
         val tr = l("trending").orEmpty() + l("trending&seite=2").orEmpty()
@@ -189,6 +208,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             picked = ForYou.picks(graph).size,
             activeDownloads = rs.peek<RsDownloads>("/downloads")?.first?.eintraege?.count { it.zustand == "laedt" || it.zustand == "wartet" } ?: 0,
         )
+    }
     }
 
     private var last = 0L
@@ -276,8 +296,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    private var chosen: List<SeerrItem> = emptyList()
-    private var chosenAt = 0L
+    @Volatile private var chosen: List<SeerrItem> = emptyList()
+    @Volatile private var chosenAt = 0L
 
     /**
      * Fünf Empfehlungen für oben. Sie bleiben, solange man auf der Seite ist, und wechseln beim nächsten Besuch: was zuletzt
@@ -372,7 +392,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         // gewählt wird erst, wenn die Trends da sind (sonst gewönne, was zufällig zuerst geladen war)
         if (pool.isNotEmpty() && st.rankFilme != null) {
             val l = choose(pool, ::score)
-            out = out.copy(pick = l.firstOrNull(), picks = l, pickWhy = l.firstOrNull()?.let(::why))
+            out = out.copy(pick = l.firstOrNull(), picks = l, pickWhy = l.firstOrNull()?.let(::why), whys = l.associate { it.spotId() to why(it) })
         }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
         val rq = st.req
@@ -384,16 +404,15 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
         return out
     }
-
-    companion object { const val REQ = "/anfragen?filter=alle&seite=1" }
 }
 
 @Composable
 fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, onSearch: () -> Unit) {
     val vm: RequestsViewModel = viewModel(factory = viewModelFactory { initializer { RequestsViewModel(graph) } })
-    val raw by vm.state.collectAsStateWithLifecycle()
+    val desk = graph.platform.isDesktop
+    val raw by (if (desk) vm.shown else vm.state).collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh() }
-    val st = remember(raw) { vm.derive(raw) }
+    val st = remember(raw) { if (desk) raw else vm.derive(raw) }
     // hier gesehen → keine Benachrichtigung mehr dafür
     LaunchedEffect(st.arrived) { if (st.arrived.isNotEmpty()) graph.news.seen(st.arrived.map { it.id }) }
     // lädt etwas Angefragtes: Fortschritt alle 5 s still nachladen (nur solange die Seite offen ist)
@@ -402,11 +421,12 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
     // die Seite nimmt die Stimmung der Empfehlung der Woche an – jede Woche ein anderes Gesicht
     val look by graph.look.look.collectAsStateWithLifecycle()
     val pk = st.pick
-    val moodKey = pk?.let { "sq:${it.art}:${it.tmdb}" }
+    // am Rechner bleibt der Grund wie auf der Startseite: das Umfärben baute beim Öffnen die ganze Seite mehrmals neu auf
+    val moodKey = pk?.takeIf { !desk }?.let { "sq:${it.art}:${it.tmdb}" }
     var mood by androidx.compose.runtime.remember(moodKey) { androidx.compose.runtime.mutableStateOf(moodKey?.let { graph.look.cached(it) }) }
     LaunchedEffect(moodKey, look.mood) {
         if (moodKey == null || look.mood == at.romeserver.nativ.data.MoodMode.AUS) return@LaunchedEffect
-        graph.look.moodOf(moodKey, pk.hinter, pk.poster)?.let { mood = it }
+        graph.look.moodOf(moodKey, pk?.hinter, pk?.poster)?.let { mood = it }
     }
     val colors = at.romeserver.nativ.design.animated(if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
@@ -479,6 +499,10 @@ fun RequestsContent(
     onReihe: (LibraryGaps.Reihe) -> Unit = {},
     onTaste: () -> Unit = {},
 ) {
+    if (Rs.layout.wide) {
+        RequestsWide(st, onItem, onAdd, onRequest, onList, onAllRequests, onDownloads, onCalendar, onRetry, onRank, onTopArt, onArrived, onDismiss, onGap, onReihe, onTaste)
+        return
+    }
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -614,16 +638,10 @@ fun RequestsContent(
             // Top bewertet: nur, was viele bewertet haben und noch nicht da oder angefragt ist
             // Bestenliste: echte Klassiker statt Neues mit wenigen Stimmen (Neues steht unter „Gerade angesagt“);
             // kein Anime/Fernes, bereinigte Bewertung, sortiert danach. Reicht es nicht für zehn, etwas lockerer.
-            fun best(l: List<SeerrItem>?) = l?.let { all ->
-                val base = all.distinctBy { it.tmdb }.filter { it.status.isEmpty() && it.jf == null && it.poster != null && !ForYou.farAway(it) && !ForYou.isAnime(it) && it.genres.none { g -> g in ForYou.JUNK } }
-                fun pick(minVotes: Int, minAdj: Double) = base.filter { it.stimmen >= minVotes && ForYou.adj(it) >= minAdj }.sortedByDescending { ForYou.adj(it) }
-                val serie = all.firstOrNull()?.art == "serie"
-                pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)
-            }?.take(20)
-            val bf = best(st.topFilme)
-            val bs = best(st.topSerien)
-            if ((bf?.size ?: 0) >= 4 || (bs?.size ?: 0) >= 4) item(key = "best") {
-                val kind = if ((st.topArt == "serie" && (bs?.size ?: 0) >= 4) || (bf?.size ?: 0) < 4) "serie" else "film"
+            val bf = bestOf(st.topFilme)
+            val bs = bestOf(st.topSerien)
+            if (bf.size >= 4 || bs.size >= 4) item(key = "best") {
+                val kind = if ((st.topArt == "serie" && bs.size >= 4) || bf.size < 4) "serie" else "film"
                 Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
                     ChapterHeader("Top bewertet") {
                         Box(Modifier.padding(bottom = 2.dp)) { at.romeserver.nativ.design.Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onTopArt) }
@@ -635,7 +653,7 @@ fun RequestsContent(
                         val row = rememberLazyListState()
                         at.romeserver.nativ.design.HoverRow(row, arrowY = 142.dp * Rs.layout.cards * 0.75f) {
                             androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-                                items((if (k == "serie") bs else bf).orEmpty().distinctBy { x -> x.art + x.tmdb }, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } }
+                                items((if (k == "serie") bs else bf).distinctBy { x -> x.art + x.tmdb }, key = { x -> x.art + x.tmdb }) { x -> SeerrCard(x, 142.dp * Rs.layout.cards, note = x.stars()) { onItem(x) } }
                             }
                         }
                     }
@@ -700,8 +718,8 @@ fun RequestsContent(
 }
 
 /** Seerr-Titel als Bild im Startbild: Titel, Jahr · ★ · Film/Serie, Genres */
-private fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
-    id = "$art:$tmdb", title = titel, backdropUrl = hinter?.replace("/w780/", "/w1280/"), logoUrl = null,
+internal fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
+    id = "$art:$tmdb", title = titel, backdropUrl = at.romeserver.nativ.design.heroUrl(hinter), logoUrl = null,
     meta = listOfNotNull(
         jahr?.let { at.romeserver.nativ.data.Meta.Text(it) },
         bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { at.romeserver.nativ.data.Meta.Stars(it.toFloat()) },

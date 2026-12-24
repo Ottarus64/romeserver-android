@@ -8,5 +8,5 @@ Icon=at.romeserver.Romeserver
 Terminal=false
 Categories=AudioVideo;Video;Player;
 Keywords=Jellyfin;Film;Serie;Video;Stream;
-StartupWMClass=at-romeserver-desktop-MainKt
+StartupWMClass=at.romeserver.Romeserver
 SingleMainWindow=true

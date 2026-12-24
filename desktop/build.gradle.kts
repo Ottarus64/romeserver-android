@@ -30,7 +30,7 @@ dependencies {
     implementation(libs.jb.material.icons)
     implementation(libs.jb.lifecycle.viewmodel.compose)
     implementation(libs.jb.lifecycle.runtime.compose)
-    implementation(libs.coroutines.swing)
+    implementation(libs.nucleus.application)
     implementation(libs.kotlin.serialization.json)
     implementation(libs.jellyfin.sdk)
     implementation(libs.coil.compose)
@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.lwjgl.egl)
     implementation(libs.lwjgl.opengl)
     testImplementation(libs.junit4)
+    testImplementation(libs.coroutines.swing)
     testImplementation(libs.coil.test)
     runtimeOnly("org.lwjgl:lwjgl::natives-linux")
     runtimeOnly("org.lwjgl:lwjgl-opengl::natives-linux")
@@ -58,10 +59,14 @@ tasks.test {
 compose.desktop {
     application {
         mainClass = "at.romeserver.desktop.MainKt"
+        // mitgelieferte Java-Laufzeit: 25 kann den Start vorberechnen (AOT-Archiv, siehe linux/); gebaut wird weiter mit 21
+        System.getenv("RS_RUNTIME_JDK")?.takeIf { it.isNotBlank() }?.let { javaHome = it }
         jvmArgs += listOf(
-            "-Dsun.java2d.uiScale.enabled=true", "-Dskiko.renderApi=OPENGL", "-Dromeserver.version=$rsVersion",
-            // Fensterklasse setzen (Symbol im Dock), sonst hieße das Fenster nach der Hauptklasse
-            "--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED",
+            "-Dromeserver.version=$rsVersion",
+            // Fenster, Grafik und Player sprechen Systembibliotheken an
+            "--enable-native-access=ALL-UNNAMED",
+            // Obergrenze: ohne sie nähme sich der Bildspeicher am Rechner bis über 1 GB
+            "-Xmx1536m",
         )
         nativeDistributions {
             targetFormats(TargetFormat.AppImage)
