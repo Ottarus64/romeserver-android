@@ -3,47 +3,44 @@ package at.romeserver.nativ.feature.requests
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.data.SeerrItem
 import at.romeserver.nativ.data.SeerrList
-import at.romeserver.nativ.data.Seed
 import at.romeserver.nativ.data.TasteItem
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 
 /**
- * „Für dich“ (ohne KI-Dienst): Ausgangstitel sind vor allem die Titel, die man unter „Was gefällt dir?“ selbst ausgewählt
- * hat, dazu – schwächer – was man zuletzt geschaut hat (die Watch-History ist nicht immer die eigene). Zu jedem holt Seerr
- * die TMDB-Empfehlungen. Gewertet wird:
- *  - Passung: Gewicht des Ausgangstitels × Platz in dessen Liste; passt etwas zu mehreren, zählt das deutlich mehr,
- *  - Bekanntheit: Stimmen (logarithmisch) – Obskures fällt weg oder rutscht nach hinten,
- *  - Qualität: Bewertung; Neueres leicht bevorzugt.
- * Damit nicht ein Ausgangstitel alles bestimmt, wird beim Auswählen abwechselnd gestreut. Damit nicht immer dasselbe
- * dasteht, merkt sich die App, was zuletzt oben stand, und schiebt es bei der nächsten Berechnung nach hinten (klingt
- * nach ein paar Runden wieder ab); dazu ein kleiner Zufall. Neu gerechnet alle 4 Stunden und nach dem Schauen.
+ * „Für dich“ (ohne KI-Dienst). Ausgangspunkt ist der ganze Verlauf samt eigener Auswahl („Was gefällt dir?“):
+ *  1. gut zwanzig Titel quer durch den Verlauf, zu jedem die Empfehlungsliste von TMDB – ein einzelner Titel bestimmt nie,
+ *  2. gewertet werden Nähe, Genres, Schlagworte, Regie und Qualität (siehe [Chooser]); „Nicht interessiert“ drückt Ähnliches,
+ *  3. ausgewählt wird bunt: höchstens zwei Titel zum selben Thema.
+ * Was zuletzt oben stand, rutscht nach hinten. Neu gerechnet alle zwei Stunden und nach dem Schauen.
  */
 object ForYou {
-    /** „Weil du „X“ gesehen hast“: Empfehlungen zu einem der stärksten Ausgangstitel */
-    @Serializable data class Because(val titel: String, val art: String, val items: List<SeerrItem>)
-    /** „Top bewertet: Genre“ – bestbewertet im Lieblingsgenre */
-    @Serializable data class TopGenre(val id: Int, val name: String, val list: String, val items: List<SeerrItem>)
-    @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val why: String? = null, val weil: List<Because> = emptyList(), val gen: TopGenre? = null, val wegen: Map<String, String> = emptyMap())
-    @Serializable private data class Stored(val user: String, val t: Long, val items: List<SeerrItem>, val why: String?, val weil: List<Because> = emptyList(), val gen: TopGenre? = null, val wegen: Map<String, String> = emptyMap())
+    /** eine wechselnde Reihe mit einem klaren Grund: Regie, Thema oder „Ähnlich wie …“ */
+    @Serializable data class Shelf(val title: String, val caption: String? = null, val items: List<SeerrItem>, val art: String = "")
+    /** [wegen]: Grund je Titel als fertiger Satz */
+    @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val reihe: Shelf? = null, val wegen: Map<String, String> = emptyMap())
+    @Serializable private data class Stored(val user: String, val t: Long, val r: Result)
     @Serializable private data class Picks(val user: String, val items: List<TasteItem>)
-    /** was zuletzt oben stand (Schlüssel → wie oft, klingt ab) und welches Genre/welche „Weil du“-Titel es waren */
-    @Serializable private data class Shown(val user: String, val seen: Map<String, Double> = emptyMap(), val gen: Int? = null, val weil: List<String> = emptyList())
+    /** was zuletzt oben stand (Schlüssel → wie oft, klingt ab) und welche Reihen es waren */
+    @Serializable private data class Shown(val user: String, val seen: Map<String, Double> = emptyMap(), val reihen: List<String> = emptyList())
 
-    private const val KEY = "rs-foryou5"
+    private const val KEY = "rs-foryou6"
     private const val PICKS = "rs-geschmack"
-    private const val SHOWN = "rs-fy-zuletzt"
+    private const val SHOWN = "rs-fy-zuletzt2"
     // alle 2 Stunden neu (und nach dem Schauen, siehe Anfragen) – jedes Mal mit anderen Titeln vorn
     private const val TTL = 2 * 3600_000L
+    private const val DAY = 86_400_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
         graph.prefs.getString(KEY, null)?.let { graph.rs.json.decodeFromString(Stored.serializer(), it) }
     }.getOrNull()?.takeIf { it.user == graph.sessions.session.value?.userId }
 
     /** zuletzt berechnet (sofort da) */
-    fun cached(graph: AppGraph): Result? = read(graph)?.let { Result(it.items, it.why, it.weil, it.gen, it.wegen) }
+    fun cached(graph: AppGraph): Result? = read(graph)?.r
 
     /** „Was gefällt dir?“ – selbst ausgewählte Titel dieser Person */
     fun picks(graph: AppGraph): List<TasteItem> = runCatching {
@@ -55,7 +52,7 @@ object ForYou {
         graph.prefs.edit().putString(PICKS, graph.rs.json.encodeToString(Picks.serializer(), Picks(u, items))).apply()
     }
 
-    /** sehr Bekanntes = 1, unter 300 Stimmen fällt es weg; dazwischen logarithmisch */
+    /** sehr Bekanntes = 1, unter 400 Stimmen fällt es weg (siehe fine); dazwischen logarithmisch */
     internal fun fame(votes: Int): Double = ((kotlin.math.log10(votes.coerceAtLeast(1).toDouble()) - 2.3) / 1.6).coerceIn(0.0, 1.0)
 
     /** taugt als Empfehlung: nicht schon da/angefragt, Poster, gut bewertet, bekannt genug (Altes muss sehr bekannt sein) */
@@ -63,11 +60,11 @@ object ForYou {
         val k = x.art + x.tmdb
         if (k in own || x.status.isNotEmpty() || x.jf != null || x.poster == null) return false
         val y = x.jahr?.take(4)?.toIntOrNull() ?: year
-        val minVotes = when { y < 1975 -> 4000; y < 1995 -> 1500; else -> 300 }
+        val minVotes = when { y < 1975 -> 4000; y < 1995 -> 1500; else -> 400 }
         // fremdsprachig (nicht Europa/USA) nur, wenn es wirklich viele kennen; Anime nur sehr Bekanntes (Ghibli o. Ä.)
         val minFar = if (isAnime(x)) 5000 else if (farAway(x)) 1500 else 0
         if (x.genres.any { it in JUNK }) return false
-        return (x.bewertung ?: 0.0) >= 6.4 && x.stimmen >= maxOf(minVotes, minFar) && adj(x) >= 6.55
+        return (x.bewertung ?: 0.0) >= 6.6 && x.stimmen >= maxOf(minVotes, minFar) && adj(x) >= 6.7
     }
 
     /** Kinder, Nachrichten, Reality, Seifenoper, Talk – gehört nicht in Empfehlungen */
@@ -96,123 +93,164 @@ object ForYou {
     /** Anime: japanischer Zeichentrick */
     internal fun isAnime(x: SeerrItem): Boolean = 16 in x.genres && (x.sprache == "ja" || (x.sprache == null && farAway(x)))
 
-    /** neu berechnen, wenn älter als 6 Stunden (oder [force], z. B. nach „Was gefällt dir?“); null = nichts Neues */
-    suspend fun compute(graph: AppGraph, force: Boolean = false): Result? {
+    /**
+     * neu UND beliebt UND gut – für das große Bild, wenn dort Angesagtes stehen soll. In den Trends steht viel, was nur gerade
+     * laut ist: verlangt werden genug Stimmen mit guter Bewertung (frisch Erschienenes darf weniger Stimmen haben, muss dann
+     * aber klar besser sein), deutscher Text, und weder Shows, Konzerte noch Dokus.
+     */
+    internal fun hot(x: SeerrItem, today: java.time.LocalDate = java.time.LocalDate.now()): Boolean {
+        if (farAway(x) || isAnime(x) || x.genres.isEmpty() || x.genres.any { it in JUNK || it in LOUD }) return false
+        if (x.poster == null || x.hinter == null || x.text.isBlank() || looksEnglish(x.text)) return false
+        val out = x.datum?.let { runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull() }
+        val y = out?.year ?: x.jahr?.take(4)?.toIntOrNull() ?: return false
+        if (out != null && out > today) return false
+        // Filme aus den letzten anderthalb Jahren, Serien dürfen etwas länger laufen
+        val months = out?.let { java.time.temporal.ChronoUnit.MONTHS.between(it, today) } ?: ((today.year - y) * 12L)
+        if (months > if (x.art == "serie") 40 else 18) return false
+        val r = x.bewertung ?: 0.0
+        return (x.stimmen >= 500 && r >= 6.8 && adj(x) >= 6.45) || (x.stimmen >= 150 && r >= 7.3 && months <= 6)
+    }
+
+    /** Doku, Musik (Konzertfilme), TV-Film */
+    private val LOUD = setOf(99, 10402, 10770)
+
+    /** „Titelseite“ auf das Nötige eingedampft: Schlagworte, Regie, Filmreihe – einmal geholt, vier Wochen gemerkt */
+    private class FactBook(private val graph: AppGraph) {
+        private val file = java.io.File(graph.platform.cacheDir, "rs-titelwissen.json")
+        val map: java.util.concurrent.ConcurrentHashMap<String, Facts> = java.util.concurrent.ConcurrentHashMap(runCatching { graph.rs.json.decodeFromString<Map<String, Facts>>(file.readText()) }.getOrDefault(emptyMap()))
+        private val gate = kotlinx.coroutines.sync.Semaphore(4)
+
+        suspend fun of(art: String, tmdb: Int): Facts? {
+            val k = art + tmdb; val now = System.currentTimeMillis()
+            map[k]?.takeIf { now - it.t < 28 * DAY }?.let { return it }
+            return gate.withPermit {
+                val p = graph.seerrWarm.path(art, tmdb)
+                runCatching { graph.rs.kept<at.romeserver.nativ.data.SeerrTitle>(p, 14 * DAY) }.getOrNull()?.let { d ->
+                    Facts(d.schlagworte.map { it.name.lowercase() }, d.schlagworte.map { it.id }, d.regiePersonen.map { it.name }.ifEmpty { d.regie },
+                        d.regiePersonen.map { it.id }, d.sammlung?.id, d.genres.mapNotNull { n -> GENRE_ID[at.romeserver.nativ.data.genreDe(n)] }, now).also { map[k] = it }
+                } ?: map[k]
+            }
+        }
+        suspend fun all(l: List<SeerrItem>) = coroutineScope { l.map { async { of(it.art, it.tmdb) } }.awaitAll() }
+        fun save() = runCatching {
+            val keep = map.entries.sortedByDescending { it.value.t }.take(1200).associate { it.key to it.value }
+            val tmp = java.io.File(file.path + ".neu"); tmp.writeText(graph.rs.json.encodeToString<Map<String, Facts>>(keep)); tmp.renameTo(file)
+        }
+    }
+    private val GENRE_ID by lazy { at.romeserver.nativ.data.TMDB_GENRES.entries.associate { at.romeserver.nativ.data.genreDe(it.value) to it.key } }
+
+    /** Schlagworte eines Titels (für „Nicht interessiert“) */
+    suspend fun facts(graph: AppGraph, art: String, tmdb: Int): Facts? = FactBook(graph).let { b -> b.of(art, tmdb).also { b.save() } }
+
+    private val busy = kotlinx.coroutines.sync.Mutex()
+
+    /** neu berechnen, wenn älter als [TTL] (oder [force], z. B. nach „Was gefällt dir?“); null = nichts Neues */
+    suspend fun compute(graph: AppGraph, force: Boolean = false): Result? = busy.withLock {
         val old = read(graph)
         if (!force && old != null && System.currentTimeMillis() - old.t < TTL) return null
         val s = graph.sessions.session.value ?: return null
+        val rs = graph.rs
         val year = java.time.LocalDate.now().year
-        // Ausgangstitel: die eigene Auswahl („Was gefällt dir?“) bestimmt; bei vielen wechselt bei jeder Berechnung, welche
-        // 14 zum Zug kommen (sonst wären es immer dieselben). Die History zählt nur ein Viertel, sobald man drei oder mehr
-        // ausgewählt hat (sie ist nicht immer die eigene) – vorher trägt sie allein.
-        val picked = picks(graph)
-        val history = runCatching { graph.repo.forYouSeeds(s) }.getOrDefault(emptyList())
-        val hMax = history.maxOfOrNull { it.weight }?.takeIf { it > 0 } ?: 1.0
-        val hw = if (picked.size >= 3) 0.25 else 1.0
         val rnd = kotlin.random.Random(System.currentTimeMillis() / 60_000L)
-        val prev = runCatching { graph.prefs.getString(SHOWN, null)?.let { graph.rs.json.decodeFromString(Shown.serializer(), it) } }.getOrNull()?.takeIf { it.user == s.userId }
-        val pickSeeds = picked.shuffled(rnd).take(14).map { Seed(it.art, it.tmdb, it.title, 1.0) }
-        val seeds = (pickSeeds + history.take(if (picked.size >= 3) 4 else 8).map { it.copy(weight = hw * it.weight / hMax) })
-            .distinctBy { it.art + it.tmdb }.take(18)
-        if (seeds.isEmpty()) return null
-        val lists = coroutineScope {
-            seeds.map { sd -> async { sd to runCatching { graph.rs.get<SeerrList>("/seerr/aehnlich/${sd.art}/${sd.tmdb}?typ=empfehlung") }.getOrNull()?.ergebnisse.orEmpty() } }.awaitAll()
-        }
-        val own = seeds.map { it.art + it.tmdb }.toSet()
-        val rel = HashMap<String, Double>()
-        val hits = HashMap<String, Int>()
-        val item = HashMap<String, SeerrItem>()
-        val from = HashMap<String, HashMap<String, Double>>()
-        for ((sd, l) in lists) {
-            l.forEachIndexed { rank, x ->
-                if (!fine(x, own, year)) return@forEachIndexed
-                val k = x.art + x.tmdb
-                val p = sd.weight * (1.0 - rank.coerceAtMost(19) / 22.0)
-                rel.merge(k, p, Double::plus)
-                hits.merge(k, 1, Int::plus)
-                item[k] = x
-                from.getOrPut(k) { HashMap() }.merge(sd.title, p, Double::plus)
-            }
-        }
-        // Geschmack: welche Genres in allem Empfohlenen stark vorkommen (gewichtet mit der Passung) – so zählt bei jedem
-        // Titel auch, ob er zu dem passt, was einem insgesamt gefällt, nicht nur zu einem einzelnen Ausgangstitel
-        val gw = HashMap<Int, Double>()
-        val pickKeys = pickSeeds.map { it.title }.toSet()
-        rel.forEach { (k, v) ->
-            // mit eigener Auswahl zählt für den Geschmack nur, was von ihr kommt
-            val w = if (pickKeys.isEmpty()) v else from[k].orEmpty().filterKeys { it in pickKeys }.values.sum()
-            if (w > 0) item.getValue(k).genres.take(3).forEach { g -> gw.merge(g, w, Double::plus) }
-        }
-        val gmax = gw.values.maxOrNull() ?: 1.0
-        fun taste(x: SeerrItem): Double = x.genres.take(3).map { (gw[it] ?: 0.0) / gmax }.sortedDescending().take(2).let { l -> if (l.isEmpty()) 0.0 else l.sum() / 2 }
-        val relMax = rel.values.maxOrNull() ?: 1.0
+        val prev = runCatching { graph.prefs.getString(SHOWN, null)?.let { rs.json.decodeFromString(Shown.serializer(), it) } }.getOrNull()?.takeIf { it.user == s.userId }
+        val nope = graph.nope.list.value
 
-        fun score(k: String): Double {
-            val x = item.getValue(k)
-            val support = 1.0 + 0.35 * ((hits[k] ?: 1) - 1).coerceAtMost(3)
-            val q = (0.75 + ((x.bewertung ?: 6.4) - 6.4) / 6.0).coerceIn(0.75, 1.15)
-            val y = x.jahr?.take(4)?.toIntOrNull() ?: 0
-            val fresh = if (y >= year - 8) 1.1 else 1.0
-            return rel.getValue(k) * support * (0.45 + 0.55 * fame(x.stimmen)) * q * fresh * (0.8 + 0.4 * taste(x))
+        // 1 · Verlauf und eigene Auswahl
+        val hist = runCatching { graph.repo.tasteHistory(s) }.getOrNull()
+        val liked = picks(graph)
+        val likedKeys = liked.map { it.art + it.tmdb }.toSet()
+        val seen = TasteProfile.level(
+            hist?.seen.orEmpty().filter { it.key !in likedKeys } +
+                liked.map { t -> (hist?.all?.get(t.art + t.tmdb) ?: Watched(t.art, t.tmdb, t.title)).let { it.copy(weight = it.weight + 2.0) } },
+        )
+        if (seen.isEmpty()) return null
+        val me = TasteProfile(seen, hist?.all?.values.orEmpty().map { plainGenres(it.genres) })
+        val seeds = me.seeds(22, rnd)
+
+        // 2 · Vorschläge: Empfehlungslisten der Ausgangstitel, dazu Bestenlisten und Trends (die zählen nur, wenn sie zum Geschmack passen)
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        val lists = coroutineScope {
+            seeds.map { w -> async { gate.withPermit { w to runCatching { rs.kept<SeerrList>("/seerr/aehnlich/${w.art}/${w.tmdb}?typ=empfehlung", 3 * DAY) }.getOrNull()?.ergebnisse.orEmpty() } } }.awaitAll()
         }
-        // streuen: nach jeder Wahl zählt, was vom selben Ausgangstitel kommt, etwas weniger; was zuletzt oben stand, rutscht
-        // nach hinten (0,6 je Mal, klingt ab), und ein kleiner Zufall (±15 %) sorgt für Bewegung
-        val lead = from.mapValues { (_, m) -> m.maxBy { it.value }.key }
-        val seen = prev?.seen.orEmpty()
-        val left = rel.keys.associateWith { k -> score(k) * Math.pow(0.6, seen[k] ?: 0.0) * (0.85 + 0.3 * rnd.nextDouble()) }.toMutableMap()
-        val used = HashMap<String, Int>()
-        val top = buildList {
-            while (size < 20 && left.isNotEmpty()) {
-                val k = left.maxBy { (k, v) -> v * Math.pow(0.82, (used[lead[k]] ?: 0).toDouble()) }.key
-                left.remove(k); add(item.getValue(k)); used.merge(lead[k] ?: "", 1, Int::plus)
-            }
+        val near = Chooser.near(lists)
+        val own = seen.map { it.key }.toHashSet().apply { hist?.all?.keys?.let(::addAll); nope.forEach { add(it.key) } }
+        val more = listOf("trending", "trending&seite=2", "filme&sort=bewertung", "filme&sort=bewertung&seite=2", "serien&sort=bewertung", "serien&sort=bewertung&seite=2")
+            .flatMap { runCatching { rs.kept<SeerrList>("/seerr/entdecken?liste=$it", 2 * DAY) }.getOrNull()?.ergebnisse.orEmpty().map { x -> if (it.startsWith("serien")) x.copy(art = "serie") else x } }
+        val pool = (lists.flatMap { it.second } + more).filter { fine(it, own, year) }.distinctBy { it.art + it.tmdb }
+        if (pool.isEmpty()) return null
+
+        // 3 · Vorauswahl nach dem, was ohne weitere Abfrage bekannt ist; nur für diese die Schlagworte holen
+        val book = FactBook(graph)
+        val far = prev?.seen.orEmpty()
+        fun rate(x: SeerrItem, f: Facts?): Double =
+            Chooser.score(x, near[x.art + x.tmdb], f, me, year) * Chooser.damp(x, f?.tags.orEmpty(), nope) * Math.pow(0.6, far[x.art + x.tmdb] ?: 0.0)
+        val first = pool.sortedByDescending { rate(it, book.map[it.art + it.tmdb]) }.take(56)
+        book.all(first)
+        val rated = first.mapNotNull { x ->
+            val f = book.map[x.art + x.tmdb]
+            // Fortsetzungen nur, wenn man die Reihe schon kennt
+            if (f != null && f.reihe != null && f.tags.any { it == "sequel" } && !me.knows(f.reihe)) return@mapNotNull null
+            Pick(x, rate(x, f) * (0.9 + 0.2 * rnd.nextDouble()), Themes.of(f?.tags.orEmpty(), x.plain()), f, Chooser.why(x, near[x.art + x.tmdb], f, me))
         }
+        val top = Chooser.choose(rated, 28)
         if (top.isEmpty()) return null
-        val wegen = top.associate { x -> (x.art + x.tmdb) to (lead[x.art + x.tmdb] ?: "") }
-        // „Weil du …“: zu den zwei stärksten Ausgangstiteln – aber nicht nur „ähnlich wie X“: gut die Hälfte zählt die
-        // Nähe zu X, der Rest der eigene Geschmack (Genres, passt auch zu anderen Lieblingen) und wie bekannt es ist.
-        // Was weder zu X noch zum Geschmack recht passt, fällt raus; was oben schon steht, rutscht nach hinten.
-        val shown = top.take(10).map { it.art + it.tmdb }.toSet()
-        // welche Ausgangstitel: die eigenen zuerst, aber nicht dieselben wie beim letzten Mal, und durchgemischt
-        val lastWeil = prev?.weil.orEmpty().toSet()
-        val weil = lists.sortedByDescending { (sd, _) -> sd.weight * (if (sd.title in lastWeil) 0.3 else 1.0) * (0.7 + 0.6 * rnd.nextDouble()) }.mapNotNull { (sd, l) ->
-            val f = l.withIndex().filter { fine(it.value, own, year) }
-                .map { (i, x) ->
-                    val near = 1.0 - i / 22.0
-                    val mine = ((rel[x.art + x.tmdb] ?: 0.0) / relMax).coerceIn(0.0, 1.0)
-                    val v = 0.55 * near + 0.25 * taste(x) + 0.1 * mine + 0.1 * fame(x.stimmen) - if (x.art + x.tmdb in shown) 0.6 else 0.0
-                    x to v
-                }
-                .filter { (x, v) -> v > 0.25 || taste(x) > 0.3 }
-                .sortedByDescending { it.second }
-                .map { it.first }
-            if (f.size >= 6) Because(sd.title, sd.art, f.take(20)) else null
-        }.take(2)
-        // Genre: eines der vier, die einem am meisten liegen – jedes Mal ein anderes als zuletzt (gewichteter Zufall)
-        val genres = gw.entries.filter { it.key !in JUNK && at.romeserver.nativ.data.TMDB_GENRES[it.key] != null }.sortedByDescending { it.value }.take(4)
-            .filter { it.key != prev?.gen }.ifEmpty { gw.entries.sortedByDescending { it.value }.take(1) }
-        val gid = genres.takeIf { it.isNotEmpty() }?.let { l ->
-            var r = rnd.nextDouble() * l.sumOf { it.value }
-            l.firstOrNull { r -= it.value; r <= 0 }?.key ?: l.first().key
-        }
-        val gen = gid?.let { id ->
-            val tv = id in setOf(10759, 10762, 10763, 10764, 10765, 10766, 10767, 10768)
-            val list = (if (tv) "gs-" else "gf-") + id
-            val l = runCatching { graph.rs.get<SeerrList>("/seerr/entdecken?liste=$list&sort=bewertung") }.getOrNull()?.ergebnisse.orEmpty().filter { fine(it, own, year) && it.stimmen >= 800 }
-            val name = at.romeserver.nativ.data.TMDB_GENRES[id]
-            if (l.size >= 4 && name != null) TopGenre(id, name, list, l.take(20)) else null
-        }
+
+        // 4 · die wechselnde Reihe
+        val used = top.take(12).map { it.key }.toHashSet() + own
+        val reihe = runCatching { shelf(graph, me, seeds, lists, book, used, nope, prev?.reihen.orEmpty(), year, rnd) }.getOrNull()
+        val r = Result(top.map { it.x }, reihe, top.mapNotNull { p -> p.why?.let { p.key to it } }.toMap())
+        book.save()
         runCatching {
-            // gemerkt: was jetzt oben steht (ältere Einträge klingen ab), welches Genre, welche „Weil du“-Titel
-            val now = seen.mapValues { it.value * 0.5 }.filterValues { it > 0.1 }.toMutableMap()
-            top.take(12).forEach { x -> now.merge(x.art + x.tmdb, 1.0, Double::plus) }
+            // gemerkt: was jetzt oben steht (ältere Einträge klingen ab) und welche Reihen zuletzt dran waren
+            val now = far.mapValues { it.value * 0.5 }.filterValues { it > 0.1 }.toMutableMap()
+            top.take(12).forEach { p -> now.merge(p.key, 1.0, Double::plus) }
             graph.prefs.edit()
-                .putString(KEY, graph.rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), top, null, weil, gen, wegen)))
-                .putString(SHOWN, graph.rs.json.encodeToString(Shown.serializer(), Shown(s.userId, now, gen?.id, weil.map { it.titel })))
+                .putString(KEY, rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), r)))
+                .putString(SHOWN, rs.json.encodeToString(Shown.serializer(), Shown(s.userId, now, (listOfNotNull(reihe?.title) + prev?.reihen.orEmpty()).distinct().take(6))))
                 .apply()
         }
-        return Result(top, null, weil, gen, wegen)
+        r
     }
+
+    /** Regie, Thema oder „Ähnlich wie …“ – was zuletzt dran war, setzt aus */
+    private suspend fun shelf(
+        graph: AppGraph, me: TasteProfile, seeds: List<Watched>, lists: List<Pair<Watched, List<SeerrItem>>>, book: FactBook,
+        used: Set<String>, nope: List<Nope>, before: List<String>, year: Int, rnd: kotlin.random.Random,
+    ): Shelf? {
+        fun ok(x: SeerrItem) = x.art + x.tmdb !in used && x.status.isEmpty() && x.jf == null && x.hinter != null && x.poster != null && x.stimmen >= 300 && (x.bewertung ?: 0.0) >= 6.3 &&
+            x.genres.none { it in JUNK } && (x.jahr?.take(4)?.toIntOrNull() ?: 0) <= year
+        /** Rollen einer Person kommen ohne Genres – aus den Angaben nachtragen */
+        suspend fun full(l: List<SeerrItem>) = l.also { book.all(it) }.map { x -> if (x.genres.isEmpty()) x.copy(genres = book.map[x.art + x.tmdb]?.genres.orEmpty()) else x }
+            .filter { Chooser.damp(it, book.map[it.art + it.tmdb]?.tags.orEmpty(), nope) > 0.6 }
+        suspend fun regie(): Shelf? {
+            me.regie.entries.filter { "Regie: ${it.key}" !in before }.sortedByDescending { (_, l) -> l.sumOf { it.weight } * (0.7 + 0.6 * rnd.nextDouble()) }.take(4).forEach { (name, l) ->
+                // die Nummer der Person steht bei einem ihrer Filme
+                val id = l.sortedByDescending { it.weight }.take(2).firstNotNullOfOrNull { w -> book.of("film", w.tmdb)?.let { f -> f.regie.indexOf(name).takeIf { it >= 0 }?.let(f.regieIds::getOrNull) } } ?: return@forEach
+                val p = runCatching { graph.rs.kept<at.romeserver.nativ.data.SeerrPersonInfo>("/seerr/person/$id", 7 * DAY) }.getOrNull() ?: return@forEach
+                val films = full(p.rollen.filter { it.art == "film" && it.rolle.equals("Director", true) }.map { it.item() }.filter(::ok).sortedByDescending { adj(it) }.take(8))
+                if (films.size >= 3) return Shelf("Regie: $name", "${number(l.size)} Filme hast du schon gesehen", films, "regie")
+            }
+            return null
+        }
+        suspend fun thema(): Shelf? {
+            me.theme.entries.filter { (n, l) -> l.size >= 4 && n != "Geschichte" && "Thema: $n" !in before && nope.none { x -> n in Themes.of(x.tags, plainGenres(x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] })) } }
+                .sortedByDescending { (_, l) -> l.sumOf { it.weight } * (0.6 + 0.8 * rnd.nextDouble()) }.take(3).forEach { (name, l) ->
+                    val fit = lists.flatMap { it.second }.distinctBy { it.art + it.tmdb }.filter(::ok).filter { x -> name in Themes.of(book.map[x.art + x.tmdb]?.tags.orEmpty(), x.plain()) }.sortedByDescending { me.genreFit(it.plain()) * adj(it) }.take(10)
+                    if (fit.size >= 4) return Shelf("Thema: $name", "${number(l.size)} Titel dazu hast du gesehen", fit, "thema")
+                }
+            return null
+        }
+        fun wie(): Shelf? = lists.filter { (w, _) -> w in seeds.take(10) && "Ähnlich wie „${w.title}“" !in before }.firstNotNullOfOrNull { (w, l) ->
+            l.filter { ok(it) && fine(it, used, year) }.sortedByDescending { x -> (1 - l.indexOf(x) / 26.0) + me.genreFit(x.plain()) }.take(10).takeIf { it.size >= 4 }?.let { Shelf("Ähnlich wie „${w.title}“", null, it, "wie") }
+        }
+        // reihum: Regie, Thema, Ähnliches – je nachdem, was zuletzt stand
+        val last = before.firstOrNull().orEmpty()
+        val order = when { last.startsWith("Regie") -> listOf(1, 2, 0); last.startsWith("Thema") -> listOf(2, 0, 1); else -> listOf(0, 1, 2) }
+        for (k in order) (when (k) { 0 -> regie(); 1 -> thema(); else -> wie() })?.let { return it }
+        return null
+    }
+
+    internal fun number(n: Int) = listOf("Kein", "Ein", "Zwei", "Drei", "Vier", "Fünf", "Sechs", "Sieben", "Acht", "Neun", "Zehn", "Elf", "Zwölf").getOrNull(n) ?: "$n"
 }
 
 /**

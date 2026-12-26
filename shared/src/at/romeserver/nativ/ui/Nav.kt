@@ -48,6 +48,10 @@ sealed interface Route {
     /** „Was gefällt dir?“ – Lieblingstitel aus der Bibliothek für die Empfehlungen */
     data object Taste : Route { override val key = "taste" }
 
+    /** Stöbern: das Bestbewertete, und Genres/Studios/Sender als Kacheln ([tab]: gf, gs, st, nw) */
+    data object Best : Route { override val key = "best" }
+    data class Browse(val tab: String) : Route { override val key = "browse" }
+
     /** Downloads (SABnzbd, Sonarr, Radarr) */
     data object Downloads : Route { override val key = "downloads" }
 

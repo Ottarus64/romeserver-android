@@ -351,6 +351,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
         at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.page(art, tmdb, hinter, poster); Unit },
+        at.romeserver.nativ.feature.requests.LocalSeerrMenu provides { x: at.romeserver.nativ.data.SeerrItem -> cardMenu = at.romeserver.nativ.feature.requests.seerrMenu(graph, x, openSeerr) { toast = it } },
     ) {
     // Tastenkürzel (Linux): Strg+F bzw. „/“ öffnet die Suche
     val nowScreen by androidx.compose.runtime.rememberUpdatedState(screen)
@@ -386,6 +387,8 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.SettingsAt -> SettingsRoute(graph, open = open, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
+                    Route.Best -> at.romeserver.nativ.feature.requests.BestRoute(graph, openSeerr, back = { nav.back() })
+                    is Route.Browse -> at.romeserver.nativ.feature.requests.BrowseRoute(graph, r.tab, open, back = { nav.back() })
                     Route.Taste -> at.romeserver.nativ.feature.requests.TasteRoute(graph, back = { nav.back() })
                     Route.Downloads -> at.romeserver.nativ.feature.requests.DownloadsRoute(graph, open, back = { nav.back() })
                     Route.Rights -> at.romeserver.nativ.feature.requests.RightsRoute(graph, back = { nav.back() })

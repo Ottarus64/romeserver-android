@@ -192,31 +192,23 @@ internal val tasteItems = (0 until 15).map { at.romeserver.nativ.data.TasteItem(
 
 internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
     me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
-    trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) }, kino = seerrRow.reversed(), tvbald = seerrRow,
+    trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) },
     genres = at.romeserver.nativ.data.SeerrGenres(
         listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action", "img://20"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie", "img://21"), at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://22")),
         listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://23"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy", "img://20")),
     ),
     fy = at.romeserver.nativ.feature.requests.ForYou.Result(
-        seerrRow.drop(2), "Aus dem, was du schaust",
-        listOf(at.romeserver.nativ.feature.requests.ForYou.Because("Dune", "film", seerrRow.reversed())),
-        at.romeserver.nativ.feature.requests.ForYou.TopGenre(878, "Science-Fiction", "gf-878", seerrRow),
-        seerrRow.drop(2).associate { (it.art + it.tmdb) to "Severance" },
+        listOf("Heat", "Severance", "Prisoners", "Alien", "Dark", "Her", "Drive", "Blade Runner", "Slow Horses", "Zodiac", "Arrival", "Memento").mapIndexed { i, t ->
+            si(600 + i, t, if (t in setOf("Severance", "Dark", "Slow Horses")) "serie" else "film", y = "${2024 - i * 2}").copy(genres = listOf(listOf(80, 18), listOf(10765), listOf(53), listOf(878, 27))[i % 4]) },
+        at.romeserver.nativ.feature.requests.ForYou.Shelf("Regie: Denis Villeneuve", "Vier Filme hast du schon gesehen",
+            listOf("Sicario", "Enemy", "Incendies", "Polytechnique", "Maelström").mapIndexed { i, t -> si(700 + i, t, y = "${2015 - i}").copy(genres = listOf(listOf(53, 80), listOf(18))[i % 2]) }, "regie"),
+        mapOf("film1600" to "Regie: Michael Mann, wie bei „Collateral“"),
     ),
     activeDownloads = 2,
-    rankFilme = (1..10).map { si(it + 200, listOf("Dune: Part Three", "Sinners", "Weapons", "Nosferatu", "Conclave", "Anora", "Flow", "Wicked", "Gladiator II", "The Brutalist")[it - 1], st = if (it == 3) "verfuegbar" else "") },
-    rankSerien = seerrRow,
-    soon = listOf(
-        at.romeserver.nativ.data.CalEntry("e1", Kind.EPISODE, "Severance", "S3:E1 · Hallo, Ms. Cobel", "img://24", java.time.LocalDate.now()),
-        at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", java.time.LocalDate.now().plusDays(1)),
-        at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", java.time.LocalDate.now().plusDays(9), tmdb = 9, art = "film", status = "demnaechst"),
-    ),
-    top = seerrRow.map { it.copy(status = "", stimmen = 4000) }.reversed(),
-    topFilme = seerrRow.map { it.copy(status = "", stimmen = 9000, bewertung = 8.4, art = "film") },
-    topSerien = seerrRow.reversed().map { it.copy(status = "", stimmen = 4000, bewertung = 8.6, art = "serie") },
+    rankFilme = (1..10).map { si(it + 200, listOf("Dune: Part Three", "Sinners", "Weapons", "Nosferatu", "Conclave", "Anora", "Flow", "Wicked", "Gladiator II", "The Brutalist")[it - 1], st = if (it == 3) "wartet" else "").copy(genres = listOf(listOf(27, 18), listOf(53), listOf(878, 12))[it % 3]) },
+    rankSerien = listOf("Pluribus II", "Andor", "The Pitt", "Task", "Adolescence", "Paradise", "Silo").mapIndexed { i, t -> si(230 + i, t, "serie", y = "2025").copy(genres = listOf(listOf(18), listOf(10765, 18))[i % 2]) },
     pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
-    pickWhy = "Gerade angesagt – und passt zu „Severance“",
-    name = "Romeo Beispiel",
+    pickWhy = "Passt zu „Severance“ und „Better Call Saul“",
     dl = listOf(at.romeserver.nativ.data.DlEntry(id = "d1", titel = "Sinners", tmdb = 1, zustand = "laedt", prozent = 63.0, eta = 720)),
     arrived = listOf(reqs[3]),
     gaps = at.romeserver.nativ.feature.requests.LibraryGaps.Result(
@@ -537,6 +529,10 @@ internal val sammlung = movie.copy(
 internal val sammlungState = DetailState(detail = sammlung, reihe = at.romeserver.nativ.data.SeerrCollection(9, "Dune Filmreihe",
     teile = listOf(si(1, "Der Wüstenplanet", st = "verfuegbar", y = "1984"), si(2, "Dune", y = "2021"), si(5, "Dune: Part Three", y = "2026"), si(6, "Dune Messiah", st = "angefragt", y = "2027"))))
 
+internal val bestState = at.romeserver.nativ.feature.requests.BestState(
+    films = listOf("Der Pate", "Die Verurteilten", "Schindlers Liste", "Pulp Fiction", "Fight Club", "Matrix", "Sieben", "Psycho", "Memento", "Prestige", "Léon", "WALL·E").mapIndexed { i, t -> si(800 + i, t, y = "${1972 + i * 3}", r = 8.7 - i * 0.05) }, series = emptyList())
+internal val browseGenres = at.romeserver.nativ.data.SeerrGenres(listOf("Action", "Abenteuer", "Animation", "Komödie", "Krimi", "Dokumentarfilm", "Drama", "Familie", "Fantasy", "Historie", "Horror", "Musik", "Mystery", "Liebesfilm", "Science-Fiction", "Thriller", "Kriegsfilm", "Western")
+    .mapIndexed { i, n -> at.romeserver.nativ.data.SeerrGenre(i + 1, n, "img://${20 + i % 6}") })
 internal val reqMany = reqState.copy(picks = listOfNotNull(reqState.pick) + seerrRow.filter { it.hinter != null || it.poster != null }.take(4).map { it.copy(status = "", hinter = it.hinter ?: it.poster) })
 /** schon in der Bibliothek: der Knopf führt dorthin und sagt das auch */
 internal val filmHere = filmUi.copy(d = filmUi.d!!.copy(status = "verfuegbar", jf = "x", darf = at.romeserver.nativ.data.SeerrDarf()))

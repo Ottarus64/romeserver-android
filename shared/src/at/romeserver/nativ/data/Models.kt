@@ -244,9 +244,6 @@ data class RandomItem(
     val logoUrl: String?,
 )
 
-/** Ausgangstitel für Empfehlungen (art „film“/„serie“, TMDB-Nummer, Gewicht) */
-data class Seed(val art: String, val tmdb: Int, val title: String, val weight: Double)
-
 /** Titel aus der Bibliothek zum Auswählen „Was gefällt dir?“ (art „film“/„serie“, TMDB-Nummer, Poster) */
 @kotlinx.serialization.Serializable
 data class TasteItem(val art: String, val tmdb: Int, val title: String, val year: Int? = null, val poster: String? = null)

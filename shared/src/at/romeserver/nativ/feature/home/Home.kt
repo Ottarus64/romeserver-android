@@ -295,7 +295,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val shownBy = androidx.lifecycle.compose.LocalLifecycleOwner.current
     LaunchedEffect(shownBy, lookNow.live) {
         if (lookNow.live) shownBy.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            vm.refresh(); graph.hide.pull()
+            vm.refresh(); graph.hide.pull(); graph.nope.pull()
             var k = 0
             while (true) {
                 kotlinx.coroutines.delay(20_000)
@@ -389,7 +389,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     }
     // aus „Weiter ansehen“/„Als Nächstes“ Ausgeblendetes weglassen (leere Reihe → ganz weg)
     val hidden by graph.hide.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { graph.hide.pull() }
+    LaunchedEffect(Unit) { graph.hide.pull(); graph.nope.pull() }
     val shown = androidx.compose.runtime.remember(st, hidden) {
         st.copy(sections = st.sections.map { sec ->
             if (sec.key == "resume" || sec.key == "nextup") sec.copy(cards = sec.cards.filterNot { graph.hide.hidden(hidden, sec.key, it) }) else sec

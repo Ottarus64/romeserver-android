@@ -55,6 +55,8 @@ class AppGraph(
     val meta = at.romeserver.nativ.data.MetaRepo(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
+    /** „Nicht interessiert“ (im Konto gemerkt) */
+    val nope by lazy { at.romeserver.nativ.data.NopeStore(this) }
     /** kleiner Speicher im Jellyfin-Konto und die Einstellungen, die darüber auf allen Geräten gleich sind */
     val accountStore = at.romeserver.nativ.data.AccountStore(this)
     val settingsSync by lazy { at.romeserver.nativ.data.SettingsSync(this) }
@@ -108,10 +110,12 @@ class AppGraph(
         rs.reset()
         preload.clear()
         hide.reset()
+        nope.reset()
         serverDown.value = false
         homeReady.value = true
         scope.launch { rs.refreshMe() }
         hide.pull()
+        nope.pull()
         settingsSync.pull()
     }
 

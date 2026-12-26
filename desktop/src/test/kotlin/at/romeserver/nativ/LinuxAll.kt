@@ -222,31 +222,21 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(count = 0, strip = emptyList()), {}, {}, {}, {}, {})
     }
 
-    /** ganze Seite am Handy (reqWide: mit Tafel, Rangliste und Stöbern) */
-    @Test fun anfragenGanz() = shot("p44-anfragen-ganz", w = 450, h = 7750, scale = 1f) {
+    /** ganze Seite am Handy von oben bis Stöbern */
+    @Test fun anfragenGanz() = shot("p44-anfragen-ganz", w = 450, h = 4600, scale = 1f) {
         androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) { at.romeserver.nativ.feature.requests.RequestsContent(reqWide, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) }
     }
 
-    /** Stöbern am Handy: erst vier Zeilen, nach einem Tipp auf „Alle zeigen“ der Rest */
-    @Test fun stoebern() = listOf(false, true).forEach { tap ->
-        val logos = (1..5).map { at.romeserver.nativ.data.SeerrLogo(it, "Sender $it", null) }
-        shot("p45-stoebern${if (tap) "-alle" else ""}", w = 900, h = 1700, scale = 2f, click = if (tap) androidx.compose.ui.geometry.Offset(450f, 1236f) else null) {
-            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) {
-                Box(Modifier.fillMaxSize().background(Rs.colors.bg)) { at.romeserver.nativ.feature.requests.Browse(reqWide.copy(sender = at.romeserver.nativ.data.SeerrSender(logos, logos))) { _, _ -> } }
-            }
+    /** Studios am Handy */
+    @Test fun stoebern() = shot("p45-stoebern", w = 900, h = 2004, scale = 2f) {
+        val logos = (1..7).map { at.romeserver.nativ.data.SeerrLogo(it, "Studio $it", null) }
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) {
+            at.romeserver.nativ.feature.requests.BrowseContent(null, at.romeserver.nativ.data.SeerrSender(logos, logos), "st", { _, _ -> }, {})
         }
     }
 
     private val reqWide get() = reqState.copy(
-        picks = listOf(reqState.pick!!) + seerrRow.map { it.copy(status = "") }.take(4),
-        fy = reqState.fy!!.copy(
-            items = (1..9).map { si(it + 600, listOf("Heat", "Sicario", "Prisoners", "Alien", "Drive", "Her", "Dark", "Blade Runner", "Zodiac")[it - 1]) },
-            weil = listOf("Dune", "The Bear").mapIndexed { k, t ->
-                at.romeserver.nativ.feature.requests.ForYou.Because(t, "film", (1..8).map { si(it + 700 + k * 20, listOf("Foundation", "Arrival", "Interstellar", "Ad Astra", "Moon", "Sunshine", "Gravity", "Solaris")[it - 1]).copy(genres = listOf(18, 878), text = "Ein Mathematiker sagt den Untergang des Imperiums voraus und sammelt eine kleine Gruppe um sich, die das Wissen der Menschheit retten soll.") })
-            },
-        ),
-        whys = mapOf("serie:1301" to "Gerade angesagt – und passt zu „Severance“"),
-        genres = reqState.genres!!.copy(film = listOf("Action", "Abenteuer", "Animation", "Komödie", "Krimi", "Dokumentarfilm", "Drama", "Familie", "Fantasy", "Historie", "Horror").mapIndexed { i, n -> at.romeserver.nativ.data.SeerrGenre(i + 1, n, "img://${20 + i % 6}") }),
+        picks = listOf(reqState.pick!!) + seerrRow.map { it.copy(status = "") }.take(4), whys = mapOf("serie:1301" to "Passt zu „Severance“ und „Better Call Saul“"),
     )
 
     @Test fun requests() = shot("m42-anfragen", w = 2560, h = 1440, scale = 1.25f) {
@@ -254,8 +244,15 @@ class LinuxAll : DesktopShots() {
     }
 
     /** die ganze Seite auf einen Blick (sehr hohes Fenster) */
-    @Test fun requestsLong() = shot("m42b-anfragen-ganz", h = 5200) {
+    @Test fun requestsLong() = shot("m42b-anfragen-ganz", h = 3300) {
         withRail(Tab.ANFRAGEN) { requestsPage(reqWide) }
+    }
+
+    @Test fun requestsUltra() = shot("m42d-anfragen-21zu9", w = 3440, h = 3000, scale = 1.25f) { withRail(Tab.ANFRAGEN) { requestsPage(reqWide) } }
+
+    /** neues Konto: noch nichts geschaut, nichts angefragt */
+    @Test fun requestsNew() = shot("m42e-anfragen-neu", h = 1900) {
+        withRail(Tab.ANFRAGEN) { requestsPage(reqWide.copy(fy = null, fyDone = true, gaps = null, arrived = emptyList(), req = reqState.req!!.copy(eintraege = emptyList(), alle = false))) }
     }
 
     @Test fun requestsLaptop() = shot("m42c-anfragen-laptop", w = 1366, h = 768) {
@@ -285,26 +282,16 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun seriesGaps() = shot("m85-filmreihen-luecken") {
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(vertical = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
-            at.romeserver.nativ.feature.requests.TastePrompt(listOf("img://3", "img://5", "img://7"), {})
-            reihen.forEach { r -> androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 15.dp)) { at.romeserver.nativ.feature.requests.SeriesGapCard(r, 300.dp) {} } }
-        }
+    // „Nicht interessiert“ lässt sich hier zurücknehmen
+    @Test fun tasteNope() = shot("m85-geschmack-zurueckholen") {
+        at.romeserver.nativ.feature.requests.TasteContent(
+            at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, nope = (1..4).map { at.romeserver.nativ.feature.requests.Nope("film", it, "Titel $it", poster = "img://${it + 4}") }), {}, {}, {},
+        )
     }
 
-    @Test fun requestJourney() = shot("m83-anfrage-weg") {
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[2], 180.dp, showWho = true, pct = null, eta = null) {}
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[1], 180.dp, showWho = false, pct = null, eta = null) {}
-            }
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[0], 180.dp, showWho = false, pct = 63.0, eta = 720) {}
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[3], 180.dp, showWho = false, pct = null, eta = null) {}
-            }
-            at.romeserver.nativ.feature.requests.ArrivedCard(reqs[3], {}, {})
-        }
-    }
+    // Stöbern auf eigenen Seiten
+    @Test fun best() = shot("m83-bestbewertet") { at.romeserver.nativ.feature.requests.BestContent(bestState, {}, {}, {}) }
+    @Test fun browseGenres() = shot("m83b-genres") { at.romeserver.nativ.feature.requests.BrowseContent(browseGenres, null, "gf", { _, _ -> }, {}) }
 
     @Test fun requestsDown() = shot("m43-anfragen-nicht-erreichbar") {
         requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))

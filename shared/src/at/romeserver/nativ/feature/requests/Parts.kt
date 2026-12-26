@@ -69,6 +69,9 @@ import at.romeserver.nativ.design.rsPressable
  * mit farbigem Punkt auf dem Bild – Farbe nur als Hinweis, nie als Fläche.
  */
 
+/** Menü eines Seerr-Titels (langes Drücken, Rechtsklick): Anfragen, Details, „Nicht interessiert“ – kommt aus Root */
+val LocalSeerrMenu = androidx.compose.runtime.staticCompositionLocalOf<((SeerrItem) -> Unit)?> { null }
+
 /** Seerr-Titel vorladen (beim Aufsetzen des Fingers) – kommt aus Root */
 val LocalSeerrWarm = androidx.compose.runtime.staticCompositionLocalOf<(String, Int, String?, String?) -> Unit> { { _, _, _, _ -> } }
 
@@ -112,10 +115,11 @@ fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.
 
 /** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links, darunter Titel und Jahr */
 @Composable
-fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? = null, badge: String? = null, onClick: () -> Unit) {
+fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? = null, badge: String? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
-    Column(Modifier.width(width).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    val menu = LocalSeerrMenu.current
+    Column(modifier.width(width).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
             if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
             else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
@@ -129,70 +133,6 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? 
         // Begründung („wie Severance“) statt Jahr – sie sagt mehr, warum die Karte hier steht
         val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
-    }
-}
-
-/**
- * Rangliste (wie bei Neptune/Netflix): große, nur umrandete Zahl, das Poster schiebt sich ein Stück darüber.
- * Ohne Titel darunter – die Poster sprechen für sich, die Zahl ist das Thema.
- */
-@Composable
-fun RankCard(rank: Int, x: SeerrItem, onClick: () -> Unit) {
-    val c = Rs.colors
-    val warm = LocalSeerrWarm.current
-    // die Zahl steigt beim ersten Erscheinen leicht auf (gestaffelt nach Platz) – nur einmal, nicht bei jedem Scrollen
-    val shown = androidx.compose.runtime.saveable.rememberSaveable(x.art + x.tmdb) { androidx.compose.runtime.mutableStateOf(false) }
-    val k by androidx.compose.animation.core.animateFloatAsState(
-        if (shown.value) 1f else 0f, androidx.compose.animation.core.tween(520, delayMillis = (rank - 1).coerceAtMost(4) * 70, easing = at.romeserver.nativ.design.RsMotion.standard), label = "zahl",
-    )
-    androidx.compose.runtime.LaunchedEffect(Unit) { shown.value = true }
-    Row(Modifier.height(186.dp).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, onClick), verticalAlignment = Alignment.Bottom) {
-        androidx.compose.foundation.text.BasicText(
-            "$rank",
-            style = androidx.compose.ui.text.TextStyle(
-                fontFamily = RsFont.family,
-                fontSize = 128.sp, lineHeight = 128.sp, fontWeight = FontWeight.Black, letterSpacing = (-6).sp,
-                color = c.text.copy(alpha = 0.55f), drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = 5f),
-            ),
-            modifier = Modifier.offset(y = 14.dp).graphicsLayer { alpha = k; translationY = (1f - k) * 28.dp.toPx() },
-        )
-        // Poster rückt 22 dp über die Zahl (zählt aber nur mit seiner sichtbaren Breite)
-        Box(
-            Modifier
-                .layout { m, cs ->
-                    val p = m.measure(cs)
-                    val s = 22.dp.roundToPx()
-                    layout(p.width - s, p.height) { p.place(-s, 0) }
-                }
-                .width(120.dp).aspectRatio(2f / 3f).shadow(8.dp, RsShapes.card, ambientColor = Color.Black, spotColor = Color.Black).clip(RsShapes.card).background(c.surface),
-        ) {
-            if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
-            else RsText(x.titel, Rs.type.cardTitle.copy(fontWeight = FontWeight.Bold), c.textDim, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, align = TextAlign.Center)
-            if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(7.dp))
-        }
-    }
-}
-
-/** „Demnächst“: Querbild mit Datum oben links (Heute/Morgen/„Fr 26. 12.“), darunter Titel und was kommt */
-@Composable
-fun UpcomingCard(e: at.romeserver.nativ.data.CalEntry, width: Dp, today: java.time.LocalDate = java.time.LocalDate.now(), onClick: () -> Unit) {
-    val c = Rs.colors
-    Column(Modifier.width(width).rsPressable(onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
-            RsImage(e.imageUrl, Modifier.fillMaxSize())
-            val label = when (e.date) {
-                today -> "Heute"
-                today.plusDays(1) -> "Morgen"
-                else -> e.date.format(java.time.format.DateTimeFormatter.ofPattern("EE d. M.", java.util.Locale.GERMAN)).replace(".,", ",")
-            }
-            Box(
-                Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (e.date == today) c.accentFill else Color.Black.copy(alpha = 0.62f)).padding(horizontal = 9.dp, vertical = 4.dp),
-            ) { RsText(label, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold), if (e.date == today) c.onAccent else Color.White) }
-        }
-        Spacer(Modifier.height(9.dp))
-        RsText(e.title, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.9f), maxLines = 1)
-        if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
     }
 }
 
@@ -211,24 +151,6 @@ fun ago(t: Long?): String? {
 }
 
 fun dateDe(t: Long): String = java.text.SimpleDateFormat("d. MMMM", java.util.Locale.GERMAN).format(java.util.Date(t))
-
-/** Anfrage als Querkarte (wie bei Seerr): Hintergrundbild, kleines Poster, Stand, darunter Titel und „von … · vor …“ */
-@Composable
-fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) {
-    val c = Rs.colors
-    val warm = LocalSeerrWarm.current
-    Column(Modifier.width(width).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
-            RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-            StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(8.dp), text = statusLine(r))
-            LoadMark(r)
-        }
-        Spacer(Modifier.height(9.dp))
-        RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
-        val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, ago(r.wann)).joinToString(" · ")
-        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
-    }
-}
 
 /** Text der Marke: „Demnächst · 12. März“ statt nur „Demnächst“ */
 fun statusLine(r: RsRequest): String? = when {
@@ -354,29 +276,6 @@ fun EmptyNote(icon: ImageVector = Icons.Rounded.CloudOff, title: String, text: S
     }
 }
 
-/** Platzhalter für eine Reihe (gleiche Maße wie echt – nichts springt) */
-@Composable
-fun ShelfSkeleton(wide: Boolean = false) {
-    val c = Rs.colors
-    Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
-        Box(Modifier.padding(start = 15.dp, bottom = 14.dp).width(150.dp).height(22.dp).clip(RsShapes.small).background(c.surface))
-        Row(Modifier.padding(horizontal = 15.dp), horizontalArrangement = Arrangement.spacedBy(19.dp)) {
-            repeat(4) {
-                val m = if (wide) Modifier.width(240.dp).aspectRatio(16f / 9f) else Modifier.width(142.dp).aspectRatio(2f / 3f)
-                Box(m.clip(RsShapes.card).background(c.surface))
-            }
-        }
-    }
-}
-
-/** kleines rundes „+“ (anfragen) */
-@Composable
-fun AddBadge(modifier: Modifier = Modifier) {
-    Box(modifier.size(28.dp).clip(CircleShape).background(Rs.colors.accentFill), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.Add, "Anfragen", tint = Rs.colors.onAccent, modifier = Modifier.size(18.dp))
-    }
-}
-
 /** Ladestand auf dem Bild: Zahl und Balken am unteren Rand, wie der Fortschritt auf den anderen Karten */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.LoadMark(r: RsRequest) {
@@ -412,35 +311,23 @@ fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Anfragen-Seite: Kapitelköpfe, der Weg einer Anfrage, „Neu für dich da“
 
-/** Kapitelkopf: die Überschrift, darunter höchstens ein kurzer Satz, rechts „Alle“ */
+/** Kapitelkopf: die Überschrift, höchstens ein kurzer Satz dazu (am Rechner daneben, am Handy darunter), rechts ein Verweis */
 @Composable
 fun ChapterHeader(title: String, modifier: Modifier = Modifier, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", end: @Composable () -> Unit = {}) {
     val c = Rs.colors
-    Row(modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f)) {
+    val wide = Rs.layout.wide
+    Row(modifier.fillMaxWidth().padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = if (wide) 16.dp else 13.dp), verticalAlignment = if (wide || caption == null) Alignment.CenterVertically else Alignment.Top) {
+        if (wide) Row(Modifier.weight(1f)) {
+            RsText(title, Rs.type.sectionTitle, c.text, Modifier.alignByBaseline(), maxLines = 1)
+            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(start = 14.dp).alignByBaseline(), maxLines = 1) }
+        } else Column(Modifier.weight(1f)) {
             RsText(title, Rs.type.sectionTitle, c.text, maxLines = 1)
-            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1) }
+            caption?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 1) }
         }
-        if (onAll != null) Row(Modifier.padding(bottom = 3.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onAll).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            RsText(allLabel, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), c.accentText)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.accentText, modifier = Modifier.size(20.dp))
-        }
+        if (onAll != null) RsText(allLabel, Rs.type.cardTitle.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.accentText,
+            // Schrift schließt mit dem Rand ab, die Fläche zum Antippen ragt etwas darüber hinaus
+            Modifier.offset(x = 8.dp).clip(RoundedCornerShape(8.dp)).rsPressable(onAll).padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
         end()
-    }
-}
-
-/** Reihe mit Kapitelkopf */
-@Composable
-fun <T> Chapter(title: String, list: List<T>, key: (T) -> Any, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", gap: Dp = 19.dp, item: @Composable (T) -> Unit) {
-    if (list.isEmpty()) return
-    Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-        ChapterHeader(title, caption = caption, onAll = onAll, allLabel = allLabel)
-        val row = at.romeserver.nativ.design.rowListState()
-        at.romeserver.nativ.design.HoverRow(row) {
-            androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
-                items(list.distinctBy(key), key = key) { item(it) }
-            }
-        }
     }
 }
 
@@ -465,120 +352,6 @@ fun journeyText(r: RsRequest, pct: Double?, eta: Long?): String = when (r.status
 }
 
 /**
- * Eine eigene Anfrage: Bild mit Titel, darunter in einer Zeile, wo sie steht (farbiger Punkt + Satz). Beim Laden läuft
- * am unteren Bildrand eine dünne Leiste mit dem echten Fortschritt. Antippen öffnet die Seerr-Seite (Staffeln verwalten).
- */
-@Composable
-fun JourneyCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Long?, onClick: () -> Unit) {
-    val c = Rs.colors
-    val warm = LocalSeerrWarm.current
-    val green = Status.good
-    val dot = when (r.status) {
-        "verfuegbar", "teilweise" -> green
-        "laedt", "genehmigt", "demnaechst" -> c.accentFill
-        "wartet" -> Status.warn
-        else -> stateColor(r.status, c.accentText)
-    }
-    Column(Modifier.width(width).clip(RsShapes.card).background(c.surface).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 8.6f).background(c.surface2)) {
-            RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                RsText(r.titel, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
-                val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
-            }
-            if (r.status == "laedt") {
-                val fill by androidx.compose.animation.core.animateFloatAsState(((pct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), androidx.compose.animation.core.tween(600), label = "fill")
-                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.18f))) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(fill).background(c.accentFill))
-                }
-            }
-        }
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(8.dp))
-            RsText(journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.88f), maxLines = 1)
-        }
-    }
-}
-
-
-/**
- * „Neu für dich da“: eine angefragte Sache ist angekommen – breit, mit Bild, grünem Etikett und „Jetzt ansehen“.
- * Verschwindet, sobald man sie öffnet oder wegtippt.
- */
-@Composable
-fun ArrivedCard(r: RsRequest, onPlay: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val c = Rs.colors
-    val green = Status.good
-    // breit: Rand wie die Reihen, flacher und höchstens so breit wie eine Lese-Spalte
-    Box(modifier.padding(horizontal = if (Rs.layout.wide) 0.dp else Rs.layout.pad).widthIn(max = if (Rs.layout.wide) 900.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().aspectRatio(if (Rs.layout.wide) 16f / 5.6f else 16f / 7.4f).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPlay)) {
-        RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.82f), 0.65f to Color.Black.copy(alpha = 0.25f), 1f to Color.Transparent)))
-        Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp, end = 90.dp)) {
-            Row(Modifier.clip(RoundedCornerShape(50)).background(green.copy(alpha = 0.22f)).padding(horizontal = 9.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(green))
-                Spacer(Modifier.width(6.dp))
-                RsText("NEU DA", Rs.type.cardSub.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.Bold), green)
-            }
-            RsText(r.titel, Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), Color.White, Modifier.padding(top = 8.dp), maxLines = 2)
-            RsText(if (r.status == "teilweise") "Teilweise da" else "Deine Anfrage ist da", Rs.type.cardSub.copy(fontSize = 13.sp), Color.White.copy(alpha = 0.78f), maxLines = 1)
-        }
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(56.dp).shadow(10.dp, CircleShape).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Zur Seite in der Bibliothek", tint = Color.White, modifier = Modifier.size(34.dp))
-        }
-        Box(Modifier.align(Alignment.TopEnd).padding(8.dp).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.4f)).rsPressable(onDismiss), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, "Ausblenden", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
-        }
-    }
-}
-
-/**
- * Eine Filmreihe, der etwas fehlt: Bild mit Name und „3 von 5 da“, darunter alle Teile der Reihe nach als kleine Poster –
- * Vorhandenes hell mit grünem Haken, Angefragtes halb, Fehlendes blass mit „+“. Antippen öffnet die Reihe (dort anfragen).
- */
-@Composable
-fun SeriesGapCard(r: LibraryGaps.Reihe, width: Dp, onClick: () -> Unit) {
-    val c = Rs.colors
-    val green = Status.good
-    val miss = r.missing.size
-    Column(Modifier.width(width).clip(RsShapes.card).background(c.surface).rsPressable(onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 7.6f).background(c.surface2)) {
-            RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
-            Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
-                RsText(r.name, Rs.type.button.copy(fontSize = 17.sp, lineHeight = 20.sp), Color.White, maxLines = 1)
-                RsText("${r.have} von ${r.teile.size} in deiner Bibliothek", Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 16.sp), Color.White.copy(alpha = 0.75f), maxLines = 1)
-            }
-            Box(Modifier.align(Alignment.TopEnd).padding(9.dp).clip(RoundedCornerShape(50)).background(c.accentFill).padding(horizontal = 9.dp, vertical = 3.dp)) {
-                RsText(if (miss == 1) "1 fehlt" else "$miss fehlen", Rs.type.cardSub.copy(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold), Rs.colors.onAccent)
-            }
-        }
-        // alle Teile in Reihenfolge; passen nicht alle hin, zählt „+n“ den Rest
-        val n = 6
-        val shown = if (r.teile.size > n) r.teile.take(n - 1) else r.teile
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            shown.forEach { t ->
-                val have = t.jf != null || t.status == "verfuegbar"
-                val asked = !have && t.status.isNotEmpty()
-                Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2)) {
-                    RsImage(t.poster, Modifier.fillMaxSize().graphicsLayer { alpha = when { have -> 1f; asked -> 0.6f; else -> 0.3f } })
-                    if (have) Box(Modifier.align(Alignment.BottomEnd).padding(3.dp).size(15.dp).clip(CircleShape).background(green), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(11.dp))
-                    } else if (!asked) Icon(Icons.Rounded.Add, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.align(Alignment.Center).size(20.dp))
-                }
-            }
-            if (r.teile.size > n) Box(Modifier.weight(1f).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
-                RsText("+${r.teile.size - shown.size}", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), c.textDim)
-            }
-            // weniger Teile als Platz: Rest leer lassen, damit alle Karten gleich groß sind
-            repeat((n - shown.size - if (r.teile.size > n) 1 else 0).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-        }
-    }
-}
-
-/**
  * Bitte um ein paar Lieblingstitel (solange noch keine gewählt sind): drei Poster aus der Bibliothek leicht gefächert,
  * kurzer Satz, ein Knopf. Ruhig, eine Karte – keine Pflicht.
  */
@@ -589,7 +362,7 @@ fun TastePrompt(posters: List<String>, onPick: () -> Unit, modifier: Modifier = 
         modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad).clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable(onPick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(92.dp).height(92.dp)) {
+        if (posters.isNotEmpty()) Box(Modifier.width(92.dp).height(92.dp)) {
             posters.take(3).forEachIndexed { i, p ->
                 Box(
                     Modifier.align(Alignment.CenterStart).padding(start = (i * 22).dp).width(50.dp).aspectRatio(2f / 3f)
@@ -597,7 +370,7 @@ fun TastePrompt(posters: List<String>, onPick: () -> Unit, modifier: Modifier = 
                 ) { RsImage(p, Modifier.fillMaxSize()) }
             }
         }
-        Spacer(Modifier.width(14.dp))
+        if (posters.isNotEmpty()) Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             RsText("Was gefällt dir?", Rs.type.button.copy(fontSize = 17.sp, lineHeight = 21.sp), c.text)
             RsText("Wähle ein paar Titel aus deiner Bibliothek, die dir gefallen.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 3)

@@ -84,6 +84,7 @@ import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.data.avatarUrl
 import at.romeserver.nativ.data.LookPrefs
 import at.romeserver.nativ.data.MoodMode
+import at.romeserver.nativ.data.ReqSpot
 import at.romeserver.nativ.data.PlaySettings
 import at.romeserver.nativ.data.SkipMode
 import at.romeserver.nativ.update.UpdateState
@@ -948,20 +949,7 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     }
     Section("Farbstimmung")
     Card {
-        MoodMode.entries.forEachIndexed { i, m ->
-            val sel = m == look.mood
-            Row(Modifier.fillMaxWidth().clickable { onLook(look.copy(mood = m)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (sel) c.accent else c.textDim, CircleShape), contentAlignment = Alignment.Center) {
-                    if (sel) Box(Modifier.size(11.dp).clip(CircleShape).background(c.accent))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    RsText(m.label, Rs.type.button, c.text)
-                    RsText(m.hint, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 2)
-                }
-            }
-            if (i < MoodMode.entries.lastIndex) Divider()
-        }
+        MoodMode.entries.forEachIndexed { i, m -> Choice(m.label, m.hint, m == look.mood, i < MoodMode.entries.lastIndex) { onLook(look.copy(mood = m)) } }
     }
     Section("Hintergrund")
     Card {
@@ -998,10 +986,14 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
             ToggleRow("Spotlight wechselt automatisch", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
         }
     }
-    Section("Im Spotlight")
+    Section("Im Spotlight auf der Startseite")
     // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
     RowOrder(look.spotFrom, { onLook(look.copy(spotFrom = it)) }, SPOT_NAMES.map { it.first to it.second }, SPOT_NAMES.associate { it.first to it.third }, least = 1)
     Hint("Was oben steht, kommt zuerst und bekommt mehr Plätze. Am Griff ziehen, um die Reihenfolge zu ändern.")
+    Section("Im Spotlight bei Anfragen")
+    Card {
+        ReqSpot.entries.forEachIndexed { i, m -> Choice(m.label, m.hint, m == look.reqSpot, i < ReqSpot.entries.lastIndex) { onLook(look.copy(reqSpot = m)) } }
+    }
     Section("Zwischen deinen Geräten")
     Card(pad = 6.dp) {
         Column(Modifier.padding(horizontal = 10.dp)) {
@@ -1014,6 +1006,23 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     Section("Reihen auf der Startseite")
     RowOrder(rows, onRows)
     Hint("Am Griff ziehen, um die Reihenfolge zu ändern.")
+}
+
+/** eine von mehreren Möglichkeiten: Kreis, Name, kurze Erklärung */
+@Composable
+private fun Choice(label: String, hint: String, on: Boolean, line: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) c.accent else c.textDim, CircleShape), contentAlignment = Alignment.Center) {
+            if (on) Box(Modifier.size(11.dp).clip(CircleShape).background(c.accent))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            RsText(label, Rs.type.button, c.text)
+            RsText(hint, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 2)
+        }
+    }
+    if (line) Divider()
 }
 
 /** kleine Erklärung unter einer Karte */

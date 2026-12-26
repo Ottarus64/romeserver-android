@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -221,11 +220,6 @@ internal fun WideSpotlight(
 @Composable
 private fun SpotText(x: SpotItem, label: String?, modifier: Modifier) {
     Column(modifier) {
-        if (label != null) Row(Modifier.padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFFFD84D), modifier = Modifier.size(17.dp))
-            Spacer(Modifier.width(8.dp))
-            RsText(label, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.9f))
-        }
         if (x.logoUrl != null) AsyncImage(
             model = x.logoUrl, contentDescription = x.title, contentScale = ContentScale.Fit, alignment = Alignment.BottomStart, filterQuality = imageQuality(),
             modifier = Modifier.widthIn(max = 460.dp).heightIn(max = 160.dp),
@@ -235,6 +229,7 @@ private fun SpotText(x: SpotItem, label: String?, modifier: Modifier) {
         )
         if (x.meta.isNotEmpty()) MetaRow(x.meta, Modifier.padding(top = 20.dp), color = Color.White.copy(alpha = 0.94f), size = 16.5f)
         x.genres?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.Medium), Color.White.copy(alpha = 0.74f), Modifier.padding(top = 10.dp)) }
+        label?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp), Color.White.copy(alpha = 0.74f), Modifier.padding(top = 8.dp), maxLines = 1) }
         x.overview?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 16.dp), maxLines = 3) }
     }
 }

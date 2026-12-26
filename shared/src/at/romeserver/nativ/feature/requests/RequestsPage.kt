@@ -9,8 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,47 +33,36 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import at.romeserver.nativ.data.CardStyle
 import at.romeserver.nativ.data.RsRequest
 import at.romeserver.nativ.data.SeerrItem
-import at.romeserver.nativ.data.genreColors
 import at.romeserver.nativ.design.HeaderCircle
 import at.romeserver.nativ.design.HoverRow
 import at.romeserver.nativ.design.POSTER_W
 import at.romeserver.nativ.design.Rs
-import at.romeserver.nativ.design.RsFont
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsLayout
 import at.romeserver.nativ.design.RsShapes
@@ -87,24 +73,21 @@ import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.pageListState
 import at.romeserver.nativ.design.rowListState
 import at.romeserver.nativ.design.rsPressable
-import at.romeserver.nativ.design.tileDp
 import at.romeserver.nativ.feature.home.Spotlight
-import at.romeserver.nativ.feature.home.WidePill
 import at.romeserver.nativ.ui.BarSpace
 
 /**
- * Anfragen, dieselbe Sprache wie die Startseite: randloses Startbild mit Empfehlungen und ihrem Grund, die eigenen
- * Anfragen als Zettel mit ihrem Weg, Poster-Reihen, eine große Tafel „Weil du …“, die Rangliste mit Zahlen und unten
- * Stöbern als Kachelfeld mit Umschalter (statt vier Reihen untereinander). Derselbe Aufbau am Rechner und am Handy;
- * am Handy liegt der Kopf mit den runden Knöpfen darüber (mit Verlauf beim Scrollen), am Rechner stehen sie im Bild.
+ * Anfragen: das große Bild, darunter sechs ruhige Bereiche – Unterwegs, Für dich, eine wechselnde Reihe mit Grund, Gerade
+ * angesagt als Liste, was der Sammlung fehlt, und Stöbern (führt auf eigene Seiten). Kein Titel steht zweimal auf der Seite.
+ * Derselbe Aufbau am Rechner und am Handy; am Handy liegt der Kopf mit den runden Knöpfen darüber.
  */
 @Composable
 internal fun RequestsPage(
     st: RequestsState,
     onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit, onRequest: (RsRequest) -> Unit, onList: (String, String) -> Unit,
     onAllRequests: () -> Unit, onDownloads: () -> Unit, onCalendar: () -> Unit, onRetry: () -> Unit,
-    onRank: (String) -> Unit, onTopArt: (String) -> Unit, onArrived: (RsRequest) -> Unit, onDismiss: (RsRequest) -> Unit,
-    onGap: (SeerrItem) -> Unit, onReihe: (LibraryGaps.Reihe) -> Unit, onTaste: () -> Unit,
+    onRank: (String) -> Unit, onArrived: (RsRequest) -> Unit, onDismiss: (RsRequest) -> Unit,
+    onGap: (SeerrItem) -> Unit, onTaste: () -> Unit, onBest: () -> Unit, onBrowse: (String) -> Unit,
 ) {
     val me = st.me
     val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
@@ -123,27 +106,14 @@ internal fun RequestsPage(
     val picks = remember(st.picks, st.pick) { st.picks.ifEmpty { listOfNotNull(st.pick) } }
     val spots = remember(picks) { picks.map { it.spot() } }
     val byId = remember(picks) { picks.associateBy { it.spotId() } }
-    val fyItems = remember(st.fy, picks) { val top = picks.map { it.spotId() }.toSet(); st.fy?.items.orEmpty().filter { it.spotId() !in top }.distinctBy { it.spotId() } }
-    val because = remember(st.fy, fyItems, picks) {
-        val seen = HashSet<String>().apply { picks.forEach { add(it.spotId()) }; fyItems.take(10).forEach { add(it.spotId()) } }
-        st.fy?.weil.orEmpty().mapNotNull { w -> w.items.filter { seen.add(it.spotId()) }.takeIf { it.size >= 4 }?.let { w.titel to it } }
-    }
-    val bestF = remember(st.topFilme) { bestOf(st.topFilme) }
-    val bestS = remember(st.topSerien) { bestOf(st.topSerien) }
-    val genre = remember(st.fy) { st.fy?.gen?.let { g -> g.copy(items = g.items.filter { it.stimmen >= 500 }.distinctBy { it.spotId() }) }?.takeIf { it.items.size >= 4 } }
-
-    val tools: @Composable (Modifier) -> Unit = { m ->
-        Row(m, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassPill(Icons.Rounded.CalendarMonth, "Kalender", onClick = onCalendar)
-            if (dlOk) GlassPill(Icons.Rounded.Download, "Downloads", st.activeDownloads, onDownloads)
-        }
-    }
+    val parts = remember(st.fy, st.rankFilme, st.rankSerien, st.gaps, picks) { split(st, picks) }
+    val way = remember(rq, st.arrived) { underway(rq, st.arrived) }
 
     val list = pageListState()
     Box(Modifier.fillMaxSize()) {
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = if (wide) 40.dp else bottom + BarSpace + 16.dp)) {
         if (seerrOn) item(key = "hero") {
-            Box(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+            Box(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
                 AnimatedContent(spots, contentKey = { l -> l.map { it.id } }, transitionSpec = { fadeIn(tween(380)) togetherWith fadeOut(tween(380)) }, label = "empfehlungen") { l ->
                     val warm = LocalSeerrWarm.current
                     if (l.isEmpty()) Box(Modifier.fillMaxWidth().height(spotH).background(Brush.verticalGradient(listOf(Rs.colors.surface, Rs.colors.bg))))
@@ -151,16 +121,17 @@ internal fun RequestsPage(
                         l, spotH, onOpen = { byId[it.id]?.let { x -> onItem(x.big()) } }, onPlay = { byId[it.id]?.let { x -> onAdd(x.big()) } },
                         action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
                         onSettle = { s -> byId[s.id]?.let { warm(it.art, it.tmdb, at.romeserver.nativ.design.heroUrl(it.hinter), it.poster) } },
-                        label = { s -> st.whys[s.id] ?: st.pickWhy?.takeIf { s.id == st.pick?.spotId() } ?: "Empfehlung für dich" },
+                        label = { s -> st.whys[s.id] ?: st.pickWhy?.takeIf { s.id == st.pick?.spotId() } },
                     )
                 }
-                if (wide) tools(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp))
+                if (wide && dlOk) GlassPill(Icons.Rounded.Download, "Downloads", st.activeDownloads, Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp), onDownloads)
             }
         } else if (!wide) item(key = "top") { Spacer(Modifier.height(top + 84.dp)) }
         else item(key = "top") {
             Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 22.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Anfragen", Rs.type.pageTitle, Rs.colors.text, Modifier.weight(1f))
-                tools(Modifier)
+                GlassPill(Icons.Rounded.CalendarMonth, "Kalender", onClick = onCalendar)
+                if (dlOk) GlassPill(Icons.Rounded.Download, "Downloads", st.activeDownloads, Modifier.padding(start = 10.dp), onDownloads)
             }
         }
         if (st.down) item(key = "down") {
@@ -171,68 +142,238 @@ internal fun RequestsPage(
         } else if (me != null && !me.dienste.seerr) item(key = "noseerr") {
             EmptyNote(icon = Icons.Rounded.LinkOff, title = "Seerr ist nicht eingerichtet", text = "Auf diesem Server gibt es keine Anfragen." + if (dlOk) " Downloads findest du oben." else "")
         }
+        if (!seerrOn) return@LazyColumn
         if (rq != null && !rq.verknuepft) item(key = "note") {
             Box(Modifier.padding(horizontal = pad).padding(bottom = 30.dp).widthIn(max = 720.dp).clip(RoundedCornerShape(16.dp)).background(Rs.colors.surface).padding(18.dp)) {
                 RsText("Dein Konto ist noch nicht mit Seerr verbunden. Melde dich einmal bei Seerr mit deinem Jellyfin-Konto an.", Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), Rs.colors.textDim, maxLines = 4)
             }
         }
         // die eigenen Anfragen: Angekommenes zuerst, dann was noch unterwegs ist
-        if (rq != null && (rq.eintraege.isNotEmpty() || st.arrived.isNotEmpty())) item(key = "req") {
-            val here = st.arrived.map { it.id }.toSet()
-            val list = remember(rq, st.arrived) { st.arrived + rq.eintraege.filter { it.id !in here } }
-            val w = ticketDp()
-            WideShelf(
-                if (rq.alle) "Letzte Anfragen" else "Deine Anfragen", list, key = { it.id }, arrowY = ticketH() / 2,
-                caption = rq.zahl?.wartet?.takeIf { it > 0 && rq.entscheiden }?.let { if (it == 1) "1 wartet auf dich" else "$it warten auf dich" }, onAll = onAllRequests,
-            ) { _, r ->
-                val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
-                val new = r.id in here
-                TicketCard(
-                    r, w, showWho = rq.alle, pct = mine.takeIf { it.isNotEmpty() }?.map { it.prozent }?.average(), eta = mine.mapNotNull { it.eta }.maxOrNull(),
-                    onDismiss = if (new) ({ onDismiss(r) }) else null,
-                ) { if (new) onArrived(r) else onRequest(r) }
-            }
-        } else if (seerrOn && rq == null) item(key = "sk0") { SkeletonRow(CardStyle.WIDE) }
-        if (seerrOn && st.picked == 0 && rq?.verknuepft != false) item(key = "taste") {
-            Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TastePrompt(fyItems.mapNotNull { it.poster }.take(3), onTaste, Modifier.padding(bottom = 34.dp)) }
+        if (rq == null) item(key = "req") { Underway(null, st, onAllRequests, {}, {}) }
+        else if (way.isNotEmpty()) item(key = "req") {
+            val new = remember(st.arrived) { st.arrived.map { it.id }.toSet() }
+            Underway(way, st, onAllRequests, { r -> if (r.id in new) onArrived(r) else onRequest(r) }, onDismiss)
         }
-        if (fyItems.isNotEmpty()) item(key = "fy") {
-            WideShelf("Für dich", fyItems, key = { it.spotId() }, arrowY = pw * 0.75f, onAll = if (st.picked > 0) onTaste else null, allLabel = "Anpassen") { _, x -> SeerrCard(x, pw) { onItem(x) } }
-        } else if (seerrOn && st.fy == null) item(key = "sk1") { SkeletonRow(CardStyle.POSTER) }
-        // große Tafel: der erste Grund mit Bild, Text und Knopf, daneben die nächsten vier
-        because.firstOrNull()?.let { (t, l) -> item(key = "tafel") { FeaturePanel("Weil du „$t“ gesehen hast", l, onItem, onAdd) } }
-        if (seerrOn) item(key = "rank") {
-            val serie = st.rank == "serie"
-            SwitchShelf("Gerade angesagt", if (serie) "serie" else "film", onRank) { k ->
-                val l = if (k == "serie") st.rankSerien else st.rankFilme
-                if (l == null) SkeletonCards(pw)
-                else WideCards(l.distinctBy { it.spotId() }, key = { it.spotId() }, arrowY = pw * 0.75f, gap = 6.dp) { i, x -> RankPoster(i + 1, x, pw) { onItem(x) } }
-            }
+        if (parts.fy.isNotEmpty()) item(key = "fy") {
+            WideShelf("Für dich", parts.fy, key = { it.spotId() }, arrowY = pw * 0.75f, caption = "Aus allem, was du gern schaust", onAll = onTaste, allLabel = if (wide) "Geschmack anpassen" else "Anpassen") { _, x -> SeerrCard(x, pw, note = x.line()) { onItem(x) } }
+        } else if (st.fy == null && !st.fyDone) item(key = "fy") { SkeletonRow(CardStyle.POSTER) }
+        // noch nichts geschaut: ein paar Lieblingstitel genügen als Anfang
+        else if (st.fy == null) item(key = "fy") { Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TastePrompt(emptyList(), onTaste, Modifier.padding(bottom = 34.dp)) } }
+        val shelf = st.fy?.reihe
+        if (shelf != null && parts.shelf.size >= 3) item(key = "reihe") {
+            val w = if (wide) tileW(4, 300.dp) else at.romeserver.nativ.platform.screenDp().width * 0.7f
+            WideShelf(shelf.title, parts.shelf, key = { it.spotId() }, arrowY = w * 9 / 32, caption = shelf.caption) { _, x -> SceneCard(x, w) { onItem(x) } }
         }
-        val gaps = st.gaps
-        if (!gaps?.seasons.isNullOrEmpty()) item(key = "staffeln") {
-            WideShelf("Neue Staffeln deiner Serien", gaps!!.seasons, key = { "ns" + it.item.tmdb }, arrowY = pw * 0.75f) { _, n ->
-                SeerrCard(n.item, pw, note = if (n.from <= 2) "Du hast Staffel 1" else "Du hast bis Staffel ${n.from - 1}", badge = if (n.from == n.to) "Neu · S${n.from}" else "Neu · S${n.from}–${n.to}") { onGap(n.item) }
-            }
+        if (parts.films.isNotEmpty() || parts.series.isNotEmpty()) item(key = "rank") { Ranks(parts.films, parts.series, st.rank, onRank, onItem, onAdd) }
+        else if (st.rankFilme == null) item(key = "rank") { SkeletonRow(CardStyle.POSTER) }
+        if (parts.gaps.isNotEmpty()) item(key = "fehlt") {
+            WideShelf("Fehlt in deiner Sammlung", parts.gaps, key = { it.item.spotId() }, arrowY = pw * 0.75f, caption = if (wide) "Neue Staffeln und fehlende Teile" else null) { _, g -> SeerrCard(g.item.copy(status = ""), pw, note = g.note) { onGap(g.item) } }
         }
-        because.drop(1).forEachIndexed { i, (t, l) ->
-            item(key = "weil$i") { WideShelf("Weil du „$t“ gesehen hast", l, key = { it.spotId() }, arrowY = pw * 0.75f) { _, x -> SeerrCard(x, pw) { onItem(x) } } }
+        item(key = "stoebern") {
+            Tiles(buildList {
+                add(Tile("Bestbewertet", "Filme und Serien", onBest))
+                add(Tile("Genres", "Von Action bis Western") { onBrowse("gf") })
+                add(Tile("Studios und Sender", "A24, HBO, Netflix …") { onBrowse("st") })
+                add(Tile("Bald im Kino", "Was demnächst kommt") { onList("kino", "Bald im Kino") })
+                add(Tile("Kalender", "Folgen und Termine", onCalendar))
+                // sonst führt „Alle“ bei „Unterwegs“ dorthin
+                if (rq != null && way.isEmpty()) add(Tile(if (rq.alle) "Alle Anfragen" else "Deine Anfragen", "Gerade nichts unterwegs", onAllRequests))
+            })
         }
-        if (!gaps?.reihen.isNullOrEmpty()) item(key = "reihen") {
-            val w = tileDp(300.dp)
-            WideShelf("Filmreihen vervollständigen", gaps!!.reihen, key = { "rh" + it.id }) { _, r -> SeriesGapCard(r, w) { onReihe(r) } }
-        }
-        if (genre != null) item(key = "gen") {
-            WideShelf("Top bewertet: ${genre.name}", genre.items, key = { it.spotId() }, arrowY = pw * 0.75f, onAll = { onList(genre.list, genre.name) }) { _, x -> SeerrCard(x, pw, note = x.stars()) { onItem(x) } }
-        }
-        if (bestF.size >= 4 || bestS.size >= 4) item(key = "best") {
-            SwitchShelf("Top bewertet", if ((st.topArt == "serie" && bestS.size >= 4) || bestF.size < 4) "serie" else "film", onTopArt) { k ->
-                WideCards(if (k == "serie") bestS else bestF, key = { it.spotId() }, arrowY = pw * 0.75f) { _, x -> SeerrCard(x, pw, note = x.stars()) { onItem(x) } }
-            }
-        }
-        item(key = "stoebern") { Browse(st, onList) }
     }
     if (!wide) PhoneHead(list, top, seerrOn, st.activeDownloads, onCalendar, if (dlOk) onDownloads else null)
+    }
+}
+
+/** was der Sammlung fehlt: neue Staffel oder Teil einer Filmreihe, mit dem Satz darunter */
+internal class Gap(val item: SeerrItem, val note: String)
+internal class PageParts(val fy: List<SeerrItem>, val shelf: List<SeerrItem>, val films: List<SeerrItem>, val series: List<SeerrItem>, val gaps: List<Gap>)
+
+/** verteilt die Titel auf die Bereiche: jeder steht nur einmal da – wer zuerst dran ist, behält ihn */
+internal fun split(st: RequestsState, picks: List<SeerrItem>): PageParts {
+    val seen = picks.map { it.spotId() }.toHashSet()
+    fun open(x: SeerrItem) = x.jf == null && x.status != "verfuegbar" && x.status != "teilweise"
+    // die Rangliste ist die Reihenfolge der Woche und geht deshalb vor; „Für dich“ hat genug andere Titel
+    val films = st.rankFilme.orEmpty().filter { open(it) && it.spotId() !in seen }.take(5)
+    val series = st.rankSerien.orEmpty().filter { open(it) && it.spotId() !in seen }.take(5)
+    (films + series).forEach { seen += it.spotId() }
+    val fy = st.fy?.items.orEmpty().filter { seen.add(it.spotId()) }.take(20)
+    val shelf = st.fy?.reihe?.items.orEmpty().filter { seen.add(it.spotId()) }
+    val seasons = st.gaps?.seasons.orEmpty().map { Gap(it.item, "Neu · " + LibraryGaps.label(it)) }
+    // je Filmreihe höchstens zwei Teile, sonst füllt eine lange Reihe alles
+    val parts = st.gaps?.reihen.orEmpty().flatMap { r -> r.missing.take(2).map { Gap(it, "Fehlt: ${LibraryGaps.shortName(r.name)}") } }
+    val gaps = (0 until maxOf(seasons.size, parts.size)).flatMap { listOfNotNull(seasons.getOrNull(it), parts.getOrNull(it)) }.filter { it.item.poster != null && seen.add(it.item.spotId()) }.take(20)
+    return PageParts(fy, shelf, films, series, gaps)
+}
+
+/** gerade angekommen, wartet auf eine Entscheidung, lädt, gesucht, kommt noch – in dieser Reihenfolge */
+internal fun underway(rq: at.romeserver.nativ.data.RsRequests?, arrived: List<RsRequest>): List<RsRequest> {
+    val new = arrived.map { it.id }.toSet()
+    fun rank(r: RsRequest) = when (r.status) { "fehler" -> 0; "wartet" -> if (rq?.entscheiden == true) 1 else 4; "laedt" -> 2; "genehmigt" -> 3; "demnaechst" -> 5; else -> 6 }
+    return arrived + rq?.eintraege.orEmpty().filter { it.id !in new && it.status !in setOf("verfuegbar", "teilweise", "abgelehnt", "geloescht") }.sortedWith(compareBy({ rank(it) }, { if (it.status == "demnaechst") it.erscheint ?: Long.MAX_VALUE else 0L }))
+}
+
+/** „2016 · Science-Fiction“ */
+internal fun SeerrItem.line(): String = listOfNotNull(jahr, genres.firstNotNullOfOrNull { at.romeserver.nativ.data.TMDB_GENRES[it] }).joinToString(" · ")
+
+/** [n] Kacheln über die ganze Breite, aber nie schmaler als [least] */
+@Composable
+private fun tileW(n: Int, least: Dp): Dp {
+    val inner = Rs.layout.inner
+    val cols = minOf(n, ((inner + RsLayout.GAP) / (least + RsLayout.GAP)).toInt()).coerceAtLeast(1).let { if (inner > 2000.dp) it + 1 else it }
+    return at.romeserver.nativ.design.colDp(inner, RsLayout.GAP, cols)
+}
+
+/** „Unterwegs“: kleine Zeilen – am Rechner nebeneinander, am Handy zwei untereinander; null = lädt noch */
+@Composable
+private fun Underway(l: List<RsRequest>?, st: RequestsState, onAll: () -> Unit, onOpen: (RsRequest) -> Unit, onDismiss: (RsRequest) -> Unit) {
+    val wide = Rs.layout.wide
+    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
+    val gap = 40.dp
+    val cols = if (wide) ((inner + gap) / (330.dp + gap)).toInt().coerceIn(2, 4) else 1
+    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
+    Column(Modifier.fillMaxWidth().padding(bottom = 38.dp)) {
+        ChapterHeader("Unterwegs", onAll = onAll, allLabel = if (wide) "Alle Anfragen" else "Alle")
+        val n = if (wide) cols else 2
+        if (wide) Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
+            if (l == null) repeat(n) { UnderwayGhost(w) } else l.take(n).forEach { r -> UnderwayRow(r, w, st, { onDismiss(r) }) { onOpen(r) } }
+        } else Column(Modifier.padding(horizontal = Rs.layout.pad), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (l == null) repeat(n) { UnderwayGhost(w) } else l.take(n).forEach { r -> UnderwayRow(r, w, st, { onDismiss(r) }) { onOpen(r) } }
+        }
+    }
+}
+
+private val MINI_W = 46.dp
+private val MINI_H = 69.dp
+
+@Composable
+private fun UnderwayGhost(w: Dp) = Row(Modifier.width(w).height(MINI_H), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(Rs.colors.surface))
+    Column(Modifier.padding(start = 14.dp)) {
+        Box(Modifier.size(150.dp, 14.dp).clip(RoundedCornerShape(5.dp)).background(Rs.colors.surface))
+        Box(Modifier.padding(top = 9.dp).size(104.dp, 12.dp).clip(RoundedCornerShape(5.dp)).background(Rs.colors.surface))
+    }
+}
+
+/** eine Anfrage: kleines Poster, Titel, was gerade passiert; beim Laden eine dünne Leiste mit dem echten Fortschritt */
+@Composable
+private fun UnderwayRow(r: RsRequest, w: Dp, st: RequestsState, onDismiss: () -> Unit, onClick: () -> Unit) {
+    val c = Rs.colors
+    val warm = LocalSeerrWarm.current
+    val mine = st.dl.filter { r.tmdb != null && it.tmdb == r.tmdb }
+    val pct = mine.takeIf { it.isNotEmpty() }?.map { it.prozent }?.average()
+    val new = st.arrived.any { it.id == r.id }
+    val text = when {
+        new -> if (r.status == "teilweise") "Teilweise da, jetzt ansehen" else "Ist da, jetzt ansehen"
+        r.status == "wartet" && st.req?.entscheiden == true -> "Wartet auf deine Entscheidung"
+        else -> journeyText(r, pct, mine.mapNotNull { it.eta }.maxOrNull())
+    }
+    Row(Modifier.width(w).height(MINI_H).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick), verticalAlignment = Alignment.CenterVertically) {
+        RsImage(r.poster ?: r.hinter, Modifier.size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(c.surface))
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            val name = listOfNotNull(r.titel, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) }).joinToString(", ")
+            RsText(name, Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
+            RsText(
+                listOfNotNull(text, r.von.name.takeIf { st.req?.alle == true && !r.eigen && it.isNotBlank() }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp),
+                when { new -> Status.good; r.status == "fehler" -> Status.bad; r.status == "wartet" && st.req?.entscheiden == true -> Status.warn; else -> c.textDim }, Modifier.padding(top = 1.dp), maxLines = 1,
+            )
+            if (r.status == "laedt") {
+                val fill by animateFloatAsState(((pct ?: r.prozent?.toDouble() ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), tween(600), label = "fortschritt")
+                Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(fill).clip(CircleShape).background(c.accentFill)) }
+            }
+        }
+        if (new) Box(Modifier.padding(start = 6.dp).size(36.dp).clip(CircleShape).rsPressable(onDismiss), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, "Ausblenden", tint = c.textDim, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Querbild mit dem Titel darauf */
+@Composable
+private fun SceneCard(x: SeerrItem, w: Dp, onClick: () -> Unit) {
+    val warm = LocalSeerrWarm.current
+    val menu = LocalSeerrMenu.current
+    Box(Modifier.width(w).aspectRatio(16f / 9f).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick).clip(RsShapes.card).background(Rs.colors.surface)) {
+        RsImage(x.hinter ?: x.poster, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f))))
+        if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(9.dp))
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 13.dp)) {
+            RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), Color.White, maxLines = 1)
+            RsText(x.line(), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), Color.White.copy(alpha = 0.76f), maxLines = 1)
+        }
+    }
+}
+
+/** „Gerade angesagt“: am Rechner Filme und Serien nebeneinander, am Handy eine Liste mit Umschalter */
+@Composable
+private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String, onKind: (String) -> Unit, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
+    val pad = Rs.layout.pad
+    Column(Modifier.fillMaxWidth().padding(bottom = 38.dp)) {
+        if (Rs.layout.wide) {
+            ChapterHeader("Gerade angesagt")
+            Row(Modifier.padding(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(56.dp)) {
+                listOf("Filme" to films, "Serien" to series).filter { it.second.isNotEmpty() }.forEach { (n, l) ->
+                    Column(Modifier.weight(1f)) {
+                        RsText(n, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), Rs.colors.textDim, Modifier.padding(bottom = 4.dp))
+                        l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex, { onAdd(x) }) { onItem(x) } }
+                    }
+                }
+            }
+        } else {
+            val both = films.isNotEmpty() && series.isNotEmpty()
+            ChapterHeader("Gerade angesagt") { if (both) Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onKind) }
+            AnimatedContent(if (!both) (if (films.isEmpty()) "serie" else "film") else kind, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "art") { k ->
+                val l = if (k == "serie") series else films
+                Column(Modifier.padding(horizontal = pad)) { l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex, { onAdd(x) }) { onItem(x) } } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onAdd: () -> Unit, onClick: () -> Unit) {
+    val c = Rs.colors
+    val warm = LocalSeerrWarm.current
+    val menu = LocalSeerrMenu.current
+    Row(Modifier.fillMaxWidth().rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText("$n", Rs.type.cardTitle.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.textDim, Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+        RsImage(x.poster, Modifier.padding(start = 6.dp).size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(c.surface))
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+            RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
+            RsText(listOfNotNull(x.jahr, x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, maxLines = 1)
+        }
+        if (x.status.isNotEmpty()) StatusPill(x.status)
+        else Box(Modifier.size(40.dp).clip(CircleShape).background(c.surface).rsPressable(onAdd), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, "Anfragen", tint = c.text, modifier = Modifier.size(22.dp)) }
+    }
+    if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
+}
+
+private class Tile(val title: String, val sub: String, val go: () -> Unit)
+
+/** Stöbern: ruhige Kacheln, jede führt auf ihre eigene Seite */
+@Composable
+private fun Tiles(l: List<Tile>) {
+    val wide = Rs.layout.wide
+    val gap = if (wide) 14.dp else 12.dp
+    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
+    // alle in eine Zeile, wenn sie passen; sonst gleichmäßig auf zwei oder drei
+    val room = ((inner + gap) / ((if (wide) 200.dp else 150.dp) + gap)).toInt().coerceAtLeast(2)
+    val cols = if (room >= l.size) l.size else (room downTo 2).firstOrNull { l.size % it == 0 } ?: minOf(room, 3)
+    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        ChapterHeader("Stöbern")
+        Column(Modifier.padding(horizontal = Rs.layout.pad), verticalArrangement = Arrangement.spacedBy(gap)) {
+            l.chunked(cols).forEach { r ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    r.forEach { t ->
+                        Column(Modifier.width(w).clip(RsShapes.card).background(Rs.colors.surface).rsPressable(t.go).padding(horizontal = if (wide) 20.dp else 15.dp, vertical = if (wide) 18.dp else 14.dp)) {
+                            RsText(t.title, Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), Rs.colors.text, maxLines = 1)
+                            RsText(t.sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), Rs.colors.textDim, Modifier.padding(top = 1.dp), maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -275,32 +416,19 @@ internal fun SeerrItem.spotId() = "$art:$tmdb"
  * Bestenliste: echte Klassiker statt Neues mit wenigen Stimmen, nur was noch fehlt; kein Anime/Fernes, nach bereinigter
  * Bewertung. Reicht es nicht für zehn, etwas lockerer.
  */
-internal fun bestOf(l: List<SeerrItem>?): List<SeerrItem> {
+internal fun bestOf(l: List<SeerrItem>?, most: Int = 20): List<SeerrItem> {
     if (l.isNullOrEmpty()) return emptyList()
     val base = l.distinctBy { it.tmdb }.filter { it.status.isEmpty() && it.jf == null && it.poster != null && !ForYou.farAway(it) && !ForYou.isAnime(it) && it.genres.none { g -> g in ForYou.JUNK } }
     fun pick(votes: Int, adj: Double) = base.filter { it.stimmen >= votes && ForYou.adj(it) >= adj }.sortedByDescending { ForYou.adj(it) }
     val serie = l.first().art == "serie"
-    return (pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)).take(20)
-}
-
-/** Höhe eines Zettels: am Handy etwas flacher, damit das Poster nicht die halbe Karte füllt */
-@Composable
-private fun ticketH(): Dp = if (Rs.layout.wide) 156.dp else 132.dp
-
-/** Zettel: gut drei je Reihe (Handy: einer), der nächste schaut herein */
-@Composable
-private fun ticketDp(): Dp {
-    if (!Rs.layout.wide) return (at.romeserver.nativ.platform.screenDp().width * 0.82f).coerceAtMost(360.dp)
-    val inner = Rs.layout.inner
-    val n = (inner / 400.dp).toInt().coerceAtLeast(2)
-    return (inner - RsLayout.GAP * n) / (n + 0.22f)
+    return (pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)).take(most)
 }
 
 /** Knopf auf dem Bild: dunkel durchscheinend, feiner Rand */
 @Composable
-private fun GlassPill(icon: ImageVector, label: String, count: Int = 0, onClick: () -> Unit) {
+private fun GlassPill(icon: ImageVector, label: String, count: Int = 0, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
-        Modifier.height(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.42f)).border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).rsPressable(onClick).padding(start = 14.dp, end = if (count > 0) 9.dp else 18.dp),
+        modifier.height(42.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.42f)).border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape).rsPressable(onClick).padding(start = 14.dp, end = if (count > 0) 9.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -315,7 +443,7 @@ private fun GlassPill(icon: ImageVector, label: String, count: Int = 0, onClick:
 /** Reihe mit Überschrift; [arrowY]: Mitte der Bilder für die Mauspfeile */
 @Composable
 private fun <T> WideShelf(title: String, list: List<T>, key: (T) -> Any, arrowY: Dp? = null, caption: String? = null, onAll: (() -> Unit)? = null, allLabel: String = "Alle", item: @Composable (Int, T) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 38.dp)) {
         ChapterHeader(title, caption = caption, onAll = onAll, allLabel = allLabel)
         WideCards(list, key, arrowY, item = item)
     }
@@ -326,205 +454,8 @@ private fun <T> WideCards(list: List<T>, key: (T) -> Any, arrowY: Dp? = null, ga
     val row = rowListState()
     HoverRow(row, arrowY = arrowY) {
         LazyRow(state = row, contentPadding = PaddingValues(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            itemsIndexed(list, key = { _, x -> key(x) }) { i, x -> item(i, x) }
+            itemsIndexed(list, key = { _, x -> key(x) }) { i, x -> Box(Modifier.animateItem()) { item(i, x) } }
         }
     }
 }
 
-/** Reihe mit Umschalter Filme/Serien rechts in der Überschrift */
-@Composable
-private fun SwitchShelf(title: String, kind: String, onKind: (String) -> Unit, content: @Composable (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-        ChapterHeader(title) { Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onKind) }
-        AnimatedContent(kind, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "art") { content(it) }
-    }
-}
-
-@Composable
-private fun SkeletonCards(w: Dp) {
-    Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(RsLayout.GAP)) {
-        repeat(if (Rs.layout.wide) 8 else 3) { Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
-    }
-}
-
-/** Platz in der Rangliste: große umrandete Zahl, das Poster schiebt sich darüber (wie „Von Kritikern empfohlen“ auf Start) */
-@Composable
-private fun RankPoster(rank: Int, x: SeerrItem, width: Dp, onClick: () -> Unit) {
-    val zone = width * 0.36f
-    val d = LocalDensity.current
-    Box {
-        Box(Modifier.width(width).height(width * 1.5f), contentAlignment = Alignment.BottomStart) { BasicText(
-            "$rank", maxLines = 1, softWrap = false,
-            style = TextStyle(
-                fontFamily = RsFont.family, fontSize = with(d) { (width * if (rank >= 10) 0.9f else 1.12f).toSp() }, lineHeight = 0.74.em, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.07).em,
-                color = Rs.colors.text.copy(alpha = 0.5f), drawStyle = Stroke(width = with(d) { 2.dp.toPx() }),
-            ),
-            modifier = Modifier.offset(x = -(width * 0.02f), y = width * 0.16f),
-        ) }
-        Box(Modifier.padding(start = zone)) { SeerrCard(x, width, onClick = onClick) }
-    }
-}
-
-/**
- * Eine Anfrage als Zettel: Poster, Titel, was gerade passiert, und unten ihr Weg in vier Strichen (angefragt, genehmigt,
- * lädt, da). Beim Laden füllt sich der dritte Strich mit dem echten Fortschritt. [onDismiss]: gerade angekommen, mit „×“.
- */
-@Composable
-internal fun TicketCard(r: RsRequest, width: Dp, showWho: Boolean, pct: Double?, eta: Long?, onDismiss: (() -> Unit)?, onClick: () -> Unit) {
-    val c = Rs.colors
-    val warm = LocalSeerrWarm.current
-    val stage = journeyStage(r.status)
-    val here = onDismiss != null
-    val tint = when {
-        stage == 3 -> Status.good
-        stage < 0 -> stateColor(r.status, c.accentText)
-        stage == 0 -> Status.warn
-        else -> c.accentText
-    }
-    val shape = RoundedCornerShape(16.dp)
-    val wide = Rs.layout.wide
-    Box(
-        Modifier.width(width).height(ticketH()).rsPressable({ r.tmdb?.let { warm(r.art, it, r.hinter, r.poster) } }, onClick)
-            .clip(shape).background(c.surface).border(1.dp, if (here) Status.good.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.05f), shape),
-    ) {
-        Row(Modifier.fillMaxSize()) {
-            RsImage(r.poster ?: r.hinter, Modifier.fillMaxHeight().aspectRatio(2f / 3f))
-            Column(Modifier.weight(1f).fillMaxHeight().padding(start = if (wide) 18.dp else 14.dp, end = if (wide) 18.dp else 14.dp, top = if (wide) 16.dp else 13.dp, bottom = if (wide) 18.dp else 15.dp)) {
-                RsText(r.titel, Rs.type.button.copy(fontSize = if (wide) 18.sp else 17.sp, lineHeight = if (wide) 23.sp else 21.sp), c.text, Modifier.padding(end = if (here) 26.dp else 0.dp), maxLines = 1)
-                val sub = listOfNotNull(if (showWho) r.von.name.ifBlank { null } else null, r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-                if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = if (wide) 14.sp else 13.sp, lineHeight = if (wide) 19.sp else 17.sp), c.textDim, Modifier.padding(top = 3.dp), maxLines = 1)
-                Spacer(Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RsText(if (here) "Neu da – jetzt ansehen" else journeyText(r, pct, eta), Rs.type.cardSub.copy(fontSize = if (wide) 14.5.sp else 13.5.sp, lineHeight = if (wide) 19.sp else 18.sp, fontWeight = FontWeight.SemiBold), tint, Modifier.weight(1f, fill = false), maxLines = if (wide) 1 else 2)
-                    if (here) Icon(Icons.Rounded.PlayArrow, null, tint = tint, modifier = Modifier.padding(start = 4.dp).size(20.dp))
-                }
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    val load by animateFloatAsState(((pct ?: 0.0) / 100).toFloat().coerceIn(0f, 1f), tween(600), label = "fill")
-                    repeat(4) { i ->
-                        val fill = when { stage < 0 -> if (i == 0) 1f else 0f; i < stage || stage == 3 -> 1f; i == stage -> if (stage == 2) load else 1f; else -> 0f }
-                        Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f))) {
-                            if (fill > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(fill).clip(CircleShape).background(tint))
-                        }
-                    }
-                }
-            }
-        }
-        if (onDismiss != null) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(30.dp).clip(CircleShape).rsPressable(onDismiss), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Close, "Ausblenden", tint = c.textDim, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-/** Tafel über die ganze Breite: links groß der erste Titel auf seinem Bild, rechts die nächsten vier als Poster */
-@Composable
-private fun FeaturePanel(title: String, l: List<SeerrItem>, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
-    if (!Rs.layout.wide) { PhonePanel(title, l, onItem, onAdd); return }
-    val c = Rs.colors
-    val x = l.first()
-    val shape = RoundedCornerShape(22.dp)
-    val side = if (Rs.layout.inner >= 1250.dp) 4 else if (Rs.layout.inner >= 980.dp) 3 else 2
-    Column(Modifier.fillMaxWidth().padding(bottom = 40.dp)) {
-        ChapterHeader(title)
-        Box(
-            Modifier.padding(horizontal = Rs.layout.pad).fillMaxWidth().height(368.dp).clip(shape).background(c.surface)
-                .clickable(remember { MutableInteractionSource() }, indication = null) { onItem(x) },
-        ) {
-            RsImage(x.hinter ?: x.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to c.bg.copy(alpha = 0.88f), 0.5f to c.bg.copy(alpha = 0.62f), 1f to c.bg.copy(alpha = 0.78f))))
-            Row(Modifier.fillMaxSize().padding(start = 34.dp, end = 30.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 34.dp)) {
-                    RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
-                    val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString("  ·  ")
-                    RsText(meta, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), Color.White.copy(alpha = 0.78f), Modifier.padding(top = 8.dp))
-                    if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 15.5.sp, lineHeight = 23.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 12.dp).widthIn(max = 560.dp), maxLines = 3)
-                    Row(Modifier.padding(top = 22.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        WidePill(Icons.Rounded.Add, "Anfragen", c.accentFill, c.onAccent) { onAdd(x) }
-                        WidePill(Icons.Outlined.Info, "Details", Color.White.copy(alpha = 0.16f)) { onItem(x) }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    l.drop(1).take(side).forEach { y -> SeerrCard(y, 156.dp) { onItem(y) } }
-                }
-            }
-        }
-    }
-}
-
-/** Tafel am Handy: der erste Titel groß auf seinem Bild, darunter die übrigen als Reihe */
-@Composable
-private fun PhonePanel(title: String, l: List<SeerrItem>, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
-    val c = Rs.colors
-    val x = l.first()
-    Column(Modifier.fillMaxWidth().padding(bottom = 36.dp)) {
-        ChapterHeader(title)
-        Box(
-            Modifier.padding(horizontal = Rs.layout.pad).fillMaxWidth().aspectRatio(1.24f).clip(RoundedCornerShape(20.dp)).background(c.surface)
-                .clickable(remember { MutableInteractionSource() }, indication = null) { onItem(x) },
-        ) {
-            RsImage(x.hinter ?: x.poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.15f to Color.Transparent, 0.55f to c.bg.copy(alpha = 0.66f), 1f to c.bg.copy(alpha = 0.95f))))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp)) {
-                RsText(x.titel, Rs.type.sectionTitle.copy(fontSize = 23.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold), Color.White, maxLines = 2)
-                val meta = listOfNotNull(x.jahr, if (x.art == "serie") "Serie" else "Film", x.stars(), x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.firstOrNull()).joinToString("  ·  ")
-                RsText(meta, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), Color.White.copy(alpha = 0.78f), Modifier.padding(top = 3.dp), maxLines = 1)
-                if (x.text.isNotBlank() && !looksEnglish(x.text)) RsText(x.text, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), Color.White.copy(alpha = 0.84f), Modifier.padding(top = 7.dp), maxLines = 2)
-                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    WidePill(Icons.Rounded.Add, "Anfragen", c.accentFill, c.onAccent) { onAdd(x) }
-                    WidePill(Icons.Outlined.Info, "Details", Color.White.copy(alpha = 0.16f)) { onItem(x) }
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        WideCards(l.drop(1), key = { it.spotId() }) { _, y -> SeerrCard(y, POSTER_W.dp * Rs.layout.cards) { onItem(y) } }
-    }
-}
-
-/** Stöbern: ein Kachelfeld über die ganze Breite, oben umschalten zwischen Genres, Studios und Sendern */
-@Composable
-internal fun Browse(st: RequestsState, onList: (String, String) -> Unit) {
-    val g = st.genres
-    val s = st.sender
-    val tabs = buildList {
-        if (!g?.film.isNullOrEmpty()) add("gf" to "Film-Genres")
-        if (!g?.serie.isNullOrEmpty()) add("gs" to "Serien-Genres")
-        if (!s?.studios.isNullOrEmpty()) add("st" to "Studios")
-        if (!s?.sender.isNullOrEmpty()) add("nw" to "Sender")
-    }
-    if (tabs.isEmpty()) return
-    var want by rememberSaveable { mutableStateOf("gf") }
-    val tab = if (tabs.any { it.first == want }) want else tabs.first().first
-    val wide = Rs.layout.wide
-    val gap = if (wide) 14.dp else 12.dp
-    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
-    val cols = if (wide) ((inner + gap) / (212.dp + gap)).toInt().coerceAtLeast(3) else (inner / 180.dp).toInt().coerceAtLeast(2)
-    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
-    // Handy: erst vier Zeilen, der Rest auf Wunsch (sonst ist das Ende der Seite weit weg)
-    var all by rememberSaveable { mutableStateOf(false) }
-    val most = if (wide || all) Int.MAX_VALUE else cols * 4
-    Column(Modifier.fillMaxWidth().padding(bottom = 30.dp)) {
-        if (wide) ChapterHeader("Stöbern") { Segmented(tabs, tab, { want = it }, segment = 124.dp) }
-        else {
-            ChapterHeader("Stöbern")
-            // vier Wörter nebeneinander: am Handy ohne „-Genres“, sonst wird es zu eng
-            val short = tabs.map { (k, l) -> k to when (k) { "gf" -> "Filme"; "gs" -> "Serien"; else -> l } }
-            Box(Modifier.padding(start = Rs.layout.pad, bottom = 14.dp)) { Segmented(short, tab, { want = it; all = false }, segment = (inner - 6.dp) / short.size) }
-        }
-        AnimatedContent(tab, Modifier.padding(horizontal = Rs.layout.pad), transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "stöbern") { t ->
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                var more = false
-                if (t == "gf" || t == "gs") {
-                    val l = (if (t == "gf") g?.film else g?.serie).orEmpty()
-                    val tint = remember(l) { genreColors(l.map { it.name }) }
-                    more = l.size > most
-                    // erst kürzen, dann zählen: nach withIndex() legte take() eine Liste in voller Länge von „most“ an (Absturz)
-                    l.take(most).withIndex().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (i, x) -> GenreTile(x, w, tint[i]) { onList("$t-${x.id}", x.name) } } } }
-                } else {
-                    val l = (if (t == "st") s?.studios else s?.sender).orEmpty()
-                    more = l.size > most
-                    l.take(most).chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { x -> LogoTile(x, w) { onList("$t-${x.id}", x.name) } } } }
-                }
-                if (more) at.romeserver.nativ.design.RsButton("Alle zeigen", Modifier.fillMaxWidth(), primary = false, onClick = { all = true })
-            }
-        }
-    }
-}

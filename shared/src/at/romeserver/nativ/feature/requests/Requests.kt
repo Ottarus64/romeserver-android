@@ -76,6 +76,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -93,27 +95,17 @@ data class RequestsState(
     val down: Boolean = false,
     val req: RsRequests? = null,
     val trending: List<SeerrItem>? = null,
-    val kino: List<SeerrItem>? = null,
-    val tvbald: List<SeerrItem>? = null,
+    /** alles, was gerade beliebt ist, in der Reihenfolge der Woche (ungesiebt) – Vorrat für das große Bild */
+    val hot: List<SeerrItem> = emptyList(),
     val genres: SeerrGenres? = null,
     val sender: SeerrSender? = null,
     val fy: ForYou.Result? = null,
-    /** „“ alle · „film“ · „serie“ */
-    val filter: String = "",
     val activeDownloads: Int = 0,
     /** Rangliste: Trends (zwei Seiten) je Art, aufgefüllt mit „Beliebt“ – je zehn */
     val rankFilme: List<SeerrItem>? = null,
     val rankSerien: List<SeerrItem>? = null,
     /** welche Rangliste gezeigt wird: „film“ oder „serie“ */
     val rank: String = "film",
-    /** Demnächst: neue Folgen und angefragte Titel mit Termin */
-    val soon: List<at.romeserver.nativ.data.CalEntry>? = null,
-    /** Am besten bewertet (Filme und Serien abwechselnd) */
-    val top: List<SeerrItem>? = null,
-    /** Top bewertet je Art, und welche gezeigt wird („film“/„serie“) */
-    val topFilme: List<SeerrItem>? = null,
-    val topSerien: List<SeerrItem>? = null,
-    val topArt: String = "film",
     /** Empfehlung der Woche und warum */
     val pick: SeerrItem? = null,
     /** die Empfehlungen oben, zum Durchwischen (die erste ist [pick]) */
@@ -127,21 +119,17 @@ data class RequestsState(
     val dl: List<at.romeserver.nativ.data.DlEntry> = emptyList(),
     /** angekommen und noch nicht angesehen/weggetippt */
     val arrived: List<RsRequest> = emptyList(),
-    /** Vorname für die Begrüßung */
-    val name: String = "",
     /** zählt hoch, wenn etwas weggetippt wurde (damit neu abgeleitet wird) */
     val tick: Int = 0,
-    /** wie viele Lieblingstitel unter „Was gefällt dir?“ gewählt sind */
-    val picked: Int = 0,
+    /** „Für dich“ ist gerechnet, auch wenn nichts herauskam (noch nichts geschaut) */
+    val fyDone: Boolean = false,
 )
 
-/** zehn für die Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten */
+/** Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten; ohne Shows und schwach Bewertetes */
 fun rankOf(trend: List<SeerrItem>, popular: List<SeerrItem>, art: String): List<SeerrItem> =
-    (trend.filter { it.art == art } + popular.map { it.copy(art = art) }).filter { it.poster != null }.distinctBy { it.tmdb }.take(10)
-
-/** zwei Listen abwechselnd (Film, Serie, Film …), ohne Doppelte */
-fun interleave(a: List<SeerrItem>, b: List<SeerrItem>): List<SeerrItem> =
-    (0 until maxOf(a.size, b.size)).flatMap { i -> listOfNotNull(a.getOrNull(i), b.getOrNull(i)) }.filter { it.poster != null }.distinctBy { it.art + it.tmdb }
+    (trend.filter { it.art == art } + popular.map { it.copy(art = art) }).filter { x ->
+        x.poster != null && x.genres.none { it in ForYou.JUNK } && (x.stimmen < 50 || (x.bewertung ?: 0.0) >= 6.0)
+    }.distinctBy { it.tmdb }.take(20)
 
 class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(takeReady(graph) ?: fromCache(graph))
@@ -159,6 +147,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
         /** kurz nach dem Start: Gemerktes entpacken und das Startbild samt Bildern bereitlegen – beim ersten Öffnen steht alles */
         suspend fun prepare(graph: AppGraph) {
+            // noch nie gerechnet (neues Konto, erste Öffnung nach dem Update): jetzt nachholen, dann ist auch „Für dich“ gleich da
+            if (graph.rs.me.value?.dienste?.seerr == true && ForYou.cached(graph) == null) kotlinx.coroutines.withTimeoutOrNull(25_000) { runCatching { ForYou.compute(graph) } }
             val st = fromCache(graph)
             RequestsTop(graph).let { t ->
                 t.of(st)
@@ -174,24 +164,17 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         fun l(k: String) = rs.peek<SeerrList>("/seerr/entdecken?liste=$k")?.first?.ergebnisse
         val tr = l("trending").orEmpty() + l("trending&seite=2").orEmpty()
         return RequestsState(
+            hot = tr + l("filme").orEmpty().map { it.copy(art = "film") } + l("serien").orEmpty().map { it.copy(art = "serie") },
             rankFilme = if (tr.isEmpty()) null else rankOf(tr, l("filme").orEmpty(), "film"),
             rankSerien = if (tr.isEmpty()) null else rankOf(tr, l("serien").orEmpty(), "serie"),
-            soon = upcomingCache,
             gaps = LibraryGaps.cached(graph),
             dl = rs.peek<RsDownloads>("/downloads")?.first?.eintraege.orEmpty(),
-            name = graph.sessions.session.value?.userName.orEmpty(),
-            top = l("filme&sort=bewertung")?.let { f -> interleave(f, l("serien&sort=bewertung").orEmpty()) },
-            topFilme = TOP_PAGES.mapNotNull { p -> l("filme&sort=bewertung$p") }.flatten().takeIf { it.isNotEmpty() }?.map { it.copy(art = "film") },
-            topSerien = TOP_PAGES.mapNotNull { p -> l("serien&sort=bewertung$p") }.flatten().takeIf { it.isNotEmpty() }?.map { it.copy(art = "serie") },
             me = rs.me.value,
             req = rs.peek<RsRequests>(REQ)?.first,
             trending = rs.peek<SeerrList>("/seerr/entdecken?liste=trending")?.first?.ergebnisse,
-            kino = rs.peek<SeerrList>("/seerr/entdecken?liste=kino")?.first?.ergebnisse,
-            tvbald = rs.peek<SeerrList>("/seerr/entdecken?liste=tvbald")?.first?.ergebnisse,
             genres = rs.peek<SeerrGenres>("/seerr/genres")?.first,
             sender = rs.peek<SeerrSender>("/seerr/sender")?.first,
             fy = ForYou.cached(graph),
-            picked = ForYou.picks(graph).size,
             activeDownloads = rs.peek<RsDownloads>("/downloads")?.first?.eintraege?.count { it.zustand == "laedt" || it.zustand == "wartet" } ?: 0,
         )
     }
@@ -212,16 +195,28 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             }
         }
         viewModelScope.launch { graph.requestsLeft.collect { n -> if (n > 0) renewTop() } }
+        // andere Wahl fürs große Bild (Einstellungen): gleich neu auswählen, die Seite ist dann nicht zu sehen
+        viewModelScope.launch { graph.look.look.map { it.reqSpot }.distinctUntilChanged().drop(1).collect { renewTop() } }
+        // „Nicht interessiert“: der Titel geht sofort, neu gerechnet wird beim Verlassen
+        viewModelScope.launch { graph.nope.list.drop(1).collect { again = true; _state.value = _state.value.copy(tick = _state.value.tick + 1) } }
         // „Was gefällt dir?“ gespeichert: neue Empfehlungen übernehmen (gerechnet wird dort im Hintergrund)
         viewModelScope.launch {
             graph.tasteChanged.collect { t ->
-                if (t > 0) _state.value = _state.value.copy(fy = ForYou.cached(graph) ?: _state.value.fy, picked = ForYou.picks(graph).size, tick = _state.value.tick + 1)
+                if (t > 0) _state.value = _state.value.copy(fy = ForYou.cached(graph) ?: _state.value.fy, tick = _state.value.tick + 1)
             }
         }
     }
 
-    /** Bereich verlassen: jetzt, wo niemand hinsieht, oben neu auswählen und gleich vorbereiten */
+    /** seit der letzten Rechnung etwas abgewählt */
+    private var again = false
+    /** beim Öffnen schon angefragt – diese Titel stehen nur unter „Unterwegs“ */
+    @Volatile private var gone: Set<String>? = null
+
+    /** Bereich verlassen: jetzt, wo niemand hinsieht, „Für dich“ übernehmen, oben neu auswählen und gleich vorbereiten */
     private suspend fun renewTop() {
+        if (again) { again = false; runCatching { ForYou.compute(graph, force = true) } }
+        gone = null
+        _state.value = _state.value.copy(fy = ForYou.cached(graph) ?: _state.value.fy, tick = _state.value.tick + 1)
         if (!top.renew(_state.value)) return
         _state.value = _state.value.copy(tick = _state.value.tick + 1)
         top.warm()
@@ -253,29 +248,15 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                     add(async {
                         val parts = listOf("trending", "trending&seite=2", "filme", "serien").map { k -> async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=$k") }.getOrNull()?.ergebnisse } }.awaitAll()
                         val tr = parts[0].orEmpty() + parts[1].orEmpty()
-                        if (tr.isNotEmpty()) _state.value = _state.value.copy(rankFilme = rankOf(tr, parts[2].orEmpty(), "film"), rankSerien = rankOf(tr, parts[3].orEmpty(), "serie"))
-                    })
-                    add(async {
-                        // vier Seiten je Art: oben stehen bei TMDB viele neue Titel mit wenigen Stimmen und Anime –
-                        // nach dem Aussieben (siehe classic) sollen noch gut zehn echte Bestenlisten-Titel bleiben
-                        suspend fun pages(k: String) = TOP_PAGES.map { p -> async { runCatching { rs.get<SeerrList>("/seerr/entdecken?liste=$k&sort=bewertung$p") }.getOrNull()?.ergebnisse } }
-                            .awaitAll().filterNotNull().takeIf { it.isNotEmpty() }?.flatten()
-                        val f = async { pages("filme") }
-                        val se = async { pages("serien") }
-                        val a = f.await(); val b = se.await()
-                        if (a != null || b != null) _state.value = _state.value.copy(
-                            top = interleave(a.orEmpty(), b.orEmpty()),
-                            topFilme = a?.map { it.copy(art = "film") } ?: _state.value.topFilme,
-                            topSerien = b?.map { it.copy(art = "serie") } ?: _state.value.topSerien,
-                        )
+                        if (tr.isNotEmpty()) _state.value = _state.value.copy(rankFilme = rankOf(tr, parts[2].orEmpty(), "film"), rankSerien = rankOf(tr, parts[3].orEmpty(), "serie"),
+                            hot = tr + parts[2].orEmpty().map { it.copy(art = "film") } + parts[3].orEmpty().map { it.copy(art = "serie") })
                     })
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
-                    add(async { ForYou.compute(graph)?.let { r -> _state.value = _state.value.copy(fy = r) } })
+                    // steht schon etwas da, kommt Neues erst beim nächsten Öffnen – unter den Augen soll sich nichts umsortieren
+                    add(async { ForYou.compute(graph).let { r -> _state.value = _state.value.copy(fy = _state.value.fy ?: r ?: ForYou.cached(graph), fyDone = true) } })
                     add(async { runCatching { LibraryGaps.compute(graph) }.getOrNull()?.let { r -> _state.value = _state.value.copy(gaps = r) } })
                 }
-                // Demnächst (auch ohne Seerr: neue Folgen aus der Bibliothek)
-                add(async { upcomingEntries(graph)?.let { l -> _state.value = _state.value.copy(soon = l) } })
                 if (m.rechte.downloads != "aus" && (m.dienste.sab || m.dienste.sonarr || m.dienste.radarr)) {
                     add(async {
                         runCatching { rs.get<RsDownloads>("/downloads") }.onSuccess { d ->
@@ -290,11 +271,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
-
     fun rank(r: String) { _state.value = _state.value.copy(rank = r) }
-
-    fun topArt(r: String) { _state.value = _state.value.copy(topArt = r) }
 
     /** Fortschritt der Downloads still nachladen, solange etwas angefragt lädt (alle 5 s, nur bei offener Seite) */
     suspend fun pollDownloads() {
@@ -316,6 +293,16 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     fun derive(st: RequestsState): RequestsState {
         var out = st
         top.of(st)?.let { t -> out = out.copy(pick = t.items.firstOrNull(), picks = t.items, pickWhy = t.items.firstOrNull()?.let { t.whys[it.spotId()] }, whys = t.whys) }
+        // Angefragtes: vorher schon Angefragtes steht nur unter „Unterwegs“; was gerade eben angefragt wurde, bleibt an seinem Platz
+        // und bekommt seine Marke – sonst rückte die Reihe unter dem Finger nach
+        val asked = st.req?.eintraege.orEmpty().filter { it.tmdb != null }.associate { it.art + it.tmdb to it.status }
+        val old = gone ?: asked.keys.toSet().also { if (st.req != null) gone = it }
+        val nope = graph.nope.list.value.map { it.key }.toHashSet()
+        fun live(l: List<SeerrItem>) = l.filter { x -> (x.art + x.tmdb).let { it !in nope && it !in old } }.map { x -> asked[x.art + x.tmdb]?.takeIf { x.status.isEmpty() }?.let { x.copy(status = it) } ?: x }
+        out = out.copy(
+            fy = out.fy?.let { f -> f.copy(items = live(f.items), reihe = f.reihe?.let { r -> r.copy(items = live(r.items)) }) },
+            rankFilme = out.rankFilme?.let(::live), rankSerien = out.rankSerien?.let(::live),
+        )
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
         val rq = st.req
         if (rq != null) {
@@ -356,32 +343,19 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onItem = { openSeerr(it.ref()) },
         onAdd = { openSeerr(it.ref().copy(request = true)) },
         onRequest = { r -> requestTap(r, open, openSeerr) },
-        onList = { k, t ->
-            // Studio/Sender: das Logo kommt mit auf die Seite
-            val id = k.substringAfter('-').toIntOrNull()
-            val logo = when {
-                k.startsWith("st-") -> st.sender?.studios?.firstOrNull { it.id == id }?.logo
-                k.startsWith("nw-") -> st.sender?.sender?.firstOrNull { it.id == id }?.logo
-                else -> null
-            }
-            open(Route.SeerrList(k, t, logo))
-        },
+        onList = { k, t -> open(Route.SeerrList(k, t)) },
         onAllRequests = { open(Route.MyRequests) },
         onDownloads = { open(Route.Downloads) },
         onCalendar = { open(Route.Calendar) },
         onRetry = { vm.refresh(force = true) },
         onRank = vm::rank,
-        onTopArt = vm::topArt,
-        onSoon = { e ->
-            if (e.kind == at.romeserver.nativ.data.Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
-            else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
-        },
         // „Neu für dich da – ansehen“ führt direkt in die Bibliothek
         onArrived = { r -> vm.ack(r.id); r.jfId?.let { open(Route.Detail(dashed(it), r.titel, r.poster, null)) } ?: requestTap(r, open, openSeerr) },
         onDismiss = { r -> vm.ack(r.id) },
         onGap = { x -> openSeerr(x.ref()) },
-        onReihe = { r -> open(Route.SeerrCollection(r.id, r.name, r.poster, r.hinter)) },
         onTaste = { open(Route.Taste) },
+        onBest = { open(Route.Best) },
+        onBrowse = { open(Route.Browse(it)) },
     )
     }
 }
@@ -412,15 +386,14 @@ fun RequestsContent(
     onCalendar: () -> Unit,
     onRetry: () -> Unit,
     onRank: (String) -> Unit = {},
-    onTopArt: (String) -> Unit = {},
-    onSoon: (at.romeserver.nativ.data.CalEntry) -> Unit = {},
     onArrived: (RsRequest) -> Unit = onRequest,
     onDismiss: (RsRequest) -> Unit = {},
     onGap: (SeerrItem) -> Unit = onItem,
-    onReihe: (LibraryGaps.Reihe) -> Unit = {},
     onTaste: () -> Unit = {},
+    onBest: () -> Unit = {},
+    onBrowse: (String) -> Unit = {},
 ) {
-    RequestsPage(st, onItem, onAdd, onRequest, onList, onAllRequests, onDownloads, onCalendar, onRetry, onRank, onTopArt, onArrived, onDismiss, onGap, onReihe, onTaste)
+    RequestsPage(st, onItem, onAdd, onRequest, onList, onAllRequests, onDownloads, onCalendar, onRetry, onRank, onArrived, onDismiss, onGap, onTaste, onBest, onBrowse)
 }
 
 /** Seerr-Titel als Bild im Startbild: Titel, Jahr · ★ · Film/Serie, Genres */
@@ -569,9 +542,6 @@ class MyRequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 }
-
-/** Seiten der Bestenliste (erste ohne Zusatz) */
-private val TOP_PAGES = listOf("", "&seite=2", "&seite=3", "&seite=4")
 
 private val REQ_FILTERS = listOf("alle" to "Alle", "wartet" to "Wartet", "verarbeitung" to "In Arbeit", "demnaechst" to "Demnächst", "verfuegbar" to "Verfügbar")
 

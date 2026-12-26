@@ -101,6 +101,8 @@ data class SeerrTitle(
     val trailer: String? = null, val arr: SeerrArr? = null, val anfragen: List<SeerrTitleReq> = emptyList(), val verknuepft: Boolean = false,
     val darf: SeerrDarf = SeerrDarf(), val auto: Boolean = false, val auto4k: Boolean = false, val kontingent: SeerrQuota? = null,
     val imdb: String? = null, val tvdb: Int? = null, val sammlung: SeerrCollRef? = null, val seerr: String? = null, val probleme: Int? = null,
+    /** Schlagworte (TMDB, Englisch) – daran erkennt „Für dich“ Themen */
+    val schlagworte: List<SeerrNamed> = emptyList(),
 )
 @Serializable data class SeerrCollRef(val id: Int = 0, val name: String = "", val poster: String? = null, val hinter: String? = null)
 
@@ -302,7 +304,7 @@ class RsApi(private val graph: AppGraph) {
             runCatching {
                 pages.mkdirs()
                 val f = pageFile(path); val tmp = java.io.File(pages, f.name + ".neu"); tmp.writeText(raw); tmp.renameTo(f)
-                if (writes++ % 40 == 0) pages.listFiles()?.sortedByDescending { it.lastModified() }?.drop(300)?.forEach { it.delete() }
+                if (writes++ % 40 == 0) pages.listFiles()?.sortedByDescending { it.lastModified() }?.drop(500)?.forEach { it.delete() }
             }
         }
         synchronized(mem) { mem[path] = System.currentTimeMillis() to raw }
@@ -314,6 +316,9 @@ class RsApi(private val graph: AppGraph) {
         val (t, s) = peekRaw(path) ?: return null
         return runCatching { json.decodeFromString<T>(s) }.getOrNull()?.let { it to (System.currentTimeMillis() - t) }
     }
+
+    /** ändert sich kaum (Empfehlungslisten, Personen): Gemerktes nehmen, solange es jünger als [age] ist */
+    suspend inline fun <reified T> kept(path: String, age: Long): T = peek<T>(path)?.takeIf { it.second < age }?.first ?: get(path)
 
     fun peekRaw(path: String): Pair<Long, String>? =
         synchronized(mem) { mem[path] } ?: disk.getString(path, null)?.let { disk.getLong("$path@t", 0L) to it }

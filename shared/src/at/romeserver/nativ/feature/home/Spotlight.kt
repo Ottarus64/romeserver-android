@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -154,12 +153,6 @@ fun Spotlight(
                 .graphicsLayer { alpha = max(0f, 1f - abs(off) * 2.2f) },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            label(cur)?.let { l ->
-                Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFFFD84D), modifier = Modifier.size(15.dp))
-                    RsText(l, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold), Color.White.copy(alpha = 0.92f), Modifier.padding(start = 7.dp), maxLines = 1)
-                }
-            }
             if (cur.logoUrl != null) {
                 AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                     model = cur.logoUrl,
@@ -177,6 +170,8 @@ fun Spotlight(
             }
             if (cur.meta.isNotEmpty()) MetaRow(cur.meta, Modifier.padding(top = 16.dp), color = Color.White.copy(alpha = 0.94f), center = true, size = 16f)
             cur.genres?.let { RsText(it, Rs.type.body.copy(fontSize = 15.5.sp, fontWeight = FontWeight.Medium), Color.White.copy(alpha = 0.78f), Modifier.padding(top = 9.dp), align = TextAlign.Center) }
+            // warum es hier steht – ein ruhiger Satz unter den Angaben
+            label(cur)?.let { RsText(it, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp), Color.White.copy(alpha = 0.66f), Modifier.padding(top = 7.dp), maxLines = 2, align = TextAlign.Center) }
         }
         // Leiste unten: Info links, Punkte in der Mitte, Abspielen rechts (wechselt nicht mit)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {

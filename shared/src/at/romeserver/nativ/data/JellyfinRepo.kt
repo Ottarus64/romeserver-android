@@ -12,6 +12,8 @@ import javax.net.ssl.SSLException
 import org.jellyfin.sdk.api.client.exception.InvalidStatusException
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
+import at.romeserver.nativ.feature.requests.TasteProfile
+import at.romeserver.nativ.feature.requests.Watched
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -844,39 +846,62 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         }.distinctBy { it.art + it.tmdb }
     }
 
-    suspend fun forYouSeeds(s: Session): List<Seed> = withContext(Dispatchers.IO) {
+    /** Verlauf für „Für dich“: alles Geschaute mit Genres, Schlagworten und Regie, dazu die Genres der ganzen Bibliothek */
+    class TasteHistory(val seen: List<Watched>, val all: Map<String, Watched>)
+
+    /**
+     * Der ganze Verlauf, nicht nur die letzten Titel. Filme zählen, wenn sie zu Ende geschaut sind; Serien nach dem Anteil, den
+     * man gesehen hat (unter drei Folgen gar nicht); Merkliste und mehrfach Geschautes etwas mehr, lange Vergangenes etwas weniger.
+     */
+    suspend fun tasteHistory(s: Session): TasteHistory = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
-        fun tmdb(i: BaseItemDto) = i.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull()
+        val now = java.time.LocalDateTime.now()
+        fun id(i: BaseItemDto, k: String) = i.providerIds?.entries?.firstOrNull { it.key.equals(k, true) }?.value?.toIntOrNull()
+        fun days(t: java.time.LocalDateTime?) = t?.let { java.time.Duration.between(it, now).toDays().toDouble() } ?: 700.0
+        fun row(i: BaseItemDto, art: String, w: Double, regie: List<String> = emptyList()) = id(i, "Tmdb")?.let {
+            Watched(art, it, i.name.orEmpty(), i.genres.orEmpty(), i.tags.orEmpty().map { t -> t.lowercase() }, regie, w, id(i, "TmdbCollection"))
+        }
+        fun extra(i: BaseItemDto) = (if (i.userData?.isFavorite == true || i.userData?.likes == true) 1.0 else 0.0) + (if ((i.userData?.playCount ?: 0) > 1) 0.3 else 0.0)
         coroutineScope {
-            val movies = async {
+            val films = async {
+                api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE), sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING),
+                    limit = 4000, fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES, ItemFields.TAGS), enableImages = false, enableTotalRecordCount = false)).content.items.orEmpty()
+            }
+            // Regie kommt nur mit der ganzen Besetzung – deshalb nur für die zuletzt geschauten
+            val regie = async {
                 runCatching {
-                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE), filters = listOf(ItemFilter.IS_PLAYED),
-                        sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 5, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
-                }.getOrDefault(emptyList())
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE), filters = listOf(ItemFilter.IS_PLAYED), sortBy = listOf(ItemSortBy.DATE_PLAYED),
+                        sortOrder = listOf(SortOrder.DESCENDING), limit = 160, fields = listOf(ItemFields.PEOPLE), enableImages = false, enableTotalRecordCount = false)).content.items.orEmpty()
+                        .associate { i -> i.id to i.people.orEmpty().filter { it.type == PersonKind.DIRECTOR }.mapNotNull { it.name } }
+                }.getOrDefault(emptyMap())
+            }
+            val shows = async {
+                api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.SERIES), limit = 2000,
+                    fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.GENRES, ItemFields.TAGS, ItemFields.RECURSIVE_ITEM_COUNT), enableImages = false, enableTotalRecordCount = false)).content.items.orEmpty()
             }
             val eps = async {
                 runCatching {
-                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.EPISODE), filters = listOf(ItemFilter.IS_PLAYED),
-                        sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 40, enableImages = false)).content.items.orEmpty()
+                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.EPISODE), filters = listOf(ItemFilter.IS_PLAYED), sortBy = listOf(ItemSortBy.DATE_PLAYED),
+                        sortOrder = listOf(SortOrder.DESCENDING), limit = 600, enableImages = false, enableTotalRecordCount = false)).content.items.orEmpty()
                 }.getOrDefault(emptyList())
             }
-            val liked = async {
-                runCatching {
-                    api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), filters = listOf(ItemFilter.LIKES),
-                        sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING), limit = 4, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
-                }.getOrDefault(emptyList())
+            val last = eps.await().groupBy { it.seriesId }.mapValues { (_, l) -> l.maxOf { it.userData?.lastPlayedDate ?: java.time.LocalDateTime.MIN }.takeIf { it != java.time.LocalDateTime.MIN } to l.size }
+            val seen = ArrayList<Watched>(); val all = HashMap<String, Watched>()
+            films.await().forEach { i ->
+                val x = extra(i); val done = i.userData?.played == true
+                val w = ((if (done) 1.0 else 0.0) + x) * TasteProfile.recent(if (done) days(i.userData?.lastPlayedDate) else 200.0)
+                row(i, "film", w, regie.await()[i.id].orEmpty())?.let { r -> all[r.key] = r; if (w > 0) seen += r }
             }
-            // Serien: nur mit mindestens drei gesehenen Folgen (abgebrochene zählen nicht)
-            val sids = eps.await().groupingBy { it.seriesId }.eachCount().filter { it.key != null && it.value >= 3 }.keys.filterNotNull().take(5)
-            val series = if (sids.isEmpty()) emptyList() else runCatching {
-                api.itemsApi.getItems(GetItemsRequest(userId = uid, ids = sids, fields = listOf(ItemFields.PROVIDER_IDS), enableImages = false)).content.items.orEmpty()
-            }.getOrDefault(emptyList()).sortedBy { sids.indexOf(it.id) }
-            buildList {
-                movies.await().forEachIndexed { n, i -> tmdb(i)?.let { add(Seed("film", it, i.name.orEmpty(), 3.0 - n * 0.4)) } }
-                series.forEachIndexed { n, i -> tmdb(i)?.let { add(Seed("serie", it, i.name.orEmpty(), 3.2 - n * 0.4)) } }
-                liked.await().forEach { i -> tmdb(i)?.let { add(Seed(if (i.type == BaseItemKind.SERIES) "serie" else "film", it, i.name.orEmpty(), 1.6)) } }
-            }.distinctBy { it.art + it.tmdb }.sortedByDescending { it.weight }
+            shows.await().forEach { i ->
+                val total = i.recursiveItemCount ?: 0
+                val n = maxOf(total - (i.userData?.unplayedItemCount ?: total), last[i.id]?.second ?: 0)
+                // abgebrochen zählt wenig, dabeigeblieben voll (40 % oder zwanzig Folgen)
+                val part = if (n < 3) 0.0 else maxOf(n / 20.0, if (total > 0) n / (total * 0.4) else 0.0).coerceIn(0.25, 1.0)
+                val w = (part * 1.1 + extra(i)) * TasteProfile.recent(days(last[i.id]?.first))
+                row(i, "serie", w)?.let { r -> all[r.key] = r; if (w > 0) seen += r }
+            }
+            TasteHistory(seen.distinctBy { it.key }, all)
         }
     }
 

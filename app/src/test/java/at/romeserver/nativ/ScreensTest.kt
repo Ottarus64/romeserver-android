@@ -429,28 +429,16 @@ class ScreensTest {
         )
     }
 
-    // Filmreihen mit Lücken und die Bitte um Lieblingstitel
-    @Test fun seriesGaps() = shot("85-filmreihen-luecken") {
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(vertical = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)) {
-            at.romeserver.nativ.feature.requests.TastePrompt(listOf("img://3", "img://5", "img://7"), {})
-            reihen.forEach { r -> androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 15.dp)) { at.romeserver.nativ.feature.requests.SeriesGapCard(r, 300.dp) {} } }
-        }
+    // „Nicht interessiert“ lässt sich hier zurücknehmen
+    @Test fun tasteNope() = shot("85-geschmack-zurueckholen") {
+        at.romeserver.nativ.feature.requests.TasteContent(
+            at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, nope = (1..4).map { at.romeserver.nativ.feature.requests.Nope("film", it, "Titel $it", poster = "img://${it + 4}") }), {}, {}, {},
+        )
     }
 
-    // der Weg einer Anfrage in allen Stationen
-    @Test fun requestJourney() = shot("83-anfrage-weg") {
-        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[2], 180.dp, showWho = true, pct = null, eta = null) {}
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[1], 180.dp, showWho = false, pct = null, eta = null) {}
-            }
-            androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[0], 180.dp, showWho = false, pct = 63.0, eta = 720) {}
-                at.romeserver.nativ.feature.requests.JourneyCard(reqs[3], 180.dp, showWho = false, pct = null, eta = null) {}
-            }
-            at.romeserver.nativ.feature.requests.ArrivedCard(reqs[3], {}, {})
-        }
-    }
+    // Stöbern auf eigenen Seiten
+    @Test fun best() = shot("83-bestbewertet") { at.romeserver.nativ.feature.requests.BestContent(bestState, {}, {}, {}) }
+    @Test fun browseGenres() = shot("83b-genres") { at.romeserver.nativ.feature.requests.BrowseContent(browseGenres, null, "gf", { _, _ -> }, {}) }
 
     @Test fun requestsDown() = shot("43-anfragen-nicht-erreichbar") {
         requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))

@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -63,13 +64,14 @@ import kotlinx.coroutines.launch
  * man selbst mag (gemeinsames Konto, nebenbei Gelaufenes) – die Auswahl wird zum stärksten Ausgangspunkt für „Für dich“.
  */
 @Immutable
-data class TasteState(val items: List<TasteItem>? = null, val picked: List<TasteItem> = emptyList(), val err: String? = null)
+data class TasteState(val items: List<TasteItem>? = null, val picked: List<TasteItem> = emptyList(), val err: String? = null, /** „Nicht interessiert“ – hier lässt es sich zurücknehmen */ val nope: List<Nope> = emptyList())
 
 class TasteViewModel(private val graph: AppGraph) : ViewModel() {
-    private val _state = MutableStateFlow(TasteState(picked = ForYou.picks(graph)))
+    private val _state = MutableStateFlow(TasteState(picked = ForYou.picks(graph), nope = graph.nope.list.value))
     val state: StateFlow<TasteState> = _state
 
     init {
+        viewModelScope.launch { graph.nope.list.collect { _state.value = _state.value.copy(nope = it) } }
         viewModelScope.launch {
             val s = graph.sessions.session.value ?: return@launch
             runCatching { graph.repo.tasteCandidates(s) }
@@ -78,15 +80,16 @@ class TasteViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    fun again(n: Nope) = graph.nope.remove(n.key)
+
     fun toggle(t: TasteItem) {
         val p = _state.value.picked
         _state.value = _state.value.copy(picked = if (p.any { it.art == t.art && it.tmdb == t.tmdb }) p.filterNot { it.art == t.art && it.tmdb == t.tmdb } else p + t)
     }
 
-    /** merken und „Für dich“ im Hintergrund neu rechnen; die Empfehlung der Woche darf sich danach neu entscheiden */
+    /** merken und „Für dich“ im Hintergrund neu rechnen */
     fun save() {
         ForYou.savePicks(graph, _state.value.picked)
-        graph.prefs.edit().remove("anf-woche3").apply()
         graph.scope.launch {
             runCatching { ForYou.compute(graph, force = true) }
             graph.tasteChanged.value = System.currentTimeMillis()
@@ -98,11 +101,11 @@ class TasteViewModel(private val graph: AppGraph) : ViewModel() {
 fun TasteRoute(graph: AppGraph, back: () -> Unit) {
     val vm: TasteViewModel = viewModel(factory = viewModelFactory { initializer { TasteViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    TasteContent(st, onToggle = vm::toggle, onDone = { vm.save(); back() }, back = back)
+    TasteContent(st, onToggle = vm::toggle, onDone = { vm.save(); back() }, back = back, onAgain = vm::again)
 }
 
 @Composable
-fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Unit, back: () -> Unit) {
+fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Unit, back: () -> Unit, onAgain: (Nope) -> Unit = {}) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -125,6 +128,7 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
                     )
                 }
             }
+            if (st.nope.isNotEmpty()) item(key = "nicht", span = { GridItemSpan(maxLineSpan) }) { NopeRow(st.nope, onAgain) }
             if (list == null) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
             else items(list, key = { it.art + it.tmdb }) { t ->
                 BoxWithConstraints(Modifier.fillMaxWidth()) { TasteCard(t, t.art + t.tmdb in keys) { onToggle(t) } }
@@ -146,6 +150,28 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
                 Modifier.align(Alignment.Center).widthIn(max = if (at.romeserver.nativ.design.Rs.layout.wide) 420.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().height(52.dp)
                     .graphicsLayer { alpha = if (n == 0) 0.6f else 1f }, onClick = onDone,
             )
+        }
+    }
+}
+
+/** „Nicht interessiert“: kleine Poster, antippen holt den Titel zurück */
+@Composable
+private fun NopeRow(l: List<Nope>, onAgain: (Nope) -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp)) {
+        RsText("Nicht interessiert", Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), c.text)
+        RsText("Antippen, damit es wieder empfohlen wird.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim)
+        val row = at.romeserver.nativ.design.rowListState()
+        at.romeserver.nativ.design.HoverRow(row) {
+            androidx.compose.foundation.lazy.LazyRow(Modifier.padding(top = 12.dp), state = row, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(l.size, key = { l[it].key }) { i ->
+                    val n = l[i]
+                    Box(Modifier.animateItem().size(64.dp, 96.dp).clip(RsShapes.card).background(c.surface).rsPressable { onAgain(n) }) {
+                        RsImage(n.poster, Modifier.fillMaxSize().graphicsLayer { alpha = 0.45f })
+                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Undo, "„${n.title}“ wieder empfehlen", tint = Color.White, modifier = Modifier.align(Alignment.Center).size(24.dp))
+                    }
+                }
+            }
         }
     }
 }

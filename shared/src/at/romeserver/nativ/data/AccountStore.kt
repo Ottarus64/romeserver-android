@@ -61,7 +61,7 @@ class SettingsSync(private val graph: AppGraph) {
     private fun values(): Map<String, String> {
         val l = graph.look.look.value; val p = graph.play.value; val g = graph.lang.state.value
         return mapOf(
-            "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","),
+            "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","), "reqSpot" to l.reqSpot.name,
             "rows" to graph.homeRows.value.joinToString(","),
             "intro" to p.introFor.name, "next" to "${p.autoNext}", "unseen" to "${p.shuffleUnseen}", "playerMood" to "${p.playerMood}",
             "skipIntro" to p.skipIntro.name, "skipOutro" to p.skipOutro.name, "back" to "${p.backMs}", "fwd" to "${p.fwdMs}",
@@ -76,7 +76,7 @@ class SettingsSync(private val graph: AppGraph) {
         fun num(k: String, old: Int) = m[k]?.toIntOrNull() ?: old
         val l = graph.look.look.value
         val l2 = l.copy(
-            accent = m["accent"] ?: l.accent, ground = m["ground"] ?: l.ground, mood = pick("mood", l.mood), spotAuto = on("spotAuto", l.spotAuto),
+            accent = m["accent"] ?: l.accent, ground = m["ground"] ?: l.ground, mood = pick("mood", l.mood), spotAuto = on("spotAuto", l.spotAuto), reqSpot = pick("reqSpot", l.reqSpot),
             // Auswahl und Reihenfolge getrennt: Apps vor 3.1.1 kennen nur die Auswahl
             spotFrom = LookPrefs.ordered(m["spotFrom"]?.split(',') ?: l.spotFrom, m["spotOrder"]?.split(',') ?: l.spotFrom).ifEmpty { l.spotFrom },
         )
@@ -129,7 +129,7 @@ class SettingsSync(private val graph: AppGraph) {
         private val DEFAULTS: Map<String, String> by lazy {
             val l = LookPrefs(); val p = PlaySettings()
             mapOf(
-                "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","),
+                "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","), "reqSpot" to l.reqSpot.name,
                 "rows" to JellyfinRepo.DEFAULT.joinToString(","),
                 "intro" to p.introFor.name, "next" to "${p.autoNext}", "unseen" to "${p.shuffleUnseen}", "playerMood" to "${p.playerMood}",
                 "skipIntro" to p.skipIntro.name, "skipOutro" to p.skipOutro.name, "back" to "${p.backMs}", "fwd" to "${p.fwdMs}",

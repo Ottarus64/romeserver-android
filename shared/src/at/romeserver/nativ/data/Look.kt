@@ -19,7 +19,15 @@ enum class MoodMode(val label: String, val hint: String) {
     UEBERALL("Überall", "Die ganze App in der Farbe des zuletzt besuchten Titels"),
 }
 
-data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: List<String> = SPOT, /** „Weiter ansehen“ laufend mit den anderen Geräten abgleichen (nur dieses Gerät) */ val live: Boolean = true, /** Einstellungen mit dem Konto abgleichen (nur dieses Gerät) */ val share: Boolean = true) {
+/** was auf der Anfragen-Seite im großen Bild steht */
+enum class ReqSpot(val label: String, val hint: String) {
+    MIX("Gemischt", "Abwechselnd für dich und gerade angesagt"),
+    PERSOENLICH("Nur für dich", "Empfehlungen aus dem, was du gern schaust"),
+    BELIEBT("Nur neu und beliebt", "Was gerade viele schauen und gut bewertet ist"),
+    ERST("Erst das Beliebteste der Woche", "Danach Empfehlungen für dich"),
+}
+
+data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: List<String> = SPOT, /** „Weiter ansehen“ laufend mit den anderen Geräten abgleichen (nur dieses Gerät) */ val live: Boolean = true, /** Einstellungen mit dem Konto abgleichen (nur dieses Gerät) */ val share: Boolean = true, val reqSpot: ReqSpot = ReqSpot.MIX) {
     companion object {
         /** Quellen des Spotlights in der Reihenfolge der Vorgabe */
         val SPOT = listOf("resume", "fresh", "liked", "rated")
@@ -46,6 +54,7 @@ class Look(private val platform: Platform) {
             spotFrom = prefs.getString("spot-from", null)?.split(',')?.let { LookPrefs.ordered(it, prefs.getString("spot-order", null)?.split(',').orEmpty()) }?.ifEmpty { null } ?: LookPrefs.SPOT,
             live = prefs.getBoolean("live", true),
             share = prefs.getBoolean("share", true),
+            reqSpot = runCatching { ReqSpot.valueOf(prefs.getString("req-spot", null) ?: "MIX") }.getOrDefault(ReqSpot.MIX),
         ),
     )
     val look: StateFlow<LookPrefs> = _prefs
@@ -57,7 +66,7 @@ class Look(private val platform: Platform) {
     fun set(p: LookPrefs) {
         val old = _prefs.value
         _prefs.value = p
-        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); p.spotFrom.joinToString(",").let { putString("spot-from", it); putString("spot-order", it) }; putBoolean("live", p.live); putBoolean("share", p.share) }
+        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); p.spotFrom.joinToString(",").let { putString("spot-from", it); putString("spot-order", it) }; putBoolean("live", p.live); putBoolean("share", p.share); putString("req-spot", p.reqSpot.name) }
         // neue Akzentfarbe gewählt: die gemerkte Titelfarbe weicht (wie im Web – erst der nächste Titel färbt wieder um)
         if (p.accent != old.accent || p.mood != MoodMode.UEBERALL) setGlobal(null)
     }
