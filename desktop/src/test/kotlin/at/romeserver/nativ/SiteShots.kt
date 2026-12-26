@@ -18,6 +18,7 @@ import org.junit.Test
 
 /** Bilder für die Website: echte Bildschirme, eigene Motive, erfundene Titel */
 class SiteShots : DesktopShots() {
+    private fun f(i: Int) = java.io.File("src/test/resources/kunst/$i.jpg").absolutePath
     @Before fun kunst() {
         fun pic(n: String): Image {
             val i = org.jetbrains.skia.Image.makeFromEncoded(javaClass.getResourceAsStream("/kunst/$n.jpg")!!.readBytes())
@@ -25,6 +26,7 @@ class SiteShots : DesktopShots() {
         }
         val e = FakeImageLoaderEngine.Builder().apply {
             (0 until 40).forEach { intercept("img://$it", pic("$it")) }
+            (0 until 40).forEach { intercept("file://" + f(it), pic("$it")) }
             (1..5).forEach { intercept("img://h$it", pic("h$it")) }
         }.build()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(PlatformContext.INSTANCE).components { add(e) }.build())
@@ -64,10 +66,20 @@ class SiteShots : DesktopShots() {
     }
     @Test fun zufall() = phone("web-zufall") {
         HomeContent(HomeState(spotlight = spots("img://28"), sections = listOf(rows[0], libs) + rows.drop(1), loading = false), "Romeo", {}, {}, {}, {})
-        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick.copy(posterUrl = "img://24"), strip = listOf("img://3", "img://4", "img://24", "img://7", "img://8")), {}, {}, {}, {}, {})
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick.copy(title = "Zwölf Briefe", year = 2024, posterUrl = "img://24", backdropUrl = "img://24", overview = "Zwölf Briefe kommen am selben Tag in zwölf Dörfern an, alle in derselben Handschrift. Eine Postbotin will wissen, wer sie geschrieben hat."), strip = listOf("img://3", "img://4", "img://24", "img://7", "img://8")), {}, {}, {}, {}, {})
     }
-    @Test fun anfragenBreit() = shot("web-anfragen-breit", warm, 2560, 1440, 1.35f) { withRail(Tab.ANFRAGEN) { requestsPage(reqWide) } }
+    @Test fun anfragenBreit() = shot("web-anfragen-breit", warm, 2560, 1440, 1.35f) { withRail(Tab.ANFRAGEN) { requestsPage(reqState) } }
     @Test fun serie() = shot("web-serie-breit", warm, 2560, 1440, 1.35f) { withRail { DetailContent(DetailState(detail = series.copy(backdropUrl = "img://h4", posterUrl = "img://6",
         overview = "Auf einer Forschungsstation fällt im Winter der Strom aus. Das Licht am Himmel bleibt, und es bewegt sich."), season = 1, episodes = mapOf("se2" to listOf(
         eps[0].copy(title = "Stromausfall", overview = "Um 16 Uhr wird es dunkel, um 17 Uhr auch drinnen."), eps[1].copy(title = "Funkstille", overview = "Der letzte Spruch aus dem Tal klingt anders als sonst."), eps[2].copy(title = "Die lange Nacht"))), similar = rows[1].cards), "", null, {}, {}, {}, {}, {}, {}, {}) } }
+
+    @Test fun unterwegs() = phone("web-downloads") {
+        at.romeserver.nativ.feature.offline.DownloadsContent(listOf(
+            dl("1", "film", "Rosa Meer", "fertig", "mittel", pos = 2_400_000).copy(poster = f(9)),
+            dl("2", "film", "Mondsand", "laedt", "hoch").copy(poster = f(8)),
+            dl("3", "folge", "Stromausfall", "fertig", "klein", 1, 1, "Nordlicht", played = true).copy(poster = f(6)),
+            dl("4", "folge", "Funkstille", "fertig", "klein", 1, 2, "Nordlicht", pos = 1_200_000).copy(poster = f(13)),
+            dl("6", "folge", "Die lange Nacht", "fertig", "klein", 1, 3, "Nordlicht").copy(poster = f(20)),
+        ), 5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, {})
+    }
 }
