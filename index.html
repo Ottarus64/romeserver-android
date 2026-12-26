@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Romeserver für Linux</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1B1C20; color: #E8E9EC; font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 72px 24px 48px; }
+  img { width: 88px; height: 88px; display: block; margin-bottom: 20px; }
+  h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -0.5px; }
+  p.sub { color: #9A9CA3; margin: 0 0 36px; }
+  .card { background: #24262B; border-radius: 18px; padding: 22px 24px; margin-bottom: 16px; }
+  .card h2 { font-size: 17px; margin: 0 0 8px; }
+  .card p { margin: 0 0 14px; color: #B8BAC1; }
+  a.btn { display: inline-block; background: #5B7FB0; color: #fff; text-decoration: none; padding: 12px 22px; border-radius: 24px; font-weight: 600; }
+  code { display: block; background: #16171A; border-radius: 10px; padding: 12px 14px; font-size: 14px; overflow-x: auto; white-space: pre; color: #DADBE0; }
+  small { color: #7E8088; }
+</style>
+</head>
+<body>
+<main>
+  <img src="icon.svg" alt="">
+  <h1>Romeserver für Linux</h1>
+  <p class="sub">Version 3.2 · läuft auf jedem Linux mit Flatpak (Nobara, Zorin, Fedora, Ubuntu …)</p>
+  <!--sig-->
+  <div class="card">
+    <h2>Installieren</h2>
+    <p>Die Datei öffnen – die Softwareverwaltung (Bazaar, GNOME Software, Discover) installiert die App und hält sie aktuell.</p>
+    <a class="btn" href="romeserver.flatpakref">Romeserver installieren</a>
+  </div>
+  <!--/sig-->
+  <div class="card">
+    <h2>Im Terminal</h2>
+    <code>flatpak install --user https://ottarus64.github.io/romeserver-android/romeserver.flatpakref</code>
+  </div>
+  <div class="card">
+    <h2>Updates</h2>
+    <p>Kommen von selbst über die Softwareverwaltung – die App zeigt eine neue Version auch selbst an und aktualisiert auf Knopfdruck.</p>
+  </div>
+  <small>Ohne Softwareverwaltung: <a href="https://github.com/Ottarus64/romeserver-android/releases/download/linux/romeserver.flatpak" style="color:#8FB0DC">Flatpak-Datei</a> (dann ohne automatische Updates).</small>
+</main>
+</body>
+</html>
