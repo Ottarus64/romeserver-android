@@ -22,8 +22,7 @@ jobs:
         run: |
           V=$(head -1 VERSION | tr -d ' \r'); DA=$(jq -r .version pages/latest.json)
           if [ "$V" != "$DA" ]; then echo "VERSION $V ist noch nicht veröffentlicht ($DA) – der Ablauf „Linux“ übernimmt das"; exit 0; fi
-          grep -q '^GPGKey=' pages/romeserver.flatpakref && SIG=1 || SIG=0
-          python3 linux/site/bauen.py pages "$SIG"
+          python3 linux/site/bauen.py pages
           cd pages
           git config user.name romeserver-ci && git config user.email ci@romeserver.invalid
           git add -A && { git diff --cached --quiet && echo "nichts geändert" || { git commit -qm "Website $V" && git push -q; }; }
