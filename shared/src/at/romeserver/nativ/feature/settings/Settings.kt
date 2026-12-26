@@ -873,9 +873,9 @@ private fun LookPreview() {
 }
 
 private val SPOT_NAMES = listOf(
+    Triple("resume", "Weiter ansehen", "Angefangene Filme und Folgen"),
     Triple("fresh", "Kürzlich hinzugefügt", "Neu in der Bibliothek"),
     Triple("liked", "Merkliste", "Was du dir gemerkt hast"),
-    Triple("resume", "Angefangene Filme", "Zum Weiterschauen"),
     Triple("rated", "Gut bewertet", "Noch nicht gesehen, ab 7 von 10"),
 )
 
@@ -977,23 +977,26 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
         }
     }
     Section("Im Spotlight")
+    // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
+    RowOrder(look.spotFrom, { onLook(look.copy(spotFrom = it)) }, SPOT_NAMES.map { it.first to it.second }, SPOT_NAMES.associate { it.first to it.third }, least = 1)
+    Hint("Was oben steht, kommt zuerst und bekommt mehr Plätze. Am Griff ziehen, um die Reihenfolge zu ändern.")
+    Section("Zwischen deinen Geräten")
     Card(pad = 6.dp) {
         Column(Modifier.padding(horizontal = 10.dp)) {
-            SPOT_NAMES.forEachIndexed { i, (k, name, sub) ->
-                val on = k in look.spotFrom
-                // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
-                ToggleRow(name, sub, on) { val n = if (on) look.spotFrom - k else look.spotFrom + k; if (n.isNotEmpty()) onLook(look.copy(spotFrom = n)) }
-                if (i < SPOT_NAMES.lastIndex) Divider()
-            }
+            ToggleRow("Weiter ansehen abgleichen", "Was du am Handy oder PC schaust, erscheint hier von selbst, auch im Spotlight", look.live) { onLook(look.copy(live = !look.live)) }
+            Divider()
+            ToggleRow("Einstellungen abgleichen", "Aussehen, Startseite, Sprache und Untertitel auf allen Geräten gleich", look.share) { onLook(look.copy(share = !look.share)) }
         }
     }
+    Hint("Beides gilt nur für dieses Gerät. Wo du aufgehört hast, merkt sich der Server immer.")
     Section("Reihen auf der Startseite")
     RowOrder(rows, onRows)
-    RsText(
-        "Am Griff ziehen, um die Reihenfolge zu ändern.",
-        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp),
-    )
+    Hint("Am Griff ziehen, um die Reihenfolge zu ändern.")
 }
+
+/** kleine Erklärung unter einer Karte */
+@Composable
+private fun Hint(t: String) = RsText(t, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), Rs.colors.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3)
 
 /**
  * Reihen der Startseite: eingeschaltete oben in ihrer Reihenfolge, am Griff verschiebbar (die anderen rücken weich
@@ -1003,11 +1006,17 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
 fun HomeRowsEditor(rows: List<String>, onRows: (List<String>) -> Unit) = RowOrder(rows, onRows)
 
 @Composable
-private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
+private fun RowOrder(
+    rows: List<String>, onRows: (List<String>) -> Unit, all: List<Pair<String, String>> = JellyfinRepo.ALL,
+    /** kleine Zeile unter dem Namen */
+    subs: Map<String, String> = emptyMap(),
+    /** so viele bleiben mindestens eingeschaltet */
+    least: Int = 0,
+) {
     val c = Rs.colors
-    val labels = remember { JellyfinRepo.ALL.toMap() }
+    val labels = remember(all) { all.toMap() }
     val on = rows.filter { it in labels }
-    val off = JellyfinRepo.ALL.map { it.first }.filter { it !in on }
+    val off = all.map { it.first }.filter { it !in on }
     val rowH = 58.dp
     val hPx = with(androidx.compose.ui.platform.LocalDensity.current) { rowH.toPx() }
     var drag by remember { mutableStateOf<String?>(null) }
@@ -1038,7 +1047,7 @@ private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
                             shape = RoundedCornerShape(12.dp); clip = lift > 0f
                         }
                         .background(c.surface2.copy(alpha = lift))
-                        .clickable { onRows(latest.filter { it != k }) }
+                        .clickable { if (latest.size > least) onRows(latest.filter { it != k }) }
                         .padding(start = 4.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1065,7 +1074,7 @@ private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
                         },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Icons.Rounded.DragHandle, "Verschieben", tint = c.textDim, modifier = Modifier.size(24.dp)) }
-                    RsText(labels[k].orEmpty(), Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text, Modifier.weight(1f).padding(start = 4.dp))
+                    RowName(labels[k].orEmpty(), subs[k], c.text, Modifier.weight(1f).padding(start = 4.dp))
                     at.romeserver.nativ.design.RsSwitch(true)
                 }
             }
@@ -1078,12 +1087,18 @@ private fun RowOrder(rows: List<String>, onRows: (List<String>) -> Unit) {
                     Modifier.fillMaxWidth().height(rowH).clip(RoundedCornerShape(12.dp)).clickable { onRows(latest + k) }.padding(start = 14.dp, end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RsText(labels[k].orEmpty(), Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.textDim, Modifier.weight(1f))
+                    RowName(labels[k].orEmpty(), subs[k], c.textDim, Modifier.weight(1f))
                     at.romeserver.nativ.design.RsSwitch(false)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RowName(name: String, sub: String?, color: Color, modifier: Modifier) = Column(modifier) {
+    RsText(name, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), color)
+    if (sub != null) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 17.sp), Rs.colors.textDim)
 }
 
 @Composable

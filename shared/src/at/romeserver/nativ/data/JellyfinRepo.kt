@@ -319,7 +319,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     }
 
     /** Startseite: Spotlight und alle Reihen gleichzeitig laden; eine fehlende Reihe hält die anderen nicht auf */
-    suspend fun home(s: Session, rows: List<String>, prefs: Prefs, withSpotlight: Boolean = true, spotFrom: Set<String> = LookPrefs().spotFrom, onPart: ((HomeData) -> Unit)? = null): HomeData = withContext(Dispatchers.IO) {
+    suspend fun home(s: Session, rows: List<String>, prefs: Prefs, withSpotlight: Boolean = true, spotFrom: List<String> = LookPrefs.SPOT, hidden: (MediaCard) -> Boolean = { false }, onPart: ((HomeData) -> Unit)? = null): HomeData = withContext(Dispatchers.IO) {
         val api = api(s)
         val uid = UUID.fromString(s.userId)
         val fields = listOf(ItemFields.PRIMARY_IMAGE_ASPECT_RATIO, ItemFields.CHILD_COUNT)
@@ -333,7 +333,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         val fails = java.util.concurrent.atomic.AtomicInteger(0)
         var firstErr: Throwable? = null
         coroutineScope {
-            val spot = async { if (!withSpotlight) emptyList() else runCatching { spotlight(api, uid, prefs, spotFrom) }.getOrDefault(emptyList()) }
+            val spot = async { if (!withSpotlight) emptyList() else runCatching { spotlight(api, uid, prefs, spotFrom, hidden) }.getOrDefault(emptyList()) }
             val jobs = rows.associateWith { k ->
                 async {
                     runCatching {
@@ -386,50 +386,75 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         }
     }
 
-    /**
-     * Spotlight (wie im Web): ein angefangener Film, zwei neue Titel, einer von der Merkliste, der Rest gut bewertet und noch nicht
-     * gesehen – Titel mit Logo bevorzugt. [from] sind die gewählten Quellen; fehlende Plätze füllen die übrigen gewählten. Was gezeigt wurde, ruht einen Tag (vorn steht so jedes Mal etwas anderes).
-     */
-    private suspend fun spotlight(api: ApiClient, uid: UUID, prefs: Prefs, from: Set<String>): List<SpotItem> = coroutineScope {
+    /** „Weiter ansehen“ allein (für den laufenden Abgleich mit anderen Geräten) */
+    suspend fun resumeCards(s: Session): List<MediaCard> = withContext(Dispatchers.IO) {
+        val api = api(s)
+        api.itemsApi.getResumeItems(userId = UUID.fromString(s.userId), limit = 24, fields = listOf(ItemFields.CHAPTERS), mediaTypes = listOf(org.jellyfin.sdk.model.api.MediaType.VIDEO)).content.items.orEmpty().map { wideCard(api, it, own = true) }
+    }
+
+    /** dasselbe fürs Spotlight: Filme und Folgen in der Reihenfolge von „Weiter ansehen“, je Serie nur die letzte Folge */
+    suspend fun resumeSpots(s: Session, hidden: (MediaCard) -> Boolean): List<SpotItem> = withContext(Dispatchers.IO) { resumeSpots(api(s), UUID.fromString(s.userId), hidden) }
+
+    private suspend fun resumeSpots(api: ApiClient, uid: UUID, hidden: (MediaCard) -> Boolean): List<SpotItem> =
+        api.itemsApi.getResumeItems(userId = uid, limit = 16, fields = listOf(ItemFields.GENRES, ItemFields.OVERVIEW), mediaTypes = listOf(org.jellyfin.sdk.model.api.MediaType.VIDEO)).content.items.orEmpty()
+            .filter { !hidden(wideCard(api, it)) }.map { i ->
+                val ep = i.type == BaseItemKind.EPISODE && i.seriesId != null
+                val left = ((i.runTimeTicks ?: 0L) - (i.userData?.playbackPositionTicks ?: 0L)) / 600_000_000L
+                val rest = left.takeIf { it > 0 }?.let { Meta.Text("noch " + dauer(it.toInt())) }
+                val sn = i.parentIndexNumber; val en = i.indexNumber
+                val logoId = if (ep) i.parentLogoItemId else i.id
+                val logoTag = if (ep) i.parentLogoImageTag else i.imageTags?.get(ImageType.LOGO)
+                SpotItem(
+                    id = (if (ep) i.seriesId!! else i.id).toString(),
+                    title = (if (ep) i.seriesName else i.name).orEmpty(),
+                    backdropUrl = backdrop(api, i),
+                    logoUrl = if (logoId != null && logoTag != null) img(api, logoId, ImageType.LOGO, logoTag, 640) else null,
+                    meta = if (ep) listOfNotNull(if (sn != null && en != null) Meta.Text("S$sn:E$en") else null, rest) else spotMeta(i) + listOfNotNull(rest),
+                    genres = if (ep) i.name?.ifBlank { null } else i.genres?.take(3)?.joinToString(" • ")?.ifEmpty { null },
+                    overview = i.overview?.takeIf { it.isNotBlank() },
+                    from = "resume", play = i.id.toString(), pk = i.userData?.playbackPositionTicks,
+                )
+            }.distinctBy { it.id }
+
+    /** Spotlight: [from] sind die gewählten Quellen, die wichtigste zuerst (Verteilung siehe [Spots]). Was gezeigt wurde, ruht einen Tag. */
+    private suspend fun spotlight(api: ApiClient, uid: UUID, prefs: Prefs, from: List<String>, hidden: (MediaCard) -> Boolean): List<SpotItem> = coroutineScope {
         val req = GetItemsRequest(
-            userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), imageTypes = listOf(ImageType.BACKDROP),
+            userId = uid, recursive = true, includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), imageTypes = listOf(ImageType.BACKDROP), isPlayed = false,
             fields = listOf(ItemFields.GENRES, ItemFields.CHILD_COUNT, ItemFields.OVERVIEW), enableImageTypes = listOf(ImageType.BACKDROP, ImageType.LOGO, ImageType.PRIMARY), imageTypeLimit = 1,
             enableTotalRecordCount = false,
         )
-        val resume = async { if ("resume" !in from) emptyList() else runCatching { api.itemsApi.getItems(req.copy(includeItemTypes = listOf(BaseItemKind.MOVIE), filters = listOf(ItemFilter.IS_RESUMABLE), sortBy = listOf(ItemSortBy.DATE_PLAYED), sortOrder = listOf(SortOrder.DESCENDING), limit = 3)).content.items.orEmpty() }.getOrDefault(emptyList()) }
-        val fresh = async { if ("fresh" !in from) emptyList() else runCatching { api.itemsApi.getItems(req.copy(isPlayed = false, sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING), limit = 8)).content.items.orEmpty() }.getOrDefault(emptyList()) }
-        val liked = async { if ("liked" !in from) emptyList() else runCatching { api.itemsApi.getItems(req.copy(isPlayed = false, filters = listOf(ItemFilter.LIKES), sortBy = listOf(ItemSortBy.RANDOM), limit = 6)).content.items.orEmpty() }.getOrDefault(emptyList()) }
-        val rated = async { if ("rated" !in from) emptyList() else runCatching { api.itemsApi.getItems(req.copy(isPlayed = false, minCommunityRating = 7.0, sortBy = listOf(ItemSortBy.RANDOM), limit = 30)).content.items.orEmpty() }.getOrDefault(emptyList()) }
+        val pools = from.associateWith { k ->
+            async {
+                runCatching {
+                    if (k == "resume") resumeSpots(api, uid, hidden)
+                    else api.itemsApi.getItems(when (k) {
+                        "fresh" -> req.copy(sortBy = listOf(ItemSortBy.DATE_CREATED), sortOrder = listOf(SortOrder.DESCENDING), limit = 12)
+                        "liked" -> req.copy(filters = listOf(ItemFilter.LIKES), sortBy = listOf(ItemSortBy.RANDOM), limit = 12)
+                        else -> req.copy(minCommunityRating = 7.0, sortBy = listOf(ItemSortBy.RANDOM), limit = 30)
+                    }).content.items.orEmpty().map { i ->
+                        SpotItem(
+                            id = i.id.toString(),
+                            title = i.name.orEmpty(),
+                            backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
+                            logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
+                            meta = spotMeta(i),
+                            genres = i.genres?.take(3)?.joinToString(" • ")?.ifEmpty { null },
+                            overview = i.overview?.takeIf { it.isNotBlank() },
+                            from = k,
+                        )
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }.mapValues { it.value.await() }
         val now = System.currentTimeMillis()
         val hist = runCatching { org.json.JSONObject(prefs.getString("rs-spot-hist@$uid", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
-        fun rested(i: BaseItemDto) = now - hist.optLong(i.id.toString(), 0L) > 24 * 3600_000L
-        val logo = { i: BaseItemDto -> i.imageTags?.containsKey(ImageType.LOGO) == true }
-        val out = LinkedHashMap<UUID, BaseItemDto>()
-        fun take(list: List<BaseItemDto>, n: Int) {
-            list.sortedByDescending { (if (logo(it)) 2 else 0) + (if (rested(it)) 1 else 0) }.filter { it.id !in out && !it.backdropImageTags.isNullOrEmpty() }.take(n).forEach { out[it.id] = it }
-        }
-        take(resume.await().filter { rested(it) }, 1)
-        take(fresh.await().filter { rested(it) }, 2)
-        take(liked.await().filter { rested(it) }, 1)
-        take(rated.await(), 6 - out.size)
-        if (out.size < 6) take(fresh.await() + liked.await() + resume.await(), 6 - out.size)
-        val picked = out.values.toList().take(6)
-        picked.forEach { hist.put(it.id.toString(), now) }
+        val picked = Spots.pick(from, pools) { now - hist.optLong(it, 0L) > 24 * 3600_000L }
+        picked.forEach { hist.put(it.id, now) }
         // Gemerktes ausdünnen (nur die letzten Tage)
         val keys = hist.keys().asSequence().toList()
         keys.forEach { k -> if (now - hist.optLong(k) > 7 * 24 * 3600_000L) hist.remove(k) }
         prefs.edit().putString("rs-spot-hist@$uid", hist.toString()).apply()
-        picked.map { i ->
-            SpotItem(
-                id = i.id.toString(),
-                title = i.name.orEmpty(),
-                backdropUrl = i.backdropImageTags?.firstOrNull()?.let { img(api, i.id, ImageType.BACKDROP, it, 1280) },
-                logoUrl = i.imageTags?.get(ImageType.LOGO)?.let { img(api, i.id, ImageType.LOGO, it, 640) },
-                meta = spotMeta(i),
-                genres = i.genres?.take(3)?.joinToString(" • ")?.ifEmpty { null },
-                overview = i.overview?.takeIf { it.isNotBlank() },
-            )
-        }
+        picked
     }
 
     /** Spotlight-Angaben in der Reihenfolge des Web: ★ · Kritiker · Jahr (Filme) · Freigabe · Staffeln bzw. Jahr (Serien) */
@@ -591,7 +616,10 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                     sortOrder = listOf(SortOrder.ASCENDING), enableTotalRecordCount = false,
                 )).content.items.orEmpty()
             }.getOrDefault(emptyList()) else null
-            val start = nx?.seasonId?.let { sid -> ss.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 } ?: 0
+            val start = nx?.seasonId?.let { sid -> ss.indexOfFirst { it.id == sid } }?.takeIf { it >= 0 }
+                // „Als Nächstes“ leer (z. B. Staffelende gesehen, davor noch etwas offen): erste offene Staffel, nicht die Specials davor
+                ?: ss.indexOfFirst { (it.indexNumber ?: 1) > 0 && (it.userData?.unplayedItemCount ?: 0) > 0 }.takeIf { it >= 0 }
+                ?: ss.indexOfFirst { (it.indexNumber ?: 1) > 0 }.coerceAtLeast(0)
             // Bild: eigenes, sonst das der Serie (Folgen)
             val bdId = if (i.backdropImageTags.isNullOrEmpty()) i.parentBackdropItemId else i.id
             val bdTag = i.backdropImageTags?.firstOrNull() ?: i.parentBackdropImageTags?.firstOrNull()

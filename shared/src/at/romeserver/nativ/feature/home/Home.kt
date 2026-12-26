@@ -130,6 +130,44 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 
     private fun rows(): List<String> = graph.homeRows.value
 
+    /** aus „Weiter ansehen“ entfernt – dann gehört es auch nicht ins Spotlight */
+    private fun gone(c: at.romeserver.nativ.data.MediaCard) = graph.hide.hidden(graph.hide.state.value, "resume", c)
+
+    /** Quellen des Spotlights, wenn „Weiter ansehen“ darin mitlaufen soll (sonst leer) */
+    private fun liveFrom(): List<String> = graph.look.look.value.let { if (it.live) it.spotFrom else emptyList() }
+
+    private fun mark(c: at.romeserver.nativ.data.MediaCard) = c.id to c.pk
+    /** zuletzt gesehener Stand von „Weiter ansehen“ (Titel und Stelle) */
+    private var sig: List<Pair<String, Long?>>? = null
+
+    /**
+     * Läuft auf einem anderen Gerät etwas? Eine kleine Abfrage; hat sich nur die Stelle verschoben, wandert der Balken, kam etwas dazu
+     * oder ist fertig, holen auch „Als Nächstes“ und das Spotlight nach.
+     */
+    suspend fun live() {
+        if (!graph.look.look.value.live || loadedAt == 0L || _state.value.error != null || loadJob?.isActive == true) return
+        val s = graph.sessions.session.value ?: return
+        val cards = runCatching { graph.repo.resumeCards(s) }.getOrNull() ?: return
+        val now = cards.map(::mark); val old = sig
+        if (now == old) return
+        sig = now
+        // Vorbereitetes kennt noch die alte Stelle – „Fortsetzen“ begänne sonst am falschen Punkt
+        (now - old.orEmpty().toSet()).forEach { (id, _) -> graph.playWarm.forget(id); graph.preload.forget(id) }
+        if (old != null && old.map { it.first } == now.map { it.first }) {
+            _state.value = _state.value.let { st -> st.copy(sections = st.sections.map { if (it.key == "resume") it.copy(cards = cards) else it }) }
+            spots(s)
+        } else { liveAt = 0; refresh() }
+    }
+
+    /** Angefangenes im Spotlight auf den neuen Stand bringen; der Rest bleibt stehen */
+    private suspend fun spots(s: at.romeserver.nativ.data.Session) {
+        val from = liveFrom()
+        if ("resume" !in from || _state.value.spotlight.isEmpty()) return
+        val fresh = runCatching { graph.repo.resumeSpots(s, ::gone) }.getOrNull() ?: return
+        val n = at.romeserver.nativ.data.Spots.weave(_state.value.spotlight, fresh, from)
+        if (n != _state.value.spotlight) _state.value = _state.value.copy(spotlight = n)
+    }
+
     /**
      * Reihen geändert (Blatt „Startseite anpassen“): vorhandene Reihen sofort umordnen bzw. weglassen – nichts lädt neu,
      * nichts springt; neu eingeschaltete still nachholen und an ihrem Platz einsetzen.
@@ -156,7 +194,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     fun newSpotlight() {
         val s = graph.sessions.session.value ?: return
         viewModelScope.launch {
-            runCatching { graph.repo.home(s, emptyList(), graph.prefs, spotFrom = graph.look.look.value.spotFrom) }
+            runCatching { graph.repo.home(s, emptyList(), graph.prefs, spotFrom = graph.look.look.value.spotFrom, hidden = ::gone) }
                 .onSuccess { if (it.spotlight.isNotEmpty()) _state.value = _state.value.copy(spotlight = it.spotlight) }
         }
     }
@@ -185,14 +223,15 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
             val first = _state.value.sections.isEmpty()
             val part: ((at.romeserver.nativ.data.HomeData) -> Unit)? =
                 if (cache != null && first) { d -> _state.value = _state.value.copy(spotlight = d.spotlight, sections = d.sections, loading = false, error = null) } else null
-            runCatching { graph.repo.home(s, rows(), graph.prefs, spotFrom = graph.look.look.value.spotFrom, onPart = part) }
+            runCatching { graph.repo.home(s, rows(), graph.prefs, spotFrom = graph.look.look.value.spotFrom, hidden = ::gone, onPart = part) }
                 .onSuccess {
                     quick.cancel()
                     val again = loadedAt > 0
                     loadedAt = System.currentTimeMillis(); liveAt = loadedAt
                     // gemerkt wird immer das Frische (das nächste Öffnen zeigt so neue Zufallsreihen); gezeigt nur, was nicht springt
                     cache?.let { c -> graph.scope.launch { c.write(s, it) } }
-                    val show = if ((keep && !first) || (cache != null && !first && !again)) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it) else it
+                    val show = if ((keep && !first) || (cache != null && !first && !again)) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it, liveFrom()) else it
+                    sig = it.sections.firstOrNull { x -> x.key == "resume" }?.cards?.map(::mark)
                     _state.value = HomeState(spotlight = show.spotlight, sections = show.sections, loading = false)
                     graph.serverDown.value = false
                 }
@@ -229,6 +268,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         val live = keys.filter { it in setOf("resume", "nextup", "watchlist") }
         liveAt = now
         if (keys.any { k -> k !in live && k !in shown && k !in setOf("imdb", "genres") }) { load(); return }
+        viewModelScope.launch { spots(s) }
         if (live.isEmpty()) return
         viewModelScope.launch {
             runCatching { graph.repo.home(s, live, graph.prefs, withSpotlight = false) }.onSuccess { fresh ->
@@ -236,6 +276,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
                 val cur = _state.value.sections
                 val merged = keys.mapNotNull { k -> if (k in live) by[k] else cur.firstOrNull { it.key == k } }
                 if (merged != cur) _state.value = _state.value.copy(sections = merged)
+                by["resume"]?.let { sig = it.cards.map(::mark) }
             }
         }
     }
@@ -250,8 +291,22 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val raw by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refresh(); graph.settingsSync.pull(force = false) }
     val lookNow by graph.look.look.collectAsStateWithLifecycle()
-    var spotSeen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(lookNow.spotFrom.sorted().joinToString()) }
-    LaunchedEffect(lookNow.spotFrom) { val n = lookNow.spotFrom.sorted().joinToString(); if (n != spotSeen) { spotSeen = n; vm.newSpotlight() } }
+    // solange die Startseite zu sehen ist: alle 20 s nachsehen, ob am anderen Gerät weitergeschaut wurde; aus dem Hintergrund zurück sofort
+    val shownBy = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(shownBy, lookNow.live) {
+        if (lookNow.live) shownBy.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            vm.refresh(); graph.hide.pull()
+            var k = 0
+            while (true) {
+                kotlinx.coroutines.delay(20_000)
+                vm.live()
+                if (++k % 3 == 0) graph.hide.pull()
+                graph.settingsSync.pull(force = false)
+            }
+        }
+    }
+    var spotSeen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(lookNow.spotFrom.joinToString()) }
+    LaunchedEffect(lookNow.spotFrom) { val n = lookNow.spotFrom.joinToString(); if (n != spotSeen) { spotSeen = n; vm.newSpotlight() } }
     val rowsNow by graph.homeRows.collectAsStateWithLifecycle()
     var rowsSeen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(rowsNow) }
     LaunchedEffect(rowsNow) { if (rowsNow != rowsSeen) { rowsSeen = rowsNow; vm.applyRows() } }
@@ -338,7 +393,8 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val shown = androidx.compose.runtime.remember(st, hidden) {
         st.copy(sections = st.sections.map { sec ->
             if (sec.key == "resume" || sec.key == "nextup") sec.copy(cards = sec.cards.filterNot { graph.hide.hidden(hidden, sec.key, it) }) else sec
-        }.filter { it.cards.isNotEmpty() || (it.key != "resume" && it.key != "nextup") })
+        }.filter { it.cards.isNotEmpty() || (it.key != "resume" && it.key != "nextup") },
+            spotlight = st.spotlight.filterNot { x -> x.from == "resume" && graph.hide.hidden(hidden, "resume", at.romeserver.nativ.data.MediaCard(x.play ?: x.id, x.title, pk = x.pk)) })
     }
     val menu = at.romeserver.nativ.design.LocalCardMenu.current
     val toast = at.romeserver.nativ.design.LocalToast.current
@@ -358,15 +414,16 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
                 card.seriesId?.let { sid -> add(at.romeserver.nativ.design.MenuAction("Zur Serie", Icons.Rounded.Tv) { open(Route.Detail(sid, card.title, null, null)) }) }
                 // Gesehen nur für Folgen und Filme – eine ganze Serie markiert man bewusst auf ihrer Seite
                 if (card.kind == at.romeserver.nativ.data.Kind.EPISODE || card.kind == at.romeserver.nativ.data.Kind.MOVIE) {
-                    add(at.romeserver.nativ.design.MenuAction(if (card.played) "Als ungesehen markieren" else "Als gesehen markieren", Icons.Rounded.Check) {
-                        val s = graph.sessions.session.value ?: return@MenuAction
+                    fun mark(v: Boolean) {
+                        val s = graph.sessions.session.value ?: return
                         scope.launch {
-                            val ok = runCatching { graph.repo.setPlayed(s, card.id, !card.played) }.isSuccess
-                            graph.preload.forget(card.id)
+                            val ok = runCatching { graph.repo.setPlayed(s, card.id, v) }.isSuccess
+                            graph.preload.forget(card.id); graph.playWarm.forget(card.id)
                             if (ok) vm.load()
-                            toast(at.romeserver.nativ.design.Toast(if (!ok) "Konnte nicht gespeichert werden" else if (card.played) "Als ungesehen markiert" else "Als gesehen markiert"))
+                            toast(at.romeserver.nativ.design.Toast(if (!ok) "Konnte nicht gespeichert werden" else if (v) "Als gesehen markiert" else "Als ungesehen markiert"))
                         }
-                    })
+                    }
+                    addAll(at.romeserver.nativ.design.seenActions(card.played, card.progress != null, ::mark))
                 }
                 if (key == "resume" || key == "nextup") add(at.romeserver.nativ.design.MenuAction("Aus „$name“ entfernen", Icons.Rounded.RemoveCircleOutline, danger = true) {
                     graph.hide.hide(key, card)
@@ -377,7 +434,7 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onSpot = { open(Route.Detail(it.id, it.title, null, it.backdropUrl, it.logoUrl)) },
         onRetry = retry,
         onLogout = { open(Route.Settings) },
-        onSpotPlay = { open(Route.Player(it.id)) },
+        onSpotPlay = { open(Route.Player(it.play ?: it.id)) },
         avatarUrl = avatar,
         onPlay = { open(Route.Player(it.id)) },
         onLibrary = { open(Route.Library(it.id, it.title)) },

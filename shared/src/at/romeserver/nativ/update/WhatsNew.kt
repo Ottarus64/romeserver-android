@@ -70,7 +70,7 @@ object WhatsNew {
 
     private val search = Feature(Icons.Rounded.Search, 210, "Suche komplett neu", "Treffer stehen in Reihen mit großen Postern. Alles erscheint ruhig und bleibt an seinem Platz.")
     private val requests = Feature(Icons.Rounded.AddCircle, 155, "Anfragen, die sofort da sind", "Jede Seite öffnet sich sofort. Dazu Empfehlungen für dich und der Weg jeder Anfrage bis zum fertigen Film.")
-    private val resume = Feature(Icons.Rounded.PlayCircle, 20, "Weiter ansehen mit Filmbild", "Angefangene Filme zeigen ein Bild nahe deiner Stelle, wenn der Server Kapitelbilder hat. Was ins Spotlight kommt, bestimmst du.")
+    private val resume = Feature(Icons.Rounded.PlayCircle, 20, "Weiter ansehen, wo du gerade bist", "Am Handy angefangen, kurz darauf am PC bereit, auch im Spotlight. Was dort zuerst kommt, bestimmst du.")
     private val admin = Feature(Icons.Rounded.Dns, 222, "Für Verwalter", "Benutzer, Bibliotheken, Aufgaben und Plugins direkt in der App. Titel, Texte und Bilder lassen sich bearbeiten.")
 
     val android = listOf(
@@ -91,6 +91,8 @@ object WhatsNew {
     )
 
     private val fixesBoth = listOf(
+        "Angefangene Folgen lassen sich auch als ungesehen markieren (gedrückt halten)",
+        "Angefangene Filme zeigen ein Bild nahe deiner Stelle, wenn der Server Kapitelbilder hat",
         "Von der Filmseite zu Seerr springen Bild und Poster nicht mehr",
         "Die Empfehlungen bei den Anfragen wechseln nicht mehr, während du etwas anfragst",
         "Untertitel sind weicher statt grellweiß, die Helligkeit ist einstellbar",

@@ -401,13 +401,15 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         _state.value.detail?.seasons?.getOrNull(_state.value.season)?.let { loadSeason(it.id) }
     }
 
-    /** eine Folge gesehen/ungesehen (Menü beim langen Drücken) */
-    fun toggleEpisode(e: EpisodeCard) {
+    /** eine Folge gesehen/ungesehen (Menü beim langen Drücken); die angefangene Stelle ist danach weg */
+    fun markEpisode(e: EpisodeCard, v: Boolean) {
         val s = graph.sessions.session.value ?: return
-        val v = !e.played
-        setEpisodes({ it.id == e.id }, v)
+        fun put(n: EpisodeCard) { _state.value = _state.value.copy(episodes = _state.value.episodes.mapValues { (_, eps) -> eps.map { if (it.id == e.id) n else it } }) }
+        graph.preload.forget(id)
+        put(e.copy(played = v, progress = null))
         viewModelScope.launch {
-            runCatching { graph.repo.setPlayed(s, e.id, v) }.onFailure { setEpisodes({ it.id == e.id }, !v) }
+            runCatching { graph.repo.setPlayed(s, e.id, v) }.onFailure { put(e) }
+            graph.playWarm.forget(e.id); graph.playWarm.forget(id)
             refreshIfOld()
         }
     }
@@ -513,8 +515,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val epLong: (EpisodeCard) -> Unit = { e ->
         cardMenu(at.romeserver.nativ.design.CardMenu(
             e.title, e.label.ifEmpty { null }, e.imageUrl,
-            listOf(
-                at.romeserver.nativ.design.MenuAction(if (e.played) "Als ungesehen markieren" else "Als gesehen markieren", Icons.Rounded.Check) { vm.toggleEpisode(e) },
+            at.romeserver.nativ.design.seenActions(e.played, e.progress != null) { vm.markEpisode(e, it) } + listOf(
                 at.romeserver.nativ.design.MenuAction("Bis hierher als gesehen markieren", Icons.Rounded.DoneAll) { vm.markUpTo(e, toast) },
             ),
         ))

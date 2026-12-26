@@ -19,8 +19,14 @@ enum class MoodMode(val label: String, val hint: String) {
     UEBERALL("Überall", "Die ganze App in der Farbe des zuletzt besuchten Titels"),
 }
 
-data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: Set<String> = SPOT.toSet()) {
-    companion object { val SPOT = listOf("fresh", "liked", "resume", "rated") }
+data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: List<String> = SPOT, /** „Weiter ansehen“ laufend mit den anderen Geräten abgleichen (nur dieses Gerät) */ val live: Boolean = true, /** Einstellungen mit dem Konto abgleichen (nur dieses Gerät) */ val share: Boolean = true) {
+    companion object {
+        /** Quellen des Spotlights in der Reihenfolge der Vorgabe */
+        val SPOT = listOf("resume", "fresh", "liked", "rated")
+
+        /** gewählte Quellen in der gewünschten Reihenfolge; was darin fehlt, kommt hinten nach */
+        fun ordered(chosen: Collection<String>, order: List<String>): List<String> = (order + SPOT).distinct().filter { it in chosen && it in SPOT }
+    }
 }
 
 /** Aussehen: gewählte Akzentfarbe, Hintergrund, Farbstimmung – und die Stimmungsfarben der Titel (gemerkt im Gerät) */
@@ -36,7 +42,10 @@ class Look(private val platform: Platform) {
             mood = runCatching { MoodMode.valueOf(prefs.getString("mood", null) ?: "ADAPTIV") }.getOrDefault(MoodMode.ADAPTIV),
             spotAuto = prefs.getBoolean("spot-auto", true),
             zoom = prefs.getInt("zoom", 100),
-            spotFrom = prefs.getString("spot-from", null)?.split(',')?.filter { it in LookPrefs.SPOT }?.toSet()?.ifEmpty { null } ?: LookPrefs().spotFrom,
+            // „spot-order“ gibt es erst seit 3.1.1 – vorher hatte die Reihenfolge keine Bedeutung
+            spotFrom = prefs.getString("spot-from", null)?.split(',')?.let { LookPrefs.ordered(it, prefs.getString("spot-order", null)?.split(',').orEmpty()) }?.ifEmpty { null } ?: LookPrefs.SPOT,
+            live = prefs.getBoolean("live", true),
+            share = prefs.getBoolean("share", true),
         ),
     )
     val look: StateFlow<LookPrefs> = _prefs
@@ -48,7 +57,7 @@ class Look(private val platform: Platform) {
     fun set(p: LookPrefs) {
         val old = _prefs.value
         _prefs.value = p
-        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); putString("spot-from", p.spotFrom.joinToString(",")) }
+        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); p.spotFrom.joinToString(",").let { putString("spot-from", it); putString("spot-order", it) }; putBoolean("live", p.live); putBoolean("share", p.share) }
         // neue Akzentfarbe gewählt: die gemerkte Titelfarbe weicht (wie im Web – erst der nächste Titel färbt wieder um)
         if (p.accent != old.accent || p.mood != MoodMode.UEBERALL) setGlobal(null)
     }

@@ -61,7 +61,7 @@ class SettingsSync(private val graph: AppGraph) {
     private fun values(): Map<String, String> {
         val l = graph.look.look.value; val p = graph.play.value; val g = graph.lang.state.value
         return mapOf(
-            "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","),
+            "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","),
             "rows" to graph.homeRows.value.joinToString(","),
             "intro" to p.introFor.name, "next" to "${p.autoNext}", "unseen" to "${p.shuffleUnseen}", "playerMood" to "${p.playerMood}",
             "skipIntro" to p.skipIntro.name, "skipOutro" to p.skipOutro.name, "back" to "${p.backMs}", "fwd" to "${p.fwdMs}",
@@ -77,7 +77,8 @@ class SettingsSync(private val graph: AppGraph) {
         val l = graph.look.look.value
         val l2 = l.copy(
             accent = m["accent"] ?: l.accent, ground = m["ground"] ?: l.ground, mood = pick("mood", l.mood), spotAuto = on("spotAuto", l.spotAuto),
-            spotFrom = m["spotFrom"]?.split(',')?.filter { it in LookPrefs.SPOT }?.toSet()?.ifEmpty { null } ?: l.spotFrom,
+            // Auswahl und Reihenfolge getrennt: Apps vor 3.1.1 kennen nur die Auswahl
+            spotFrom = LookPrefs.ordered(m["spotFrom"]?.split(',') ?: l.spotFrom, m["spotOrder"]?.split(',') ?: l.spotFrom).ifEmpty { l.spotFrom },
         )
         if (l2 != l) graph.look.set(l2)
         val p = graph.play.value
@@ -106,6 +107,8 @@ class SettingsSync(private val graph: AppGraph) {
         val known = stamp(cur, if (owner == null) null else if (owner == s.userId) stored("stand") else cur.mapValues { SyncValue(it.value) }, DEFAULTS, at)
         // gleich merken: fällt das Netz jetzt aus, geht die Änderung beim nächsten Mal mit
         prefs.edit { putString("wer", s.userId); putString("stand", graph.rs.json.encodeToString(known)) }
+        // abgeschaltet: nichts holen, nichts senden – die Zeitpunkte oben laufen mit, damit beim Einschalten die jüngste Änderung gilt
+        if (!graph.look.look.value.share) return@withLock
         runCatching {
             val cloud = graph.accountStore.read(s, KEY)?.let { graph.rs.json.decodeFromString<Map<String, SyncValue>>(it) }.orEmpty()
             val m = merge(known, cloud)
@@ -126,7 +129,7 @@ class SettingsSync(private val graph: AppGraph) {
         private val DEFAULTS: Map<String, String> by lazy {
             val l = LookPrefs(); val p = PlaySettings()
             mapOf(
-                "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","),
+                "accent" to l.accent, "ground" to l.ground, "mood" to l.mood.name, "spotAuto" to "${l.spotAuto}", "spotFrom" to l.spotFrom.sorted().joinToString(","), "spotOrder" to l.spotFrom.joinToString(","),
                 "rows" to JellyfinRepo.DEFAULT.joinToString(","),
                 "intro" to p.introFor.name, "next" to "${p.autoNext}", "unseen" to "${p.shuffleUnseen}", "playerMood" to "${p.playerMood}",
                 "skipIntro" to p.skipIntro.name, "skipOutro" to p.skipOutro.name, "back" to "${p.backMs}", "fwd" to "${p.fwdMs}",

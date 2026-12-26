@@ -88,6 +88,13 @@ fun Spotlight(
     if (Rs.layout.wide) { WideSpotlight(items, height, onOpen, onPlay, modifier, action, actionLabel, warm, onSettle, label); return }
     val n = items.size
     val pager = rememberPagerState(initialPage = if (n > 1) (LOOP / 2) - (LOOP / 2) % n else 0) { if (n > 1) LOOP else 1 }
+    // Ändert sich die Liste (am anderen Gerät weitergeschaut), bleibt der gezeigte Titel stehen: Seite → Titel neu verankern
+    val last = remember { arrayOfNulls<String>(1) }
+    val anchor = remember(items.map { it.id }) {
+        val p = pager.currentPage
+        items.indexOfFirst { it.id == last[0] }.let { i -> (if (i >= 0) i else p % n) - p }
+    }
+    fun at(page: Int) = Math.floorMod(page + anchor, n)
     val bg = Rs.colors.bg
     // von selbst weiter (abschaltbar: Einstellungen → Aussehen)
     val auto = at.romeserver.nativ.design.LocalAutoPlay.current && LocalSpotAuto.current
@@ -104,7 +111,8 @@ fun Spotlight(
     val pos by remember { derivedStateOf { pager.currentPage + pager.currentPageOffsetFraction } }
     val near = pos.roundToInt()
     val off = pos - near
-    val cur = items[((near % n) + n) % n]
+    val cur = items[at(near)]
+    androidx.compose.runtime.SideEffect { last[0] = cur.id }
     // Fortschritt bis zum nächsten Bild (füllt den aktiven Punkt): läuft nur, solange niemand wischt
     val prog = remember { androidx.compose.animation.core.Animatable(if (auto) 0f else 0.4f) }
     if (auto) LaunchedEffect(pager.settledPage, pager.isScrollInProgress) {
@@ -115,17 +123,17 @@ fun Spotlight(
     val pre = at.romeserver.nativ.design.LocalPrefetch.current
     val playWarm = LocalPlayWarm.current
     if (onSettle != null) LaunchedEffect(cur.id) { delay(1_200); onSettle(cur) }
-    if (warm) LaunchedEffect(cur.id) {
+    if (warm) LaunchedEffect(cur.id, cur.play) {
         delay(1_200)
         pre(at.romeserver.nativ.data.MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))
         // bleibt man länger auf dem Titel, auch das Abspielen vorbereiten (Knopf ▶ startet dann sofort)
         delay(1_800)
-        playWarm(cur.id)
+        playWarm(cur.play ?: cur.id)
     }
 
     Box(modifier.fillMaxWidth().height(height)) {
         HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
-            val it = items[page % n]
+            val it = items[at(page)]
             RsImage(it.backdropUrl, Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null) { onOpen(it) })
         }
         // läuft unten in den Hintergrund aus; oben leicht abgedunkelt für Uhrzeit und Symbole
@@ -174,7 +182,7 @@ fun Spotlight(
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).padding(start = 18.dp, end = 18.dp, bottom = 8.dp)) {
             SpotRound(Modifier.align(Alignment.CenterStart), 44.dp, Color.Black.copy(alpha = 0.32f)) { onOpen(cur) }
             // ohne Wechsel von selbst: aktiver Punkt einfach voll (kein Balken, der nie ankommt)
-            Dots(n, pos, if (LocalSpotAuto.current) prog.value else 1f, Modifier.align(Alignment.Center))
+            Dots(n, pos + anchor, if (LocalSpotAuto.current) prog.value else 1f, Modifier.align(Alignment.Center))
             SpotPlay(Modifier.align(Alignment.CenterEnd), action, actionLabel) { onPlay(cur) }
         }
     }

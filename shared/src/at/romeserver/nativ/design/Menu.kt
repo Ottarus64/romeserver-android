@@ -1,5 +1,7 @@
 package at.romeserver.nativ.design
 
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -88,4 +90,10 @@ fun ToastBar(t: Toast, modifier: Modifier = Modifier, onAction: () -> Unit) {
             }
         }
     }
+}
+
+/** gesehen/ungesehen im Menü; Angefangenes bekommt beides – „ungesehen“ setzt es ganz zurück */
+fun seenActions(played: Boolean, begun: Boolean, mark: (Boolean) -> Unit): List<MenuAction> = buildList {
+    if (!played) add(MenuAction("Als gesehen markieren", androidx.compose.material.icons.Icons.Rounded.Check) { mark(true) })
+    if (played || begun) add(MenuAction("Als ungesehen markieren", androidx.compose.material.icons.Icons.Rounded.RemoveDone) { mark(false) })
 }

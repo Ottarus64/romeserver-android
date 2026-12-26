@@ -146,9 +146,12 @@ internal fun WideSpotlight(
 ) {
     val n = items.size
     var saved by rememberSaveable { mutableIntStateOf(0) }
-    val st = remember(items.map { it.id }) { SpotStage(n, saved % n) }
+    // Ändert sich die Liste (am anderen Gerät weitergeschaut), bleibt der gezeigte Titel stehen
+    val last = remember { arrayOfNulls<String>(1) }
+    val st = remember(items.map { it.id }) { SpotStage(n, items.indexOfFirst { it.id == last[0] }.let { if (it >= 0) it else saved % n }) }
     val auto = LocalAutoPlay.current && LocalSpotAuto.current
     val cur = items[st.cur]
+    androidx.compose.runtime.SideEffect { last[0] = cur.id }
     // Balken im aktiven Punkt: zehnmal je Sekunde reicht (gut einen drittel Bildpunkt je Schritt), dazwischen ruht die Seite
     var prog by remember { mutableFloatStateOf(if (auto) 0f else 1f) }
     if (n > 1) {
@@ -168,7 +171,7 @@ internal fun WideSpotlight(
         if (!warm) return@LaunchedEffect
         pre(MediaCard(id = cur.id, title = cur.title, backdropUrl = cur.backdropUrl, logoUrl = cur.logoUrl))
         delay(1_800)
-        playWarm(cur.id)
+        playWarm(cur.play ?: cur.id)
     }
 
     val bg = Rs.colors.bg

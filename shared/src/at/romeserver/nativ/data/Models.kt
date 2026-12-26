@@ -62,6 +62,12 @@ data class SpotItem(
     val genres: String?,
     /** Inhalt (nur das breite Startbild am Rechner zeigt ihn) */
     val overview: String? = null,
+    /** aus welcher Quelle es kommt (siehe [LookPrefs.SPOT]) */
+    val from: String? = null,
+    /** was „Abspielen“ startet, wenn es nicht der Titel selbst ist (angefangene Folge einer Serie) */
+    val play: String? = null,
+    /** Wiedergabestelle (Ticks) – für „aus Weiter ansehen entfernt“ */
+    val pk: Long? = null,
 )
 
 enum class Kind { MOVIE, SERIES, EPISODE, OTHER }

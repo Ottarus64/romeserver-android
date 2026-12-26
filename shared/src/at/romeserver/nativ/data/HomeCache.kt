@@ -32,12 +32,13 @@ class HomeCache(platform: Platform) {
 
         /**
          * Frisches in das Gezeigte einsetzen, ohne dass etwas sichtbar springt: Reihen mit Zufall behalten ihre Karten bis zum
-         * nächsten Start, ebenso das Spotlight – alles andere (Weiter ansehen, Neues …) wird ersetzt.
+         * nächsten Start, ebenso das Spotlight – alles andere (Weiter ansehen, Neues …) wird ersetzt. Mit [from] (Quellen des
+         * Spotlights) kommt auch dort das Angefangene auf den neuen Stand.
          */
-        fun merge(shown: HomeData, fresh: HomeData): HomeData {
+        fun merge(shown: HomeData, fresh: HomeData, from: List<String> = emptyList()): HomeData {
             val old = shown.sections.associateBy { it.key }
             return HomeData(
-                spotlight = shown.spotlight.ifEmpty { fresh.spotlight },
+                spotlight = if (shown.spotlight.isEmpty()) fresh.spotlight else Spots.weave(shown.spotlight, fresh.spotlight.filter { it.from == "resume" }, from),
                 sections = fresh.sections.map { n -> if (n.key in RANDOM) old[n.key] ?: n else n },
             )
         }
@@ -52,7 +53,7 @@ class HomeCache(platform: Platform) {
             if (o.optInt("v") != VERSION) return null
             return HomeData(
                 spotlight = o.getJSONArray("spot").objects().map { i ->
-                    SpotItem(i.getString("id"), i.getString("t"), i.str("b"), i.str("l"), i.getJSONArray("m").objects().mapNotNull(::meta), i.str("g"), i.str("o"))
+                    SpotItem(i.getString("id"), i.getString("t"), i.str("b"), i.str("l"), i.getJSONArray("m").objects().mapNotNull(::meta), i.str("g"), i.str("o"), i.str("f"), i.str("pl"), if (i.has("pk")) i.getLong("pk") else null)
                 },
                 sections = o.getJSONArray("rows").objects().map { r ->
                     HomeSection(r.getString("k"), r.getString("t"), CardStyle.valueOf(r.getString("s")), r.getJSONArray("c").objects().map(::card), r.str("cap"), r.str("more"))
@@ -64,7 +65,7 @@ class HomeCache(platform: Platform) {
         private fun JSONObject.str(k: String): String? = if (isNull(k)) null else getString(k)
 
         private fun spot(i: SpotItem) = JSONObject().put("id", i.id).put("t", i.title).putOpt("b", i.backdropUrl).putOpt("l", i.logoUrl)
-            .putOpt("g", i.genres).putOpt("o", i.overview)
+            .putOpt("g", i.genres).putOpt("o", i.overview).putOpt("f", i.from).putOpt("pl", i.play).putOpt("pk", i.pk)
             .put("m", JSONArray().apply {
                 i.meta.forEach { m ->
                     put(when (m) {

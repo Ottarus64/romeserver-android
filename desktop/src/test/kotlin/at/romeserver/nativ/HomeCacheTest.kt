@@ -9,7 +9,7 @@ import org.junit.Test
 class HomeCacheTest {
     private val card = MediaCard("1", "Severance", "S2:E2 · „Zitat“", "http://x/1?a=b&c=d", 0.4f, false, Kind.EPISODE, 3, true, "b", "l", 123456789012L, "s1")
     private val data = HomeData(
-        listOf(SpotItem("9", "Dune", "b", null, listOf(Meta.Stars(8.2f), Meta.Critics(92), Meta.Text("2024"), Meta.Badge("12")), "Drama", "Text\nmit Umbruch")),
+        listOf(SpotItem("9", "Dune", "b", null, listOf(Meta.Stars(8.2f), Meta.Critics(92), Meta.Text("2024"), Meta.Badge("12")), "Drama", "Text\nmit Umbruch", "resume", "e7", 123456789012L)),
         listOf(HomeSection("resume", "Weiter ansehen", CardStyle.WIDE, listOf(card, MediaCard("2", "Leer")), "cap", "merkliste"), HomeSection("random", "Zufällig", CardStyle.POSTER, listOf(card))),
     )
 

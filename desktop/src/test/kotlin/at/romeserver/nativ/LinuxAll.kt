@@ -84,7 +84,7 @@ class LinuxAll : DesktopShots() {
     }
 
     @Test fun settingsLookAll() = shot("m17b-einstellungen-aussehen-ganz", h = 2300) {
-        SettingsContent(LookPrefs(spotFrom = setOf("fresh", "liked")), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen")
+        SettingsContent(LookPrefs(spotFrom = listOf("liked", "fresh")), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen")
     }
 
     /** fertig geschaut: „Neu starten“ statt „Fortsetzen“ */
