@@ -369,8 +369,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 it.findViewWithTag<android.view.View>("rs-dim")?.alpha = if (pip) 0f else videoDim
                 // Untertitel-Stil aus den Einstellungen: Größe und Hintergrund (Schatten bleibt für Lesbarkeit)
                 val bgA = (pp.subBg * 255 / 100).coerceIn(0, 255)
-                // Untertitel weiß; beim Hellerwischen im selben Maß gedämpft wie die Bedienung (bleiben gleich hell, wie bisher)
-                val g = (255 * uiDim).roundToInt().coerceIn(0, 255)
+                // Untertitel in der gewählten Helligkeit; beim Hellerwischen im selben Maß gedämpft wie die Bedienung (bleiben gleich hell, wie bisher)
+                val g = (255 * uiDim * pp.subLight / 100f).roundToInt().coerceIn(0, 255)
                 it.subtitleView?.setStyle(
                     CaptionStyleCompat(
                         android.graphics.Color.rgb(g, g, g), android.graphics.Color.argb(bgA, 0, 0, 0), android.graphics.Color.TRANSPARENT,

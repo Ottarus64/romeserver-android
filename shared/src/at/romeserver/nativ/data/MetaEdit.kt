@@ -38,6 +38,23 @@ import java.time.LocalDate
 /** ein Vorschlag aus dem Netz (TMDB, TheTVDB, Fanart …) */
 @Immutable data class ImageOffer(val url: String, val preview: String, val w: Int, val h: Int, val lang: String?, val source: String)
 
+/** ein Titel wurde bearbeitet; [tags] = Bildart → Kennung des jetzigen Bildes */
+data class MetaChange(val id: String, val tags: Map<String, String>) {
+    /** Bildadresse auf den neuen Stand bringen: die Kennung darin ist der Schlüssel im Bildspeicher, mit der alten bliebe das alte Bild stehen */
+    fun url(u: String?): String? {
+        val m = u?.let { IMAGE.find(it) } ?: return u
+        val tag = tags[m.groupValues[2]] ?: return u
+        return if (m.groupValues[1].replace("-", "").equals(id.replace("-", ""), true)) u.replace(TAG, "$1$tag") else u
+    }
+
+    fun card(c: MediaCard) = c.copy(imageUrl = url(c.imageUrl), backdropUrl = url(c.backdropUrl), logoUrl = url(c.logoUrl))
+
+    private companion object {
+        val IMAGE = Regex("/Items/([0-9a-fA-F-]+)/Images/(\\w+)")
+        val TAG = Regex("([?&]tag=)[^&]*")
+    }
+}
+
 /**
  * Angaben und Bilder eines Titels bearbeiten. Admins reden direkt mit Jellyfin; wer nur das Recht dazu hat, über den
  * Vermittler (Jellyfin lässt sonst niemanden, der Vermittler prüft das Recht und nimmt nur diese Felder an). Jellyfin übernimmt beim Speichern den
@@ -82,12 +99,29 @@ class MetaRepo(private val graph: AppGraph) {
         if (admin()) jf("POST", "/Items/$id", body.toString())
         // der Vermittler holt den Titel selbst frisch: nur schicken, was sich ändert
         else graph.rs.raw("PUT", "/meta/$id", JsonObject(body.filter { (k, v) -> now[k] != v }).toString())
+        changed(id)
+    }
+
+    private suspend fun suggest(id: String, type: String) =
+        if (admin()) jf("GET", "/Items/$id/RemoteImages?type=$type&limit=120&includeAllLanguages=true") else graph.rs.raw("GET", "/meta/$id/vorschlaege?typ=$type")
+
+    /** allen offenen Listen sagen, dass sich etwas geändert hat – mit den neuen Kennungen der Bilder */
+    private suspend fun changed(id: String) {
         graph.preload.forget(id)
+        val tags = runCatching {
+            val o = fetch(id)
+            val t = (o["ImageTags"] as? JsonObject).orEmpty().mapValues { (it.value as? JsonPrimitive)?.contentOrNull.orEmpty() }
+            t + listOfNotNull(((o["BackdropImageTags"] as? JsonArray)?.firstOrNull() as? JsonPrimitive)?.contentOrNull?.let { "Backdrop" to it })
+        }.getOrDefault(emptyMap())
+        graph.metaChanged.emit(MetaChange(id, tags))
     }
 
     suspend fun offers(id: String, type: String, still: Boolean): List<ImageOffer> = graph.admin.call {
-        val t = if (admin()) jf("GET", "/Items/$id/RemoteImages?type=$type&limit=120&includeAllLanguages=true") else graph.rs.raw("GET", "/meta/$id/vorschlaege?typ=$type")
-        order(offers(Json.parseToJsonElement(t), type, still), still)
+        val t = suggest(id, type)
+        val own = offers(Json.parseToJsonElement(t), type, still)
+        // eigene Vorschaubilder kennt kaum eine Quelle: Hintergründe haben dasselbe Format und passen genauso
+        val more = if (type != "Thumb") emptyList() else runCatching { offers(Json.parseToJsonElement(suggest(id, "Backdrop")), "Backdrop", still) }.getOrDefault(emptyList())
+        order((own + more).distinctBy { it.url }, still)
     }
 
     suspend fun useImage(id: String, type: String, url: String): Unit = graph.admin.call {
@@ -97,17 +131,17 @@ class MetaRepo(private val graph: AppGraph) {
             jf("POST", "/Items/$id/RemoteImages/Download?type=$type&imageUrl=${enc(url)}")
             if (before > 0) jf("POST", "/Items/$id/Images/Backdrop/$before/Index?newIndex=0")
         } else graph.rs.raw("POST", "/meta/$id/bild", graph.rs.encode(mapOf("typ" to type, "url" to url)))
-        graph.preload.forget(id)
+        changed(id)
     }
 
     suspend fun removeImage(id: String, type: String): Unit = graph.admin.call {
         if (admin()) jf("DELETE", "/Items/$id/Images/$type" + if (type == "Backdrop") "/0" else "") else graph.rs.raw("DELETE", "/meta/$id/bild?typ=$type")
-        graph.preload.forget(id)
+        changed(id)
     }
 
     companion object {
         /** welche Bilder ein Titel hat (Folgen nur ihr Standbild) */
-        fun slots(kind: String) = when (kind) { "Episode" -> listOf("Primary"); "Season" -> listOf("Primary", "Backdrop"); else -> listOf("Primary", "Backdrop", "Logo") }
+        fun slots(kind: String) = when (kind) { "Episode" -> listOf("Primary"); "Season" -> listOf("Primary", "Backdrop"); else -> listOf("Primary", "Thumb", "Backdrop", "Logo") }
 
         private fun filled(have: List<MetaImage>, kind: String) = slots(kind).map { t -> have.firstOrNull { it.type == t } ?: MetaImage(t, null) }
 

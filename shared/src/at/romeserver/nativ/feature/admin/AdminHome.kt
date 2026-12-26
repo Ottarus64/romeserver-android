@@ -293,7 +293,7 @@ internal fun PlayingCard(p: NowPlaying, modifier: Modifier = Modifier, onStop: (
                 }
                 Box {
                     RoundAction(Icons.Rounded.MoreHoriz, "Mehr", size = 32.dp, bg = Color.Transparent, tint = c.textDim) { menu = true }
-                    androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                    at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
                         if (p.canStop) androidx.compose.material.DropdownMenuItem({ menu = false; onStop() }) { RsText("Wiedergabe beenden", Rs.type.body, Bad) }
                         androidx.compose.material.DropdownMenuItem({ menu = false; onMessage() }) { RsText("Nachricht senden", Rs.type.body, c.text) }
                     }

@@ -58,6 +58,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -114,6 +115,9 @@ data class ConnUi(
 )
 
 private fun shortAddr(a: String?) = a?.removePrefix("http://").orEmpty()
+
+/** Fenster am Rechner: wie die App aufgeht und ob Filme gleich im Vollbild starten */
+data class WindowUi(val start: String = "zuletzt", val filmFull: Boolean = false)
 
 /** ein gemerktes Konto für die Anzeige */
 data class AccountUi(val name: String, val server: String, val current: Boolean, val key: String, val image: String? = null)
@@ -204,7 +208,11 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     val askNotes = at.romeserver.nativ.platform.LocalPlatformUi.current.rememberNotificationAsk()
     // zurück aus den System-Einstellungen: gleich der neue Stand
     val notesOk by produceState(platform.notesAllowed(), page) { while (page == SettingsPage.APP) { value = platform.notesAllowed(); kotlinx.coroutines.delay(700) } }
+    val winPrefs = remember { platform.prefs("rs-window") }
+    var win by remember { mutableStateOf(if (platform.isDesktop) WindowUi(winPrefs.getString("start", null) ?: "zuletzt", graph.prefs.getBoolean("rs-player-full", false)) else null) }
     SettingsContent(
+        window = win,
+        onWindow = { w -> win = w; winPrefs.edit().putString("start", w.start).apply(); graph.prefs.edit().putBoolean("rs-player-full", w.filmFull).apply() },
         page = page,
         onPage = { if (it == null && start != null) back() else page = it },
         look = look,
@@ -365,6 +373,9 @@ fun SettingsContent(
     onNotesAllow: () -> Unit = {},
     /** Widget auf den Startbildschirm legen */
     onWidget: (() -> Unit)? = null,
+    /** Fenster (nur Rechner; null = gibt es hier nicht) */
+    window: WindowUi? = null,
+    onWindow: (WindowUi) -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -376,7 +387,7 @@ fun SettingsContent(
             SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs)
             SettingsPage.PLAY -> PlayPage(play, onPlay)
             SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
-            SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows, onWidget)
+            SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows, onWidget, window, onWindow)
             SettingsPage.CONN -> ConnPage(conn, onLocal, onTailscale, onApi, onCheck)
             else -> {
                 Spacer(Modifier.height(22.dp))
@@ -391,31 +402,37 @@ fun SettingsContent(
                         "Enthält die letzten Schritte der App, ohne Passwörter und Anmeldedaten.",
                         Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 4,
                     )
-                    RsButton("Bericht teilen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onReport)
+                    RsButton("Bericht teilen", Modifier.cardButton().padding(top = 14.dp), primary = false, onClick = onReport)
                 }
                 RsText("Romeserver ${AppInfo.version} · Build ${AppInfo.code}", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(start = 20.dp, top = 16.dp))
             }
         }
     }
-    val overview: @Composable (String?) -> Unit = { sel -> Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin, sel) }
+    val overview: @Composable () -> Unit = { Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin) }
     if (Rs.layout.wide) {
-        // Rechner: links die Bereiche, rechts der gewählte – ein Klick statt hin und zurück
+        // Rechner: links eine schmale Liste der Bereiche, rechts der gewählte – ein Klick statt hin und zurück. Alles eine
+        // Stufe kleiner als die übrige App: hier wird gelesen und geklickt, nicht aus der Ferne geschaut
         val shown = page ?: SettingsPage.LOOK
-        Row(Modifier.fillMaxSize().background(c.bg).padding(horizontal = Rs.layout.pad - 14.dp), horizontalArrangement = Arrangement.Center) {
-            val left = rememberScrollState()
-            Column(Modifier.width(if (Rs.layout.railWide) 410.dp else 360.dp).fillMaxHeight().wheel(left).verticalScroll(left).padding(top = 16.dp, bottom = 32.dp)) {
-                Head("Einstellungen", back)
-                overview(shown)
-            }
-            Spacer(Modifier.width(20.dp))
-            androidx.compose.animation.AnimatedContent(
-                shown, Modifier.widthIn(max = 1080.dp).weight(1f, fill = false).fillMaxHeight(), label = "bereich",
-                transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
-            ) { p ->
-                val right = rememberScrollState()
-                Column(Modifier.fillMaxSize().wheel(right).verticalScroll(right).padding(top = 16.dp, bottom = 32.dp)) {
-                    Box(Modifier.height(42.dp).padding(start = 20.dp), contentAlignment = Alignment.CenterStart) { RsText(SettingsPage.title(p), Rs.type.sectionTitle, c.text) }
-                    area(p)
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * 0.86f, d.fontScale)) {
+            Row(Modifier.fillMaxSize().background(c.bg)) {
+                val left = rememberScrollState()
+                Column(Modifier.width(290.dp).fillMaxHeight().wheel(left).verticalScroll(left).padding(start = 26.dp, end = 10.dp, top = 26.dp, bottom = 32.dp)) {
+                    RsText("Einstellungen", Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 12.dp, bottom = 16.dp))
+                    SideList(accounts, avatarUrl, conn, update, shown, onPage, onDevice, onAdmin)
+                }
+                Box(Modifier.fillMaxHeight().width(1.dp).background(c.border))
+                androidx.compose.animation.AnimatedContent(
+                    shown, Modifier.weight(1f).fillMaxHeight(), label = "bereich",
+                    transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
+                ) { p ->
+                    val right = rememberScrollState()
+                    Box(Modifier.fillMaxSize().wheel(right).verticalScroll(right), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 40.dp)) {
+                            RsText(SettingsPage.title(p), Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 14.dp))
+                            area(p)
+                        }
+                    }
                 }
             }
         }
@@ -433,7 +450,7 @@ fun SettingsContent(
     ) { p ->
         Column(Modifier.fillMaxSize().background(c.bg).verticalScroll(rememberScrollState()).padding(top = top + 16.dp, bottom = bottom + 32.dp)) {
             Head(if (p == null) "Einstellungen" else SettingsPage.title(p), if (p == null) back else ({ onPage(null) }))
-            if (p == null) overview(null) else area(p)
+            if (p == null) overview() else area(p)
         }
     }
 }
@@ -447,19 +464,65 @@ private fun Head(title: String, onBack: () -> Unit) {
     }
 }
 
+/** Rechner: Bereiche als schlichte Liste – kleine Zeichen, eine Zeile, der gewählte hinterlegt; Zustand nur, wo er zählt */
+@Composable
+private fun SideList(
+    accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, update: UpdateState, sel: String, onPage: (String?) -> Unit, onDevice: () -> Unit, onAdmin: (() -> Unit)?,
+) {
+    val c = Rs.colors
+    val me = accounts.firstOrNull { it.current }
+    @Composable
+    fun line(on: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit, text: String, sub: String? = null, dot: Color? = null) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.accent.copy(alpha = 0.16f) else Color.Transparent)
+                .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = if (sub != null) 8.dp else 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            mark()
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                RsText(text, Rs.type.body.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) c.accentText else c.text)
+                sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
+            }
+            dot?.let { Box(Modifier.size(8.dp).clip(CircleShape).background(it)) }
+        }
+    }
+    @Composable
+    fun page(p: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hue: Int, dot: Color? = null) =
+        line(sel == p, { onPage(p) }, { SideMark(icon, hue) }, SettingsPage.title(p), dot = dot)
+    line(sel == SettingsPage.USERS, { onPage(SettingsPage.USERS) }, { Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 40.dp) }, me?.name.orEmpty(), if (accounts.size > 1) "Konto & ${accounts.size - 1} weitere" else "Konto & Benutzer")
+    Spacer(Modifier.height(14.dp))
+    page(SettingsPage.LOOK, Icons.Rounded.Palette, 32)
+    page(SettingsPage.PLAY, Icons.Rounded.PlayCircle, 155)
+    page(SettingsPage.LANG, Icons.Rounded.Translate, 235)
+    Spacer(Modifier.height(14.dp))
+    page(SettingsPage.CONN, Icons.Rounded.Wifi, 272, when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null })
+    line(false, onDevice, { SideMark(Icons.Rounded.DownloadForOffline, 135) }, "Downloads")
+    page(SettingsPage.QUICK, Icons.Rounded.QrCode2, 195)
+    page(SettingsPage.APP, Icons.Rounded.SystemUpdate, 320, if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null)
+    if (onAdmin != null) {
+        Spacer(Modifier.height(14.dp))
+        line(false, onAdmin, { SideMark(Icons.Rounded.Dns, 222) }, "Server verwalten")
+    }
+}
+
+@Composable
+private fun SideMark(icon: androidx.compose.ui.graphics.vector.ImageVector, hue: Int) =
+    Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(at.romeserver.nativ.design.Palette.tile(hue)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(17.dp))
+    }
+
 @Composable
 private fun Overview(
     look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings,
     lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState, onPage: (String?) -> Unit,
     devices: String? = null, onDevice: () -> Unit = {}, onAdmin: (() -> Unit)? = null,
-    /** breit: der rechts gezeigte Bereich (leicht hinterlegt) */
-    sel: String? = null,
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
     // Konto: nur das aktuelle Profil – weitere Benutzer, Wechseln und Abmelden auf der eigenen Seite
     Card(Modifier.padding(top = 22.dp), pad = 6.dp) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (sel == SettingsPage.USERS) c.accent.copy(alpha = 0.14f) else Color.Transparent).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 62.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -472,18 +535,18 @@ private fun Overview(
 
     // Bereiche: je eine Zeile mit dem, was gerade gilt – alles in einem Block, Aussehen zuerst
     Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
-        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite", selected = sel == SettingsPage.LOOK) { onPage(SettingsPage.LOOK) }
+        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite") { onPage(SettingsPage.LOOK) }
         NavRow(Icons.Rounded.PlayCircle, at.romeserver.nativ.design.Palette.tile(155), "Wiedergabe",
-            listOf(if (play.skipIntro == SkipMode.AUTO) "Intro überspringen automatisch" else "Intro: ${play.skipIntro.label}", if (play.autoNext) "Nächste Folge automatisch" else null).filterNotNull().joinToString(" · "), selected = sel == SettingsPage.PLAY) { onPage(SettingsPage.PLAY) }
+            listOf(if (play.skipIntro == SkipMode.AUTO) "Intro überspringen automatisch" else "Intro: ${play.skipIntro.label}", if (play.autoNext) "Nächste Folge automatisch" else null).filterNotNull().joinToString(" · ")) { onPage(SettingsPage.PLAY) }
         NavRow(Icons.Rounded.Translate, at.romeserver.nativ.design.Palette.tile(235), "Sprache & Untertitel",
             lang.rules.firstOrNull()?.let { r -> at.romeserver.nativ.player.LangMemory.langName(r.audio) + ", " + at.romeserver.nativ.player.LangMemory.subName(r.sub) + if (lang.rules.size > 1) " (+${lang.rules.size - 1})" else "" }
-                ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus", selected = sel == SettingsPage.LANG) { onPage(SettingsPage.LANG) }
+                ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus") { onPage(SettingsPage.LANG) }
         NavRow(Icons.Rounded.DownloadForOffline, at.romeserver.nativ.design.Palette.tile(135), "Downloads", devices ?: "Filme und Folgen fürs Offline-Schauen", onClick = onDevice)
-        NavRow(Icons.Rounded.Wifi, at.romeserver.nativ.design.Palette.tile(272), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null }, selected = sel == SettingsPage.CONN) { onPage(SettingsPage.CONN) }
-        NavRow(Icons.Rounded.QrCode2, at.romeserver.nativ.design.Palette.tile(195), "Quick Connect", "Geräte ohne Passwort anmelden", selected = sel == SettingsPage.QUICK) { onPage(SettingsPage.QUICK) }
+        NavRow(Icons.Rounded.Wifi, at.romeserver.nativ.design.Palette.tile(272), "Verbindung", conn.status, dot = when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null }) { onPage(SettingsPage.CONN) }
+        NavRow(Icons.Rounded.QrCode2, at.romeserver.nativ.design.Palette.tile(195), "Quick Connect", "Geräte ohne Passwort anmelden") { onPage(SettingsPage.QUICK) }
         NavRow(Icons.Rounded.SystemUpdate, at.romeserver.nativ.design.Palette.tile(320), "App & Updates",
             when (update) { is UpdateState.Available, is UpdateState.Ready -> "Neue Version verfügbar"; is UpdateState.Downloading -> "Update lädt …"; else -> "Version ${AppInfo.version}" },
-            dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true, selected = sel == SettingsPage.APP) { onPage(SettingsPage.APP) }
+            dot = if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null, last = true) { onPage(SettingsPage.APP) }
     }
 
     // Admins: eigener Block, damit das Verwalten nicht zwischen den eigenen Einstellungen untergeht
@@ -584,8 +647,8 @@ private fun UsersPage(
         }
     }
     RsText(
-        "Profile bleiben angemeldet, wechseln geht ohne Passwort.",
-        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
+        "Profile bleiben angemeldet, wechseln geht ohne Passwort. Aussehen, Startseite, Sprache, Untertitel und Überspringen gehören zum Profil und sind auf allen deinen Geräten gleich.",
+        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 5,
     )
     Spacer(Modifier.height(22.dp))
     if (onRights != null) {
@@ -594,7 +657,7 @@ private fun UsersPage(
     }
     Spacer(Modifier.height(4.dp))
     Spacer(Modifier.height(18.dp))
-    Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.fillMaxWidth(), primary = false, onClick = onLogout) }
+    Card { RsButton(if (accounts.size > 1) "${me?.name.orEmpty()} abmelden" else "Abmelden", Modifier.cardButton(), primary = false, onClick = onLogout) }
 }
 
 /** Profilbild: Initiale dahinter – hat das Konto kein Bild (404), bleibt sie stehen */
@@ -609,10 +672,10 @@ fun Avatar(name: String, url: String?, size: androidx.compose.ui.unit.Dp) {
 
 /** Zeile der Übersicht: farbiges Zeichen, Titel, was gerade gilt, Pfeil */
 @Composable
-private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String, dot: Color? = null, last: Boolean = false, selected: Boolean = false, onClick: () -> Unit) {
+private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, title: String, sub: String, dot: Color? = null, last: Boolean = false, onClick: () -> Unit) {
     val c = Rs.colors
     Column {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (selected) c.accent.copy(alpha = 0.14f) else Color.Transparent).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(tint), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = Color.White, modifier = Modifier.size(23.dp))
             }
@@ -748,11 +811,13 @@ private fun LangPage(
     }
     Section("Aussehen der Untertitel")
     Card {
-        SubPreview(play.subSize, play.subBg)
+        SubPreview(play.subSize, play.subBg, play.subLight)
         Spacer(Modifier.height(4.dp))
         Pick("Größe", null, listOf(80 to "Klein", 100 to "Normal", 125 to "Groß", 150 to "Sehr groß"), play.subSize) { onPlay(play.copy(subSize = it)) }
         Divider()
         Pick("Hintergrund", null, listOf(0 to "Aus", 35 to "Leicht", 75 to "Kräftig"), play.subBg) { onPlay(play.copy(subBg = it)) }
+        Divider()
+        Pick("Helligkeit", null, listOf(60 to "Gedämpft", 78 to "Weich", 100 to "Weiß"), play.subLight) { onPlay(play.copy(subLight = it)) }
     }
 }
 
@@ -794,17 +859,28 @@ private fun LookPreview() {
     }
 }
 
+private val SPOT_NAMES = listOf(
+    Triple("fresh", "Kürzlich hinzugefügt", "Neu in der Bibliothek"),
+    Triple("liked", "Merkliste", "Was du dir gemerkt hast"),
+    Triple("resume", "Angefangene Filme", "Zum Weiterschauen"),
+    Triple("rated", "Gut bewertet", "Noch nicht gesehen, ab 7 von 10"),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<String>, onRows: (List<String>) -> Unit, onWidget: (() -> Unit)? = null) {
+private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<String>, onRows: (List<String>) -> Unit, onWidget: (() -> Unit)? = null, window: WindowUi? = null, onWindow: (WindowUi) -> Unit = {}) {
     val c = Rs.colors
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(if (Rs.layout.wide) 10.dp else 22.dp))
     LookPreview()
     if (Rs.layout.wide) {
-        Section("Größe")
-        Card(pad = 6.dp) {
-            Box(Modifier.padding(horizontal = 10.dp)) {
-                Pick("Größe der Oberfläche", "Schrift, Knöpfe und Poster. Geht auch mit Strg und Plus, Minus oder 0.", at.romeserver.nativ.design.RsLayout.ZOOMS.map { it to "$it %" }, look.zoom) { onLook(look.copy(zoom = it)) }
+        Section("Größe und Fenster")
+        Card {
+            Step("Größe der Oberfläche", "Auch mit Strg und Plus, Minus oder 0", at.romeserver.nativ.design.RsLayout.ZOOMS, look.zoom) { onLook(look.copy(zoom = it)) }
+            if (window != null) {
+                Divider()
+                Pick("Beim Öffnen", "F11 wechselt jederzeit ins Vollbild und zurück", listOf("zuletzt" to "Wie zuletzt", "max" to "Maximiert", "voll" to "Vollbild"), window.start) { onWindow(window.copy(start = it)) }
+                Divider()
+                ToggleRow("Filme im Vollbild starten", "Danach steht das Fenster wieder wie vorher", window.filmFull) { onWindow(window.copy(filmFull = !window.filmFull)) }
             }
         }
     }
@@ -885,6 +961,17 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     Card(pad = 6.dp) {
         Box(Modifier.padding(horizontal = 10.dp)) {
             ToggleRow("Spotlight wechselt automatisch", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
+        }
+    }
+    Section("Im Spotlight")
+    Card(pad = 6.dp) {
+        Column(Modifier.padding(horizontal = 10.dp)) {
+            SPOT_NAMES.forEachIndexed { i, (k, name, sub) ->
+                val on = k in look.spotFrom
+                // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
+                ToggleRow(name, sub, on) { val n = if (on) look.spotFrom - k else look.spotFrom + k; if (n.isNotEmpty()) onLook(look.copy(spotFrom = n)) }
+                if (i < SPOT_NAMES.lastIndex) Divider()
+            }
         }
     }
     Section("Reihen auf der Startseite")
@@ -1010,7 +1097,7 @@ private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (Stri
         ConnField("Vermittler (Anfragen & Downloads)", conn.api, if (conn.apiAuto.isNotEmpty()) "Automatisch · ${conn.apiAuto}" else "Automatisch · Port 8099", conn.testApi, onApi)
         RsButton(
             if (conn.testing) "Wird geprüft …" else if (conn.dirty) "Prüfen & speichern" else "Erneut prüfen",
-            Modifier.fillMaxWidth().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,
+            Modifier.cardButton().padding(top = 16.dp), enabled = !conn.testing, primary = conn.dirty, onClick = onCheck,
         )
     }
 }
@@ -1076,12 +1163,13 @@ private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>
     val c = Rs.colors
     // Rechner: Auswahl rechts neben dem Titel, wie bei den Schaltern – ruhige Zeilen statt Stapel
     if (Rs.layout.wide) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 24.dp)) {
                 RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
                 sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3) }
             }
-            FlowRow(Modifier.weight(1.35f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (options.size <= 5) Segments(options, current, onPick)
+            else FlowRow(Modifier.weight(1.35f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { (v, label) -> at.romeserver.nativ.design.Chip(label, v == current, onCard = true) { onPick(v) } }
             }
         }
@@ -1098,12 +1186,56 @@ private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>
     }
 }
 
+/** Auswahl am Rechner: ein Feld, darin die Möglichkeiten nebeneinander, die gewählte hell hinterlegt */
+@Composable
+private fun <T> Segments(options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(c.bg.copy(alpha = 0.55f)).padding(3.dp)) {
+        options.forEach { (v, label) ->
+            val on = v == current
+            val bg by animateColorAsState(if (on) c.accent.copy(alpha = 0.24f) else Color.Transparent, tween(160), label = "feld")
+            Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(bg).clickable { onPick(v) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (on) c.accentText else c.textDim)
+            }
+        }
+    }
+}
+
+/** Wert in Stufen am Rechner: − 100 % + (Klick auf die Zahl: zurück auf 100 %) */
+@Composable
+private fun Step(title: String, sub: String, steps: List<Int>, current: Int, onPick: (Int) -> Unit) {
+    val c = Rs.colors
+    val i = steps.indexOf(current).let { if (it < 0) steps.indexOf(100) else it }
+    Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 24.dp)) {
+            RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+            RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
+        }
+        Row(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(c.bg.copy(alpha = 0.55f)).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            @Composable
+            fun key(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, to: Int?) =
+                Box(Modifier.fillMaxHeight().width(38.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = to != null) { to?.let(onPick) }, contentAlignment = Alignment.Center) {
+                    Icon(icon, label, tint = if (to != null) c.text else c.textDim.copy(alpha = 0.35f), modifier = Modifier.size(18.dp))
+                }
+            key(Icons.Rounded.Remove, "Kleiner", steps.getOrNull(i - 1))
+            Box(Modifier.fillMaxHeight().width(66.dp).clip(RoundedCornerShape(8.dp)).clickable { onPick(100) }, contentAlignment = Alignment.Center) {
+                RsText("${steps[i]} %", Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText)
+            }
+            key(Icons.Rounded.Add, "Größer", steps.getOrNull(i + 1))
+        }
+    }
+}
+
+/** Knöpfe in Karten: am Handy über die ganze Breite, am Rechner nur so breit wie nötig */
+@Composable
+private fun Modifier.cardButton(): Modifier = if (Rs.layout.wide) this.widthIn(min = 210.dp) else this.fillMaxWidth()
+
 @Composable
 private fun Divider() = Box(Modifier.fillMaxWidth().height(1.dp).background(Rs.colors.border))
 
 /** Vorschau der Untertitel auf einem dunklen Bild – so groß wie im Player (Anteil der Bildhöhe) */
 @Composable
-private fun SubPreview(size: Int, bg: Int) {
+private fun SubPreview(size: Int, bg: Int, light: Int) {
     Box(
         Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp))
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF3A4A5C), Color(0xFF1C232C), Color(0xFF0E1216)))),
@@ -1118,7 +1250,7 @@ private fun SubPreview(size: Int, bg: Int) {
                 fontSize = fs, fontWeight = FontWeight.Medium,
                 shadow = if (bg == 0) androidx.compose.ui.graphics.Shadow(Color.Black, androidx.compose.ui.geometry.Offset(1.5f, 1.5f), 4f) else null,
             ),
-            Color.White,
+            Color(light / 100f, light / 100f, light / 100f),
             Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(3.dp)).background(Color.Black.copy(alpha = bg / 100f)).padding(horizontal = 6.dp, vertical = 1.dp),
         )
     }
@@ -1161,11 +1293,11 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
             }
         }
         when (u) {
-            is UpdateState.Available, is UpdateState.Ready -> RsButton(if (u is UpdateState.Ready && at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Aktualisieren", Modifier.fillMaxWidth().padding(top = 14.dp), onClick = onStart)
-            is UpdateState.Downloading -> RsButton("Abbrechen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCancel)
-            is UpdateState.Failed -> RsButton(u.action ?: if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
-            UpdateState.Checking, is UpdateState.Installing -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, enabled = false, onClick = {})
-            else -> RsButton("Nach Updates suchen", Modifier.fillMaxWidth().padding(top = 14.dp), primary = false, onClick = onCheck)
+            is UpdateState.Available, is UpdateState.Ready -> RsButton(if (u is UpdateState.Ready && at.romeserver.nativ.platform.AppInfo.desktop) "Neu starten" else "Aktualisieren", Modifier.cardButton().padding(top = 14.dp), onClick = onStart)
+            is UpdateState.Downloading -> RsButton("Abbrechen", Modifier.cardButton().padding(top = 14.dp), primary = false, onClick = onCancel)
+            is UpdateState.Failed -> RsButton(u.action ?: if (u.rel != null) "Erneut versuchen" else "Nach Updates suchen", Modifier.cardButton().padding(top = 14.dp), primary = false, onClick = if (u.rel != null) onStart else onCheck)
+            UpdateState.Checking, is UpdateState.Installing -> RsButton("Nach Updates suchen", Modifier.cardButton().padding(top = 14.dp), primary = false, enabled = false, onClick = {})
+            else -> RsButton("Nach Updates suchen", Modifier.cardButton().padding(top = 14.dp), primary = false, onClick = onCheck)
         }
     }
 }

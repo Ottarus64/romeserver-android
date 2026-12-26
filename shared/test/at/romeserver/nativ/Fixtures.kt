@@ -174,7 +174,7 @@ internal fun si(n: Int, t: String, art: String = "film", st: String = "", y: Str
 internal val seerrRow = listOf(si(1, "Dune: Part Three"), si(2, "The Bear", "serie", "verfuegbar"), si(3, "Sinners", st = "wartet"), si(4, "Andor", "serie"), si(5, "Weapons", st = "laedt"), si(6, "Severance", "serie"))
 
 internal val reqs = listOf(
-    at.romeserver.nativ.data.RsRequest(1, "film", "Sinners", "2025", "img://5", "img://20", eigen = true, status = "laedt", von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 2 * 86400_000L, tmdb = 1),
+    at.romeserver.nativ.data.RsRequest(1, "film", "Sinners", "2025", "img://5", "img://20", eigen = true, status = "laedt", prozent = 42, von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 2 * 86400_000L, tmdb = 1),
     at.romeserver.nativ.data.RsRequest(2, "serie", "The Last of Us", "2023", "img://7", "img://21", eigen = true, status = "demnaechst", erscheint = System.currentTimeMillis() + 9 * 86400_000L, staffeln = listOf(2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 5 * 3600_000L, tmdb = 2),
     at.romeserver.nativ.data.RsRequest(3, "film", "Weapons", "2025", "img://9", "img://22", eigen = false, status = "wartet", von = at.romeserver.nativ.data.RsVon("Anna"), wann = System.currentTimeMillis() - 40 * 60_000L, tmdb = 3),
     at.romeserver.nativ.data.RsRequest(4, "serie", "Andor", "2022", "img://11", "img://23", eigen = true, status = "verfuegbar", staffeln = listOf(1, 2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 12 * 86400_000L, tmdb = 4),
@@ -283,20 +283,22 @@ internal val dl = at.romeserver.nativ.data.RsDownloads(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.SUCHE, true, {}) }
 }
 
-@Composable internal fun searchResultsPage() {
-    fun lib(n: Int, t: String, y: String, st: Double? = 8.0, rt: Int? = null, seen: Boolean = false, ov: String? = "Kurz, worum es geht – zwei Zeilen Beschreibung aus der Bibliothek, damit man den Titel erkennt.") =
-        at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, ov, "img://$n", backdrop = if (n == 3) "img://20" else null, id = "i$n")
-    searchPage(at.romeserver.nativ.feature.search.SearchState(
+@Composable internal fun searchResultsPage() = searchPage(searchHits)
+
+internal val searchHits by lazy {
+    fun lib(n: Int, t: String, y: String, st: Double? = 8.0, rt: Int? = null, seen: Boolean = false) =
+        at.romeserver.nativ.feature.search.SRow("l$n", at.romeserver.nativ.data.HitKind.MOVIE, t, y, st, rt, seen, "img://$n", backdrop = if (n == 3) "img://20" else null, id = "i$n")
+    at.romeserver.nativ.feature.search.SearchState(
         query = "dune", topKey = "l3",
         chips = listOf("all" to "Alle", "m" to "Filme", "s" to "Serien", "p" to "Personen", "e" to "Folgen"),
         sections = listOf(
             at.romeserver.nativ.feature.search.SSection("m", "Filme", "Film", listOf(
                 lib(3, "Dune", "2021", 8.0, 83, seen = true), lib(4, "Dune: Part Two", "2024", 8.5, 92),
-                at.romeserver.nativ.feature.search.SRow("q1", at.romeserver.nativ.data.HitKind.MOVIE, "Dune: Part Three", "2026", null, null, false, "Der dritte Teil der Saga um Paul Atreides.", "img://9", seerr = si(1, "Dune: Part Three")),
+                at.romeserver.nativ.feature.search.SRow("q1", at.romeserver.nativ.data.HitKind.MOVIE, "Dune: Part Three", "2026", null, null, false, "img://9", seerr = si(1, "Dune: Part Three")),
                 lib(5, "Dune", "1984", 6.3, 36),
             ), 6),
             at.romeserver.nativ.feature.search.SSection("s", "Serien", "Serie", listOf(
-                at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Dune: Prophecy", "2024", 7.1, null, false, "Zehntausend Jahre vor Paul Atreides: zwei Harkonnen-Schwestern gründen den Orden der Bene Gesserit.", "img://10", seerr = si(9, "Dune: Prophecy", "serie", st = "wartet")),
+                at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Dune: Prophecy", "2024", 7.1, null, false, "img://10", seerr = si(9, "Dune: Prophecy", "serie", st = "wartet")),
             ), 1),
             at.romeserver.nativ.feature.search.SSection("p", "Personen", "Person", listOf(
                 at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Denis Villeneuve", null, image = "img://21", id = "p1"),
@@ -304,7 +306,7 @@ internal val dl = at.romeserver.nativ.data.RsDownloads(
                 at.romeserver.nativ.feature.search.SRow("p3", at.romeserver.nativ.data.HitKind.PERSON, "Timothée Chalamet", null, image = null, id = "p3"),
             ), 3),
         ),
-    ))
+    )
 }
 
 internal fun dl(id: String, kind: String, t: String, st: String, q: String, s: Int? = null, e: Int? = null, series: String? = null, played: Boolean = false, pos: Long = 0) =
@@ -485,7 +487,7 @@ private val metaEdit = at.romeserver.nativ.data.MetaEdit(
     listOf("Science-Fiction", "Abenteuer", "Drama"), "FSK-12", "8,2", locked = setOf("Overview"),
 )
 internal val metaFilm = at.romeserver.nativ.feature.admin.MetaState(
-    at.romeserver.nativ.data.MetaItem("m", "Movie", metaEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://3", 2000, 3000), at.romeserver.nativ.data.MetaImage("Backdrop", "img://4", 1280, 720), at.romeserver.nativ.data.MetaImage("Logo", null)), listOf("Action", "Drama", "Komödie", "Thriller")), metaEdit,
+    at.romeserver.nativ.data.MetaItem("m", "Movie", metaEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://3", 2000, 3000), at.romeserver.nativ.data.MetaImage("Thumb", "img://21", 1000, 562), at.romeserver.nativ.data.MetaImage("Backdrop", "img://4", 1280, 720), at.romeserver.nativ.data.MetaImage("Logo", null)), listOf("Action", "Drama", "Komödie", "Thriller")), metaEdit,
 )
 private val epEdit = metaEdit.copy(title = "Goodbye, Mrs. Selvig", season = "2", episode = "2", genres = emptyList(), year = "2025", date = "24.01.2025", overview = "Die Innies planen ihren nächsten Schritt, während draußen jemand Verdacht schöpft.")
 internal val metaFolge = at.romeserver.nativ.feature.admin.MetaState(at.romeserver.nativ.data.MetaItem("e", "Episode", epEdit, listOf(at.romeserver.nativ.data.MetaImage("Primary", "img://5", 400, 225))), epEdit)

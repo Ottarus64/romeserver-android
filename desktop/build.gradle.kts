@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Versionsnummer wie bei Android: CI setzt RS_VERSION, lokal 0.0.1
+// Versionsnummer wie bei Android: CI setzt RS_VERSION aus der Datei VERSION, lokal 0.0.1
 val rsVersion: String = System.getenv("RS_VERSION") ?: "0.0.1"
 
 kotlin {

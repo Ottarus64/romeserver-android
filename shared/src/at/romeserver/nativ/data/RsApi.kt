@@ -65,6 +65,8 @@ data class RsRequest(
     val id: Int = 0, val art: String = "film", val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
     val eigen: Boolean = false, val status: String = "", val statusText: String = "", val erscheint: Long? = null, val staffeln: List<Int>? = null,
     val von: RsVon = RsVon(), val wann: Long? = null, val jfId: String? = null, val tmdb: Int? = null, val link: String? = null,
+    /** Ladestand 0–100 (100 = wird gerade eingelesen); fehlt bei einem Vermittler ohne laden.js */
+    val prozent: Int? = null,
 )
 @Serializable data class RsZahl(val alle: Int? = null, val wartet: Int? = null, val verarbeitung: Int? = null, val verfuegbar: Int? = null)
 @Serializable data class RsRequests(
@@ -389,12 +391,76 @@ class SeerrWarm(private val graph: AppGraph) {
         val p = path(art, tmdb)
         // Farbstimmung gleich mit (dieselben Bilder wie auf der Seite)
         graph.look.prime("sq:$art:$tmdb", hinter, poster)
-        graph.rs.peek<SeerrTitle>(p)?.takeIf { it.second < 60_000 }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
+        graph.rs.peek<SeerrTitle>(p)?.takeIf { it.second < FRESH }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
         synchronized(run) {
             run[p]?.takeIf { it.isActive }?.let { return it }
             val d = graph.scope.async { runCatching { graph.rs.get<SeerrTitle>(p) }.getOrNull() }
             run[p] = d
             return d
         }
+    }
+
+    /**
+     * Alles für die Seite auf einmal: Angaben, große Bilder, Besetzung und „Ähnliches“. Fertig, sobald man sie zeigen kann
+     * (Angaben und Kopfbild) – der Rest liegt weiter unten und lädt derweil still weiter.
+     */
+    fun page(art: String, tmdb: Int, hinter: String? = null, poster: String? = null): kotlinx.coroutines.Deferred<Unit> {
+        val key = "$art$tmdb"
+        synchronized(pages) {
+            pages[key]?.takeIf { System.currentTimeMillis() - it.first < FRESH }?.let { return it.second }
+            val early = listOfNotNull(big(hinter), sharp(poster)).map { image(it) }
+            alike(art, tmdb)
+            val job = graph.scope.async {
+                val d = start(art, tmdb, hinter, poster).await()
+                val hero = big(d?.hinterGross ?: d?.hinter)?.takeIf { it != big(hinter) }?.let { image(it) }
+                (d?.regiePersonen.orEmpty() + d?.besetzung.orEmpty()).distinctBy { it.id }.take(10).forEach { c -> c.bild?.let { image(it) } }
+                kotlinx.coroutines.withTimeoutOrNull(1_200) { (early + listOfNotNull(hero)).forEach { it.await() } }
+                Unit
+            }
+            pages[key] = System.currentTimeMillis() to job
+            return job
+        }
+    }
+
+    /** Empfehlungen und Ähnliches zusammen (ändert sich kaum: höchstens einmal am Tag neu) */
+    fun alike(art: String, tmdb: Int): kotlinx.coroutines.Deferred<Pair<SeerrList?, SeerrList?>> {
+        val base = "/seerr/aehnlich/${if (art == "serie") "serie" else "film"}/$tmdb?typ="
+        val e = graph.rs.peek<SeerrList>(base + "empfehlung"); val a = graph.rs.peek<SeerrList>(base + "aehnlich")
+        if (e != null && a != null && maxOf(e.second, a.second) < 24 * 3600_000L) return kotlinx.coroutines.CompletableDeferred(e.first to a.first)
+        synchronized(lists) {
+            lists[base]?.takeIf { it.isActive }?.let { return it }
+            return graph.scope.async {
+                val ne = async { runCatching { graph.rs.get<SeerrList>(base + "empfehlung") }.getOrNull() }
+                val na = async { runCatching { graph.rs.get<SeerrList>(base + "aehnlich") }.getOrNull() }
+                (ne.await() ?: e?.first) to (na.await() ?: a?.first)
+            }.also { lists[base] = it }
+        }
+    }
+
+    /** Sammlung: Angaben, bevor die Seite aufgeht */
+    fun collection(id: Int): kotlinx.coroutines.Deferred<SeerrCollection?> {
+        val p = "/seerr/sammlung/$id"
+        graph.rs.peek<SeerrCollection>(p)?.takeIf { it.second < FRESH }?.let { return kotlinx.coroutines.CompletableDeferred(it.first) }
+        return graph.scope.async { runCatching { graph.rs.get<SeerrCollection>(p) }.getOrNull() }
+    }
+
+    private fun sharp(u: String?) = if (graph.platform.isDesktop) at.romeserver.nativ.design.sharpUrl(u) else u
+    private fun big(u: String?) = if (graph.platform.isDesktop) at.romeserver.nativ.design.sharpUrl(at.romeserver.nativ.design.heroUrl(u)) else u
+
+    private fun image(u: String) = graph.scope.async {
+        runCatching { coil3.SingletonImageLoader.get(graph.platform.coil).execute(coil3.request.ImageRequest.Builder(graph.platform.coil).data(u).build()) }
+        Unit
+    }
+
+    private val pages = object : LinkedHashMap<String, Pair<Long, kotlinx.coroutines.Deferred<Unit>>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, kotlinx.coroutines.Deferred<Unit>>>?) = size > 30
+    }
+    private val lists = object : LinkedHashMap<String, kotlinx.coroutines.Deferred<Pair<SeerrList?, SeerrList?>>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, kotlinx.coroutines.Deferred<Pair<SeerrList?, SeerrList?>>>?) = size > 30
+    }
+
+    companion object {
+        /** so lange gilt eine Antwort als frisch und wird nicht gleich noch einmal geholt */
+        const val FRESH = 60_000L
     }
 }

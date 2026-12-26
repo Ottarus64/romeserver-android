@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import dev.nucleusframework.application.Window
 import dev.nucleusframework.application.nucleusApplication
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.runtime.collectAsState
+import dev.nucleusframework.window.WindowBackground
 import androidx.compose.ui.window.rememberWindowState
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.design.RsLogoMark
@@ -40,17 +42,23 @@ import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
 import java.io.File
 
+/** Auflösung des größten angeschlossenen Bildschirms (aus /sys); null = nicht zu erfahren */
+private val screenPx: Pair<Int, Int>? by lazy {
+    runCatching {
+        File("/sys/class/drm").listFiles().orEmpty()
+            .filter { File(it, "status").takeIf { f -> f.exists() }?.readText()?.trim() == "connected" }
+            .mapNotNull { File(it, "modes").takeIf { f -> f.exists() }?.readLines()?.firstOrNull() }
+            .mapNotNull { m -> val w = m.substringBefore('x').toIntOrNull(); val h = m.substringAfter('x').takeWhile(Char::isDigit).toIntOrNull(); if (w != null && h != null) w to h else null }
+            .maxByOrNull { it.second }
+    }.getOrNull()
+}
+
 /**
  * Skalierung für große Bildschirme: Die Einstellung des Desktops gilt. Steht sie auf 100 %, nach der Auflösung (aus /sys):
  * 4K → 2×, 1440p → 1,25× – sonst wäre am großen Monitor alles winzig.
  */
 private val screenBoost: Float by lazy {
-    val h = runCatching {
-        File("/sys/class/drm").listFiles().orEmpty()
-            .filter { File(it, "status").takeIf { f -> f.exists() }?.readText()?.trim() == "connected" }
-            .mapNotNull { File(it, "modes").takeIf { f -> f.exists() }?.readLines()?.firstOrNull()?.substringAfter('x')?.toIntOrNull() }
-            .maxOrNull()
-    }.getOrNull() ?: 0
+    val h = screenPx?.second ?: 0
     when { h >= 2000 -> 2f; h >= 1400 -> 1.25f; else -> 1f }
 }
 
@@ -94,10 +102,11 @@ fun main(args: Array<String>) {
     val win = platform.prefs("rs-window")
     nucleusApplication(args, enableSingleInstance = false) {
         // erstes Öffnen: 16:9 in ruhiger Größe; danach wie zuletzt (wo das Fenster steht, bestimmt unter Wayland der Desktop)
+        val start = win.getString("start", null) ?: "zuletzt"
+        val normal = DpSize((win.getFloat("w", 1440f) * screenBoost).dp, (win.getFloat("h", 810f) * screenBoost).dp)
         val state = rememberWindowState(
-            placement = if (win.getBoolean("max", false)) WindowPlacement.Maximized else WindowPlacement.Floating,
-            size = if (win.contains("breite")) DpSize(win.getFloat("breite", 0f).dp, win.getFloat("hoehe", 0f).dp)
-            else DpSize((win.getFloat("w", 1440f) * screenBoost).dp, (win.getFloat("h", 810f) * screenBoost).dp),
+            placement = if (start == "max" || start == "zuletzt" && win.getBoolean("max", false)) WindowPlacement.Maximized else WindowPlacement.Floating,
+            size = if (win.contains("breite")) DesktopWindow.sane(DpSize(win.getFloat("breite", 0f).dp, win.getFloat("hoehe", 0f).dp), normal, screenPx?.let { (w, h) -> DpSize(w.dp, h.dp) }) else normal,
         )
         DesktopWindow.state = state
         Window(
@@ -109,7 +118,7 @@ fun main(args: Array<String>) {
                 if (e.type != KeyEventType.KeyDown) false
                 else when {
                     // Esc: erst wer „Zurück“ übernimmt (Menü, Player, Seite); sonst Vollbild beenden
-                    e.key == Key.Escape -> DesktopBack.dispatch() || (state.placement == WindowPlacement.Fullscreen).also { if (it) DesktopWindow.fullscreen(false) }
+                    e.key == Key.Escape -> DesktopBack.dispatch() || DesktopWindow.isFullscreen.also { if (it) DesktopWindow.fullscreen(false) }
                     e.key == Key.DirectionLeft && e.isAltPressed -> DesktopBack.dispatch()
                     // Strg+F: Suche; Strg+Q: beenden
                     e.key == Key.F && e.isCtrlPressed -> { graph.shortcuts.tryEmit("suche"); true }
@@ -119,16 +128,25 @@ fun main(args: Array<String>) {
                     e.isCtrlPressed && (e.key == Key.Zero || e.key == Key.NumPad0) -> { graph.look.zoomStep(0); true }
                     e.key == Key.Q && e.isCtrlPressed -> { exitApplication(); true }
                     e.key == Key.F11 -> {
-                        state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
+                        DesktopWindow.fullscreen(!DesktopWindow.isFullscreen)
                         true
                     }
                     else -> false
                 }
             },
         ) {
-            LaunchedEffect(Unit) { nucleusWindow.setMinimumSize(DpSize(960.dp, 600.dp)) }
+            LaunchedEffect(Unit) { nucleusWindow.setMinimumSize(DpSize(760.dp, 480.dp)) }
+            // beim Größerziehen und Umschalten ist der neue Streifen kurz leer: gleich in der Farbe der App statt grau oder weiß
+            val ground = graph.look.look.collectAsState().value.ground
+            WindowBackground(at.romeserver.nativ.design.Palette.ground(ground).bg)
             val clip = androidx.compose.ui.platform.LocalClipboardManager.current
             androidx.compose.runtime.SideEffect { DesktopWindow.copy = { t -> clip.setText(androidx.compose.ui.text.AnnotatedString(t)) } }
+            androidx.compose.runtime.DisposableEffect(nucleusWindow) {
+                DesktopWindow.native = { nucleusWindow.setFullscreen(it) }
+                if (start == "voll") DesktopWindow.fullscreen(true)
+                onDispose { DesktopWindow.native = null }
+            }
+            LaunchedEffect(state) { snapshotFlow { state.placement }.collect { DesktopWindow.placed(it) } }
             // Größe merken (ohne Vollbild, das ist nur vorübergehend)
             LaunchedEffect(state) {
                 snapshotFlow { state.size to state.placement }.debounce(600).collect { (sz, pl) ->
@@ -146,7 +164,9 @@ fun main(args: Array<String>) {
                 var was = true
                 nucleusWindow.focusFlow.collect { f -> if (f && !was) { graph.conn.onForeground(); graph.updater.check() }; was = f }
             }
-            if (debug) LaunchedEffect(Unit) { StartMeter.run(graph, tour = "--rundgang" in args, scroll = "--scrollen" in args) }
+            val info = androidx.compose.ui.platform.LocalWindowInfo.current
+            if (debug && "--vollbild" in args) LaunchedEffect(Unit) { DesktopWindow.probe { info.containerSize }; exitApplication() }
+            else if (debug) LaunchedEffect(Unit) { StartMeter.run(graph, tour = "--rundgang" in args, scroll = "--scrollen" in args) }
             val d0 = androidx.compose.ui.platform.LocalDensity.current
             val d1 = if (d0.density > 1.01f) d0 else androidx.compose.ui.unit.Density(d0.density * screenBoost, d0.fontScale)
             androidx.compose.runtime.CompositionLocalProvider(

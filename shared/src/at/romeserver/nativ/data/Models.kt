@@ -179,7 +179,12 @@ data class Detail(
     val remainMin: Int? = null,
     /** Kennungen (tmdb, tvdb, imdb) – für Radarr/Sonarr */
     val ids: Map<String, String> = emptyMap(),
-)
+) {
+    /** fertig geschaut und nicht wieder angefangen (Sammlung: alle Teile) */
+    val finished: Boolean get() = members?.takeIf { it.isNotEmpty() }?.all { it.played && it.progress == null } ?: (played && progress == null)
+    /** Aufschrift des großen Knopfs */
+    val playLabel: String get() = when { finished -> "Neu starten"; progress != null || members?.any { it.progress != null } == true -> "Fortsetzen"; else -> "Abspielen" }
+}
 
 /**
  * Medieninfo als ruhige graue Kacheln, je Kachel eine Angabe: 4K · Dolby Vision · HEVC 10 Bit · DTS-HD MA 5.1 ·

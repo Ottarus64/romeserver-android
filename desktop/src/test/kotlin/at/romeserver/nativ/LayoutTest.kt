@@ -26,4 +26,20 @@ class LayoutTest {
         assertTrue(RsLayout.zoom(2048.dp, 100) > RsLayout.zoom(1600.dp, 100))
         assertEquals(1.25f, RsLayout.zoom(1366.dp, 125), 0.001f)
     }
+
+    @Test fun kleinesFensterSchrumpftMit() {
+        val klein = RsLayout.zoom(960.dp, 100, 600.dp)
+        assertTrue("$klein", klein in 0.75f..0.85f)
+        // flach über die ganze Breite: zählt wie schmaler; ein gewöhnliches 16:9-Fenster nicht
+        assertTrue(RsLayout.zoom(1920.dp, 100, 500.dp) < 1f)
+        assertEquals(RsLayout.zoom(1920.dp, 100), RsLayout.zoom(1920.dp, 100, 1080.dp), 0f)
+    }
+
+    @Test fun gemerkteFenstergroesse() {
+        val normal = androidx.compose.ui.unit.DpSize(1800.dp, 1012.dp); val schirm = androidx.compose.ui.unit.DpSize(2560.dp, 1440.dp)
+        fun s(w: Int, h: Int) = at.romeserver.desktop.DesktopWindow.sane(androidx.compose.ui.unit.DpSize(w.dp, h.dp), normal, schirm)
+        assertEquals(normal, s(2263, 1369))
+        assertEquals(normal, s(0, 0))
+        assertEquals(androidx.compose.ui.unit.DpSize(1280.dp, 1300.dp), s(1280, 1300))
+    }
 }

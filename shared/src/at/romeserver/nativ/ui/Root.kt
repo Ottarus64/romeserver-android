@@ -228,6 +228,13 @@ fun MainScaffold(graph: AppGraph) {
     val bar = remember { BarScroll() }
     val holder = rememberSaveableStateHolder()
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
+    // Anfragen verlassen (nicht nur einen Titel geöffnet): erst nach dem Übergang Bescheid geben, sonst wechselte das große
+    // Bild noch beim Hinausgehen; kommt man gleich zurück, bleibt alles, wie es war
+    var wasRequests by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(nav.tab) {
+        if (nav.tab == Tab.ANFRAGEN) { wasRequests = true; return@LaunchedEffect }
+        if (wasRequests) { kotlinx.coroutines.delay(1_500); wasRequests = false; graph.requestsLeft.value++ }
+    }
     // Folgen liegen als Blatt über der Seite darunter: die bleibt stehen und sichtbar (kein Wechsel im Hintergrund)
     val stack = nav.stack()
     val sheet = nav.top as? Route.Episode
@@ -240,16 +247,24 @@ fun MainScaffold(graph: AppGraph) {
     val openPrepared: (Route) -> Unit = open@{ r ->
         // Seerr-Titel: kurz auf die (meist schon beim Antippen gestartete) Antwort warten – die Seite erscheint dann fertig
         if (r is Route.Seerr) {
-            val d = graph.seerrWarm.start(r.art, r.tmdb, r.hinter, r.poster)
+            val d = graph.seerrWarm.page(r.art, r.tmdb, r.hinter, r.poster)
             if (d.isCompleted) { nav.push(r); return@open }
             if (pending) return@open
             pending = true
             rootScope.launch {
-                // nur ganz kurz: was dann noch fehlt, blendet auf der Seite weich ein (sonst fühlt sich das Antippen träge an)
-                kotlinx.coroutines.withTimeoutOrNull(180) { d.await() }
+                // die Seite soll fertig aufgehen: Angaben und Kopfbild sind durch das Vorladen meist längst da, sonst kurz warten
+                kotlinx.coroutines.withTimeoutOrNull(420) { d.await() }
                 pending = false
                 nav.push(r)
             }
+            return@open
+        }
+        if (r is Route.SeerrCollection) {
+            val d = graph.seerrWarm.collection(r.id)
+            if (d.isCompleted) { nav.push(r); return@open }
+            if (pending) return@open
+            pending = true
+            rootScope.launch { kotlinx.coroutines.withTimeoutOrNull(420) { d.await() }; pending = false; nav.push(r) }
             return@open
         }
         val id = when (r) { is Route.Detail -> r.id; is Route.Episode -> r.id; else -> null }
@@ -347,7 +362,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
-        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> if (graph.platform.isDesktop) graph.seerrWarm.start(art, tmdb, at.romeserver.nativ.design.sharpUrl(hinter), at.romeserver.nativ.design.sharpUrl(poster)) else graph.seerrWarm.start(art, tmdb, hinter, poster); Unit },
+        at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.page(art, tmdb, hinter, poster); Unit },
     ) {
     // Tastenkürzel (Linux): Strg+F bzw. „/“ öffnet die Suche
     val nowScreen by androidx.compose.runtime.rememberUpdatedState(screen)
@@ -360,18 +375,18 @@ fun MainScaffold(graph: AppGraph) {
     // breit (Linux): Leiste links statt unten; der Player bekommt das ganze Fenster
     val wide = Rs.layout.wide
     val railOn = wide && screen.route !is Route.Player
-    val railW by androidx.compose.animation.core.animateDpAsState(if (railOn) Rs.layout.rail else 0.dp, tween(220, easing = RsMotion.standard), label = "leiste")
     Box(Modifier.fillMaxSize().nestedScroll(bar)) {
-        Box(Modifier.fillMaxSize().padding(start = railW)) {
+        Box(Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = screen,
             contentKey = { "${it.tab}/${it.route.key}/${it.depth}" },
-            transitionSpec = { transition(initialState, targetState) },
+            transitionSpec = { transition(initialState, targetState, wide) },
             label = "screen",
         ) { sc ->
             // jede Seite deckt die darunter ganz ab: beim Übergang bleibt die alte Seite stehen, und Seiten ohne eigenen
             // Grund (Bibliothek, Einstellungen) ließen sonst Startseite und Spotlight durchscheinen
-            Box(Modifier.fillMaxSize().background(Rs.colors.bg)) {
+            // Platz für die Leiste je Seite, nicht für alle gemeinsam: öffnet oder schließt der Player, ordnet sich so nichts neu an
+            Box(Modifier.fillMaxSize().background(Rs.colors.bg).padding(start = if (wide && sc.route !is Route.Player) Rs.layout.rail else 0.dp)) {
             holder.SaveableStateProvider("${sc.tab}/${sc.route.key}/${sc.depth}") {
                 val open: (Route) -> Unit = openPrepared
                 when (val r = sc.route) {
@@ -429,8 +444,7 @@ fun MainScaffold(graph: AppGraph) {
             }
             val inSettings = screen.route is Route.Settings || screen.route is Route.SettingsAt
             androidx.compose.animation.AnimatedVisibility(
-                railOn, enter = androidx.compose.animation.fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(tween(220)) { -it },
-                exit = androidx.compose.animation.fadeOut(tween(150)) + androidx.compose.animation.slideOutHorizontally(tween(200)) { -it },
+                railOn, enter = androidx.compose.animation.fadeIn(tween(200)), exit = androidx.compose.animation.fadeOut(tween(150)),
             ) {
                 SideRail(
                     selected = nav.tab,
@@ -479,7 +493,7 @@ fun MainScaffold(graph: AppGraph) {
         androidx.compose.animation.AnimatedVisibility(
             sheet != null,
             // Rechner: eine Seite neben der Leiste, blendet wie die anderen Seiten ein statt von unten zu kommen
-            Modifier.padding(start = railW),
+            Modifier.padding(start = if (railOn) Rs.layout.rail else 0.dp),
             enter = if (wide) androidx.compose.animation.fadeIn(tween(220)) else slideInVertically(tween(360, easing = CubicBezierEasing(0.25f, 0.9f, 0.3f, 1f))) { it },
             exit = if (wide) androidx.compose.animation.fadeOut(tween(180)) else slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
         ) {
@@ -738,7 +752,10 @@ fun ConnectionPill(text: String?, kind: Int, modifier: Modifier = Modifier) {
  * Übergänge: Bereich wechseln = kurzes Überblenden. Detailseite öffnen = sie blendet ein und kommt dabei ganz leicht näher,
  * die alte Seite tritt zurück. Zurück = umgekehrt.
  */
-private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.transition(from: Screen, to: Screen): ContentTransform = when {
+private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.transition(from: Screen, to: Screen, wide: Boolean): ContentTransform = when {
+    // Rechner: der Player blendet nur (er füllt das ganze Fenster, Schrumpfen zeigte die Ränder)
+    wide && to.route is Route.Player -> fadeIn(tween(180)) togetherWith ExitTransition.KeepUntilTransitionsFinished
+    wide && from.route is Route.Player -> EnterTransition.None togetherWith fadeOut(tween(220))
     from.tab != to.tab -> fadeIn(tween(RsMotion.FAST, easing = RsMotion.enter)) togetherWith fadeOut(tween(90))
     // Nachbarfolge (Wischen oder Tipp in der Reihe): nächste kommt von rechts, vorige von links
     from.route is Route.Episode && to.route is Route.Episode && from.depth == to.depth -> {

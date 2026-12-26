@@ -18,7 +18,7 @@ enum class IntroFor(val label: String) {
 
 /**
  * Einstellungen fürs Abspielen – dieselben Punkte wie in der bisherigen App (Einstellungen → Abspielen/Überspringen/
- * Qualität/Im Player/Untertitel). Gilt für dieses Gerät.
+ * Qualität/Im Player/Untertitel). Was davon auf allen Geräten gleich ist, regelt [SettingsSync].
  *
  * Qualität: 0 = Automatisch (zu Hause Original, unterwegs passend zur gemessenen Leitung), -1 = Original, sonst Höchstrate.
  */
@@ -46,6 +46,8 @@ data class PlaySettings(
     /** Untertitel: Größe in % (80/100/125/150), Hintergrund 0/35/75 % */
     val subSize: Int = 100,
     val subBg: Int = 0,
+    /** Untertitel: Helligkeit in % (reines Weiß blendet in dunklen Szenen) */
+    val subLight: Int = 78,
     /**
      * HDR/Dolby Vision hell darstellen: der Decoder rechnet das Bild auf normalen Kontrast um (SDR). Dann folgt es dem
      * Helligkeitsregler wie jedes andere Video, statt als HDR dunkel zu wirken; aus = Original-HDR.
@@ -82,6 +84,7 @@ class PlayPrefs(private val prefs: Prefs) {
             holdSpeed = prefs.getBoolean("p-hold", d.holdSpeed),
             subSize = prefs.getInt("p-sub-size", d.subSize),
             subBg = prefs.getInt("p-sub-bg", d.subBg),
+            subLight = prefs.getInt("p-sub-light", d.subLight),
             hdrBright = prefs.getBoolean("p-hdr-sdr", d.hdrBright),
         )
     }
@@ -95,7 +98,7 @@ class PlayPrefs(private val prefs: Prefs) {
             putInt("p-back", n.backMs); putInt("p-fwd", n.fwdMs)
             putInt("p-q-home", n.qHome); putInt("p-q-away", n.qAway)
             putBoolean("p-sw-lv", n.swipeLevels); putBoolean("p-sw-seek", n.swipeSeek); putBoolean("p-hold", n.holdSpeed)
-            putInt("p-sub-size", n.subSize); putInt("p-sub-bg", n.subBg)
+            putInt("p-sub-size", n.subSize); putInt("p-sub-bg", n.subBg); putInt("p-sub-light", n.subLight)
             putBoolean("p-hdr-sdr", n.hdrBright)
         }
     }

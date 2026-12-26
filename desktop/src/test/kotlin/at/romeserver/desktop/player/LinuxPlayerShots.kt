@@ -96,6 +96,50 @@ class LinuxPlayerShots : DesktopShots() {
         )
     }
 
+    /** Szene eine Weile laufen lassen; [each] = Mausereignisse je Schritt */
+    private fun androidx.compose.ui.ImageComposeScene.laufen(ms: Long, each: (Int) -> Unit = {}): ByteArray {
+        val end = System.nanoTime() + ms * 1_000_000; var i = 0; var last = render(System.nanoTime())
+        while (System.nanoTime() < end) { each(i++); Thread.sleep(16); last.close(); last = render(System.nanoTime()) }
+        return org.jetbrains.skia.Bitmap().run { allocN32Pixels(last.width, last.height); last.readPixels(this); readPixels()!! }
+    }
+    /** wie viel im unteren Teil (Zeitleiste und Knöpfe) deutlich hell ist */
+    private fun hell(px: ByteArray, w: Int, h: Int): Int { var n = 0; for (y in h * 3 / 4 until h) for (x in 0 until w) if ((px[(y * w + x) * 4].toInt() and 0xFF) > 190) n++; return n }
+
+    /** Bedienung geht weg, auch wenn das Fenster dieselbe Mausstelle immer wieder meldet – und kommt bei echter Bewegung zurück */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun controlsHide() {
+        val w = 1280; val h = 720
+        val scene = androidx.compose.ui.ImageComposeScene(w, h, androidx.compose.ui.unit.Density(1f)) { PlayerScreen(null, Fake(episodes = eps), {}) }
+        try {
+            fun move(x: Float) = scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, androidx.compose.ui.geometry.Offset(x, 300f))
+            val an = hell(scene.laufen(700) { move(600f) }, w, h)
+            // 3 s plus Ausblenden; auf einem ausgelasteten Rechner darf es länger dauern
+            var aus = an; val bis = System.nanoTime() + 15_000_000_000
+            while (aus >= an / 10 && System.nanoTime() < bis) aus = hell(scene.laufen(500) { move(600f) }, w, h)
+            org.junit.Assert.assertTrue("an $an, aus $aus", an > 300 && aus < an / 10)
+            val wieder = hell(scene.laufen(700) { move(600f + it * 4) }, w, h)
+            org.junit.Assert.assertTrue("wieder da: $wieder", wieder > an / 2)
+        } finally { scene.close() }
+    }
+
+    /** Verlassen: erst ganz schwarz, dann erst zurück */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun leaveIsBlackFirst() {
+        val w = 1280; val h = 720; var back = false
+        val scene = androidx.compose.ui.ImageComposeScene(w, h, androidx.compose.ui.unit.Density(1f)) { PlayerScreen(null, Fake(episodes = eps), { back = true }) }
+        try {
+            scene.laufen(500)
+            val at = androidx.compose.ui.geometry.Offset(44f, 44f)
+            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move, at); scene.laufen(60)
+            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary)
+            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at, button = androidx.compose.ui.input.pointer.PointerButton.Primary)
+            org.junit.Assert.assertFalse(back)
+            val px = scene.laufen(500)
+            org.junit.Assert.assertTrue("zurück gemeldet", back)
+            org.junit.Assert.assertEquals("schwarz", 0, (0 until w * h).count { i -> (0..2).any { (px[i * 4 + it].toInt() and 0xFF) > 8 } })
+        } finally { scene.close() }
+    }
+
     @Test fun controls() = shot("l07-player") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "BEDIENUNG") }
     @Test fun shuffle() = shot("l13-player-zufall") { PlayerScreen(null, Fake(episodes = eps, zufall = 1), {}, shot = "BEDIENUNG") }
     @Test fun episodes() = shot("l08-player-folgen") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "EPISODES") }

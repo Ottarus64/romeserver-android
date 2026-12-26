@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
@@ -190,7 +189,7 @@ private fun PluginRow(p: PluginUi, busy: Boolean, last: Boolean, onOpen: (() -> 
             if (p.update != null) { Spacer(Modifier.width(8.dp)); SmallButton(if (busy) "Lädt …" else "Update", primary = true, onClick = onUpdate) }
             if (p.state != "weg") Box {
                 RoundAction(Icons.Rounded.MoreHoriz, "Mehr", bg = Color.Transparent, tint = c.textDim) { menu = true }
-                DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
                     if (p.state != "neustart") DropdownMenuItem({ menu = false; onToggle() }) { RsText(if (p.state == "aus") "Einschalten" else "Ausschalten", Rs.type.body, c.text) }
                     if (p.canRemove) DropdownMenuItem({ menu = false; onRemove() }) { RsText("Entfernen", Rs.type.body, Bad) }
                 }

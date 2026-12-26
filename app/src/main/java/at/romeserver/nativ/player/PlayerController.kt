@@ -26,6 +26,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.session.MediaSession
+import at.romeserver.nativ.data.JellyfinRepo
 import at.romeserver.nativ.AppGraph
 import at.romeserver.nativ.BuildConfig
 import at.romeserver.nativ.data.Session
@@ -64,7 +65,6 @@ import org.jellyfin.sdk.api.client.extensions.trickplayApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.api.client.extensions.userLibraryApi
 import org.jellyfin.sdk.api.client.extensions.subtitleApi
-import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.api.client.extensions.videosApi
 import org.jellyfin.sdk.api.client.util.AuthorizationHeaderBuilder
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -461,18 +461,18 @@ class PlayerController(
             )
         }
         val item = itemD.await()
-        // Serie: die nächste Folge (sonst die erste) abspielen
+        // Serie: die nächste Folge, sonst die erste („Neu starten“: immer die erste)
         if (item?.type == BaseItemKind.SERIES) {
             val sid = item.id
             val ep = runCatching {
                 withContext(Dispatchers.IO) {
-                    api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = sid, limit = 1)).content.items.orEmpty().firstOrNull()
-                        ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
+                    (if (resume) api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = sid, limit = 1)).content.items.orEmpty().firstOrNull() else null)
+                        ?: JellyfinRepo.firstEpisode(api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = sid, userId = userId, limit = 200)).content.items.orEmpty())
                 }
             }.getOrNull()
             early.cancel(); introsD?.cancel()
             if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return@coroutineScope }
-            return@coroutineScope load(ep.id, resume = true)
+            return@coroutineScope load(ep.id, resume = resume)
         }
         // Kinomodus: vor einem Film (von Anfang an) erst die Intros
         if (!asIntro && !introsChecked) {
@@ -804,18 +804,18 @@ class PlayerController(
         val src = source ?: error("Kein Titel")
         val id = src.itemId
         val uid = UUID.fromString(graph.sessions.session.value?.userId ?: error("Nicht angemeldet"))
-        suspend fun subs() = withContext(Dispatchers.IO) {
-            api.userLibraryApi.getItem(itemId = id, userId = uid).content.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }.map { it.index }.toSet()
-        }
-        val before = subs()
+        suspend fun streams() = withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = uid).content.mediaStreams.orEmpty() }
+        val before = streams()
         withContext(Dispatchers.IO) { api.subtitleApi.downloadRemoteSubtitles(id, hit.id) }
+        var now = before
         var fresh: Int? = null
         repeat(20) {
-            if (fresh == null) { delay(1_000); fresh = (subs() - before).maxOrNull() }
+            if (fresh == null) { delay(1_000); now = streams(); fresh = now.newSubtitle(before)?.index }
         }
         val idx = fresh ?: error("Geladen, aber der Server hat ihn noch nicht eingelesen – gleich noch einmal ins Menü schauen.")
-        // die laufende Tonspur ausdrücklich behalten – auch wenn die Sprachregeln zu diesem Untertitel eine andere wählen würden
-        restart(audio = src.selectedAudioStream?.index ?: src.selectedAudioStreamIndex, sub = idx)
+        // die laufende Tonspur ausdrücklich behalten – unter ihrer neuen Nummer (der neue Untertitel schiebt alle weiter)
+        val playing = src.sourceInfo.mediaStreams.orEmpty().ifEmpty { before }
+        restart(audio = src.selectedAudioStreamIndex?.let { playing.sameIn(it, now) }, sub = idx)
         Unit
     }
 

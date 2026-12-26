@@ -23,10 +23,14 @@ class AppGraph(
     val serverDown = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Wiedergabe hat begonnen/geendet (Zeitpunkt): die Startseite holt „Weiter ansehen“/„Als Nächstes“ schon im Hintergrund */
     val playChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Metadaten oder ein Bild geändert: offene Listen zeigen es sofort (statt erst nach dem nächsten Start) */
+    val metaChanged = kotlinx.coroutines.flow.MutableSharedFlow<at.romeserver.nativ.data.MetaChange>(extraBufferCapacity = 8)
     /** Tastenkürzel vom Fenster (Linux: Strg+F → Suche); Android schickt nichts */
     val shortcuts = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** „Was gefällt dir?“ gespeichert und „Für dich“ neu gerechnet (Zeitpunkt) */
     val tasteChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** Bereich „Anfragen“ verlassen (Zähler): dort oben darf jetzt neu ausgewählt werden */
+    val requestsLeft = kotlinx.coroutines.flow.MutableStateFlow(0)
     /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */
     val bandwidth by lazy { at.romeserver.nativ.player.Bandwidth(this) }
     val prefs: at.romeserver.nativ.platform.Prefs = platform.prefs("rs-app")
@@ -49,6 +53,9 @@ class AppGraph(
     val meta = at.romeserver.nativ.data.MetaRepo(this)
     /** aus „Weiter ansehen“/„Als Nächstes“ ausgeblendet (im Konto gemerkt) */
     val hide = at.romeserver.nativ.data.HideStore(this)
+    /** kleiner Speicher im Jellyfin-Konto und die Einstellungen, die darüber auf allen Geräten gleich sind */
+    val accountStore = at.romeserver.nativ.data.AccountStore(this)
+    val settingsSync by lazy { at.romeserver.nativ.data.SettingsSync(this) }
     /** was eine Benachrichtigung wert ist */
     val news = at.romeserver.nativ.data.NewsRepo(this)
     /** Seite, die von außen geöffnet werden soll (Benachrichtigung, Widget); Root holt sie ab */
@@ -77,12 +84,13 @@ class AppGraph(
     /** zählt Wiederverbindungen (offline → erreichbar): Seiten mit Fehler und gescheiterte Bilder laden dann von selbst nach */
     val netEpoch = kotlinx.coroutines.flow.MutableStateFlow(0)
     init {
+        settingsSync.start()
         scope.launch {
             var off = false
             kotlinx.coroutines.flow.combine(conn.state, conn.net, serverDown) { s, n, d ->
                 !n || s is at.romeserver.nativ.data.Connection.State.Offline || (s is at.romeserver.nativ.data.Connection.State.Off && d)
             }.collect { nowOff ->
-                if (off && !nowOff && conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) { netEpoch.value++; offline.sync() }
+                if (off && !nowOff && conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) { netEpoch.value++; offline.sync(); settingsSync.pull() }
                 if (nowOff || conn.state.value !is at.romeserver.nativ.data.Connection.State.Probing) off = nowOff
             }
         }
@@ -102,6 +110,7 @@ class AppGraph(
         homeReady.value = true
         scope.launch { rs.refreshMe() }
         hide.pull()
+        settingsSync.pull()
     }
 
     /** Profilwechsel läuft (Vorhang in Root): Ziel-Konto; danach landet man wieder in den Einstellungen */

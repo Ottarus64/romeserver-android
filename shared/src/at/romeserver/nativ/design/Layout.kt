@@ -60,10 +60,12 @@ data class RsLayout(
 
         /**
          * Vergrößerung der ganzen Oberfläche: Am großen Fenster sitzt man nicht näher dran als am Laptop, deshalb
-         * wachsen Schrift, Knöpfe und Bilder gemeinsam mit. In Stufen, damit beim Ziehen am Rand nicht alles zittert.
+         * wachsen Schrift, Knöpfe und Bilder gemeinsam mit. Im kleinen Fenster (halber Bildschirm, Ecke) schrumpft sie mit,
+         * damit weiter gleich viel hineinpasst; ein flaches Fenster zählt wie ein schmaleres. In Stufen, damit nichts zittert.
          */
-        fun zoom(width: Dp, percent: Int): Float {
-            val auto = (1f + (width.value - 1366f) * 0.0003f).coerceIn(1f, 1.5f)
+        fun zoom(width: Dp, percent: Int, height: Dp = Dp.Infinity): Float {
+            val w = minOf(width.value, height.value * 2.05f)
+            val auto = (if (w < 1366f) 0.35f + 0.65f * w / 1366f else 1f + (w - 1366f) * 0.0003f).coerceIn(0.75f, 1.5f)
             return ((auto * 20f).roundToInt() / 20f) * percent.coerceIn(ZOOMS.first(), ZOOMS.last()) / 100f
         }
 

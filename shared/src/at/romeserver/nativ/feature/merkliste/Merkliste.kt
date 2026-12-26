@@ -71,7 +71,10 @@ class MerklisteViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(MerklisteState())
     val state: StateFlow<MerklisteState> = _state
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch { graph.metaChanged.collect { m -> _state.value = _state.value.copy(items = _state.value.items.map(m::card)); load() } }
+    }
 
     /** beim Zurückkommen auf den Bereich still auffrischen (auf einer Detailseite kann sich etwas geändert haben) */
     fun load() {
@@ -104,8 +107,7 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
     val shown = st.shown
     val grid = rememberLazyGridState()
     LazyVerticalGrid(
-        // am Rechner eine Spur kleiner als in der Bibliothek: mehr auf einen Blick
-        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(if (Rs.layout.wide) 92.dp else 108.dp)),
+        columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
         state = grid,
         modifier = Modifier.fillMaxSize().wheel(grid),
         contentPadding = PaddingValues(start = at.romeserver.nativ.design.gridPad(16.dp), end = at.romeserver.nativ.design.gridPad(16.dp), top = top + 8.dp, bottom = bottom + BarSpace + 16.dp),

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -119,9 +120,9 @@ fun sheetShape(corner: Dp = 24.dp): androidx.compose.ui.graphics.Shape =
     if (Rs.layout.wide) androidx.compose.foundation.shape.RoundedCornerShape(corner)
     else androidx.compose.foundation.shape.RoundedCornerShape(topStart = corner, topEnd = corner)
 
-/** Raster (Bibliothek, Merkliste, Person …): breit etwas größer als in den Reihen, hier sind die Poster das Thema */
+/** Raster (Bibliothek, Merkliste, Suche, Person …): breit etwa so groß wie in den Reihen der Startseite, überall gleich */
 @Composable
-fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * (if (Rs.layout.railWide) 1.59f else 1.42f) else phone
+fun gridCell(phone: Dp): Dp = if (Rs.layout.wide) phone * (if (Rs.layout.railWide) 1.355f else 1.21f) else phone
 
 /** Abstände im Raster: breit luftiger, passend zu den größeren Postern */
 @Composable
@@ -130,7 +131,7 @@ fun gridGap(phone: Dp): Dp = if (Rs.layout.wide) phone + 8.dp else phone
 /** Poster je Zeile in Sammlungen: so groß wie in den Reihen der Detailseiten („Ähnliches“, 160 dp) – am Handy zwei */
 @Composable
 fun setCols(content: Dp): Int =
-    if (Rs.layout.wide) gridCols(content)
+    if (Rs.layout.wide) ((content + 20.dp) / (108.dp * (if (Rs.layout.railWide) 1.59f else 1.42f) + 20.dp)).toInt().coerceAtLeast(3)
     else ((content + 12.dp) / (cardDp(160.dp) + 12.dp)).toInt().coerceAtLeast(2)
 
 /** Querkarten: Handy das übergebene Maß, breit so viele, dass die Reihe voll ist */
@@ -181,8 +182,17 @@ fun gridPad(phone: Dp): Dp = if (Rs.layout.wide) Rs.layout.pad else phone
 fun WideFrame(percent: Int = 100, content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     // ganz am Anfang kennt das Fenster seine Größe noch nicht
-    val raw = at.romeserver.nativ.platform.screenDp().width.let { if (it < 480.dp) 1366.dp else it }
-    val z = RsLayout.zoom(raw, percent)
+    val win = at.romeserver.nativ.platform.screenDp()
+    val raw = if (win.width < 480.dp) 1366.dp else win.width
+    val want = RsLayout.zoom(raw, percent, if (win.height < 300.dp) Dp.Infinity else win.height)
+    // Maximieren, Vollbild, neue Größe gewählt: sofort. Beim Ziehen am Rand erst, wenn man kurz innehält – sonst springt
+    // mitten in der Bewegung immer wieder die ganze Schrift
+    val hold = remember { Hold(raw, percent, want) }
+    var calm by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    if (percent != hold.percent || kotlin.math.abs((raw - hold.raw).value) > 120f) hold.z = want
+    hold.raw = raw; hold.percent = percent
+    androidx.compose.runtime.LaunchedEffect(want) { kotlinx.coroutines.delay(180); if (hold.z != want) { hold.z = want; calm++ } }
+    val z = calm.let { hold.z }
     val layout = remember(raw, z) { RsLayout.wide(raw / z) }
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * z, d.fontScale),
@@ -190,3 +200,6 @@ fun WideFrame(percent: Int = 100, content: @Composable () -> Unit) {
         content = content,
     )
 }
+
+/** zuletzt benutzte Vergrößerung samt Fensterbreite (kein State: wird beim Zeichnen gleich mitgeführt) */
+private class Hold(var raw: Dp, var percent: Int, var z: Float)

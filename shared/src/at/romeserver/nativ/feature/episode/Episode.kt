@@ -50,13 +50,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -142,8 +142,6 @@ data class EpisodeState(
     /** gewählte Spuren (null = was der Player ohnehin nähme) */
     val audio: Int? = null,
     val sub: Int? = null,
-    /** darf Angaben bearbeiten */
-    val admin: Boolean = false,
 )
 
 class EpisodeViewModel(private val graph: AppGraph, private val id: String, seriesHint: String?) : ViewModel() {
@@ -153,7 +151,6 @@ class EpisodeViewModel(private val graph: AppGraph, private val id: String, seri
 
     init {
         load()
-        viewModelScope.launch { graph.sessions.session.value?.let { s -> if (graph.repo.isAdmin(s)) _state.value = _state.value.copy(admin = true) } }
     }
 
     private fun show(d: Detail) {
@@ -211,8 +208,7 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
     val vm: EpisodeViewModel = viewModel(key = "ep:${route.id}", factory = viewModelFactory { initializer { EpisodeViewModel(graph, route.id, route.seriesHint) } })
     val st by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.refreshIfOld() }
-    val rsMe by graph.rs.me.collectAsStateWithLifecycle()
-    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+    val avatar by androidx.compose.runtime.produceState(graph.repo.userImageNow()) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
     // Farbstimmung der Serie (wie auf ihrer Seite – dort meist schon berechnet)
@@ -268,7 +264,6 @@ fun EpisodeRoute(graph: AppGraph, route: Route.Episode, open: (Route) -> Unit, r
                 val to = if (d > 0) next else prev
                 to?.let { replace(Route.Episode(it.id, it.title, it.imageUrl, dir = d, seriesHint = sid)) }
             },
-            onEditMeta = if ((st.admin || rsMe?.rechte?.metadaten == true) && st.detail != null) ({ open(Route.EditMeta(route.id, st.detail?.title.orEmpty())) }) else null,
             avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName.orEmpty(),
             onAvatar = { open(Route.Settings) },
         )
@@ -299,13 +294,12 @@ fun EpisodeContent(
     hasPrev: Boolean = false,
     hasNext: Boolean = false,
     onSwipe: (Int) -> Unit = {},
-    onEditMeta: (() -> Unit)? = null,
     avatarUrl: String? = null,
     userInitial: String = "",
     onAvatar: () -> Unit = {},
 ) {
     if (Rs.layout.wide) {
-        WideEpisode(st, hintTitle, hintImage, onBack, onPlay, onLiked, onFromStart, onPlayed, onSeries, onEpisode, onEpisodePlay, hasPrev, hasNext, onSwipe, onEditMeta)
+        WideEpisode(st, hintTitle, hintImage, onBack, onPlay, onLiked, onFromStart, onPlayed, onSeries, onEpisode, onEpisodePlay, hasPrev, hasNext, onSwipe)
         return
     }
     val c = Rs.colors
@@ -465,7 +459,7 @@ fun EpisodeContent(
                     }
                     if (d != null) {
                         Spacer(Modifier.height(22.dp))
-                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries, onEditMeta)
+                        EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
                         // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
                         d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
                             MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
@@ -497,7 +491,7 @@ fun EpisodeContent(
 @Composable
 private fun WideEpisode(
     st: EpisodeState, hintTitle: String, hintImage: String?, onBack: () -> Unit, onPlay: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onPlayed: () -> Unit,
-    onSeries: (() -> Unit)?, onEpisode: (EpisodeCard) -> Unit, onEpisodePlay: (EpisodeCard) -> Unit, hasPrev: Boolean, hasNext: Boolean, onSwipe: (Int) -> Unit, onEditMeta: (() -> Unit)?,
+    onSeries: (() -> Unit)?, onEpisode: (EpisodeCard) -> Unit, onEpisodePlay: (EpisodeCard) -> Unit, hasPrev: Boolean, hasNext: Boolean, onSwipe: (Int) -> Unit,
 ) {
     val c = Rs.colors
     val d = st.detail
@@ -525,7 +519,7 @@ private fun WideEpisode(
                     side = {
                         if (d != null) {
                             Spacer(Modifier.height(26.dp))
-                            EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries, onEditMeta)
+                            EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
                             d.overview?.let {
                                 ExpandableText(
                                     it, Modifier.padding(top = 26.dp).widthIn(max = 1000.dp), lines = 4,
@@ -580,11 +574,10 @@ private fun WideEpisode(
  * Etwas kleinere Kreise als beim Film, damit auch fünf Knöpfe in eine Zeile passen; Abspielen gibt notfalls nach.
  */
 @Composable
-private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onSeries: (() -> Unit)?, onEditMeta: (() -> Unit)? = null) {
+private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, onLiked: () -> Unit, onFromStart: () -> Unit, onSeries: (() -> Unit)?) {
     var more by remember { mutableStateOf(false) }
-    val resume = d.progress != null && !d.played
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlayButton(if (resume) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.weight(1f, fill = false).height(54.dp), onClick = onPlay)
+        PlayButton(d.playLabel, if (d.finished) Icons.Rounded.Replay else Icons.Rounded.PlayArrow, Modifier.weight(1f, fill = false).height(54.dp), onClick = onPlay)
         // Gesehen gibt es hier nicht mehr als Knopf – nur noch beim langen Drücken auf eine Folge (Serie, Startseite)
         CircleButton(if (d.liked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, "Merkliste", size = 48.dp, active = d.liked, tint = at.romeserver.nativ.design.WatchlistTint, onClick = onLiked)
         // zur Serie – nur wenn darunter nicht schon die Serie liegt
@@ -593,7 +586,6 @@ private fun EpisodeActions(d: Detail, onPlay: () -> Unit, onPlayed: () -> Unit, 
         at.romeserver.nativ.feature.offline.DownloadButton(off.mine.firstOrNull { it.id == d.id }) {
             off.ask(at.romeserver.nativ.feature.offline.DownloadAsk(d.id))
         }
-        onEditMeta?.let { CircleButton(Icons.Rounded.Edit, "Angaben bearbeiten", size = 48.dp, onClick = it) }
         // (kein ⋮ mehr: „Von vorne abspielen“ liegt im Menü der Karte – gedrückt halten in „Weiter ansehen“)
     }
 }

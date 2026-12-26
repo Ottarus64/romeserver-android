@@ -2,7 +2,9 @@ name: Bauen
 
 # Bei jedem Push auf main:
 #  1. Bildschirmfotos aller Bildschirme (Robolectric, ohne Gerät) → Branch „shots“ (zum Ansehen vor dem Testen am Handy)
-#  2. APK bauen; mit Signierschlüssel (Secrets) als Release „n-2.0.x“ (Versionsnummer über der bisherigen App 1.0.x, damit sie das Update annimmt), sonst als Debug-APK im Lauf
+#  2. APK bauen; mit Signierschlüssel (Secrets) signiert, sonst als Debug-APK
+#  3. Veröffentlicht (Release „n-3.0“, alle bekommen das Update) wird NUR, wenn in der Datei VERSION eine neue Nummer steht.
+#     Sonst prüft der Lauf bloß. Erste Zeile von VERSION: die Nummer (gilt für Android und Linux), darunter die Neuerungen.
 on:
   push:
     branches: [main]
@@ -29,7 +31,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Version
-        run: echo "RS_VERSION=2.0.${{ github.run_number }}" >> "$GITHUB_ENV"
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(head -1 VERSION | tr -d ' \r')
+          echo "$V" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "::error::In VERSION steht keine gültige Nummer: $V"; exit 1; }
+          echo "RS_VERSION=$V" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --tags origin "refs/tags/n-$V" >/dev/null; then echo "Version $V gibt es schon – nur prüfen"; else echo "neu=1" >> "$GITHUB_OUTPUT"; echo "Version $V wird veröffentlicht"; fi
 
       - name: Bildschirmfotos
         id: shots
@@ -104,13 +113,13 @@ jobs:
           ./gradlew --no-daemon :app:assembleRelease
 
       - name: Release veröffentlichen
-        if: steps.key.outputs.ok == '1'
+        if: steps.key.outputs.ok == '1' && steps.version.outputs.neu == '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "Romeserver-$RS_VERSION.apk"
-          git log -1 --format='• %s' > notes.md
+          tail -n +2 VERSION > notes.md
           gh release create "n-$RS_VERSION" "Romeserver-$RS_VERSION.apk" --target "$GITHUB_SHA" \
             --title "Romeserver $RS_VERSION" --notes-file notes.md --prerelease
 
@@ -120,13 +129,13 @@ jobs:
 
       # (ohne Schlüssel: Debug-APK trotzdem als Vorabversion – jede ist anders signiert, vor dem Installieren die alte entfernen)
       - name: Debug-APK veröffentlichen
-        if: steps.key.outputs.ok != '1'
+        if: steps.key.outputs.ok != '1' && steps.version.outputs.neu == '1'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           cp "$APK" "Romeserver-$RS_VERSION-debug.apk"
-          { git log -1 --format='• %s'; echo; echo "Debug-Version ohne festen Schlüssel: vor dem Installieren die vorige Version deinstallieren."; } > notes.md
+          { tail -n +2 VERSION; echo; echo "Debug-Version ohne festen Schlüssel: vor dem Installieren die vorige Version deinstallieren."; } > notes.md
           gh release create "n-$RS_VERSION" "Romeserver-$RS_VERSION-debug.apk" --target "$GITHUB_SHA" \
             --title "Romeserver $RS_VERSION (Debug)" --notes-file notes.md --prerelease
 

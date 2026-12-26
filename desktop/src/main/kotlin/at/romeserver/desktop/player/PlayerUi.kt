@@ -120,6 +120,7 @@ import at.romeserver.nativ.platform.BackHandler
 import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -181,6 +182,26 @@ internal fun PlayerScreen(
 ) {
     val pp = graph?.play?.state?.collectAsState()?.value ?: pp0
     var controls by remember { mutableStateOf(true) }
+    // Verlassen: erst schwarz, dann aus dem Vollbild, dann erst die Seite. Sonst ordnet sich die schon sichtbare Seite
+    // beim Verkleinern des Fensters noch einmal neu an (alles sprang)
+    var leaving by remember { mutableStateOf(false) }
+    val leave: () -> Unit = { leaving = true }
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current
+    LaunchedEffect(leaving) {
+        if (!leaving) return@LaunchedEffect
+        if (ctl.isPlaying) ctl.togglePause()
+        delay(130)
+        if (!DesktopWindow.isFullscreen) { back(); return@LaunchedEffect }
+        val was = window.containerSize
+        DesktopWindow.fullscreen(false)
+        // bis das Fenster seine neue Größe hat und sie zwei Blicke lang hält (höchstens eine gute halbe Sekunde)
+        withTimeoutOrNull(650) {
+            var last = was; var calm = 0
+            while (calm < 2) { delay(45); val n = window.containerSize; calm = if (n != was && n == last) calm + 1 else 0; last = n }
+        }
+        back()
+    }
+    var lastMove by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var poke by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(Menu.entries.firstOrNull { it.name == shot }) }
     var panel by remember { mutableStateOf(Panel.entries.firstOrNull { it.name == shot }) }
@@ -194,8 +215,8 @@ internal fun PlayerScreen(
     val full = DesktopWindow.isFullscreen
 
     BackHandler(enabled = menu != null || panel != null) { menu = null; panel = null }
-    BackHandler(enabled = menu == null && panel == null && full) { DesktopWindow.fullscreen(false); graph?.prefs?.edit()?.putBoolean("rs-player-full", false)?.apply() }
-    BackHandler(enabled = menu == null && panel == null && !full, onBack = back)
+    BackHandler(enabled = menu == null && panel == null && full && !leaving) { DesktopWindow.fullscreen(false); graph?.prefs?.edit()?.putBoolean("rs-player-full", false)?.apply() }
+    BackHandler(enabled = menu == null && panel == null && !full && !leaving, onBack = leave)
 
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     LaunchedEffect(ctl) {
@@ -231,7 +252,7 @@ internal fun PlayerScreen(
     }
 
     // unsichtbarer Zeiger, solange die Bedienung zu ist
-    val hideCursor = !(controls || menu != null || panel != null || ctl.error != null)
+    val hideCursor = !leaving && !(controls || menu != null || panel != null || ctl.error != null)
     LaunchedEffect(hideCursor) { at.romeserver.desktop.MouseCursor.hide(hideCursor) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { at.romeserver.desktop.MouseCursor.hide(false) } }
     Box(
@@ -257,12 +278,18 @@ internal fun PlayerScreen(
                     Key.A -> { if (ctl.audioStreams.size > 1) { menu = if (menu == Menu.AUDIO) null else Menu.AUDIO; controls = true }; true }
                     Key.Comma -> { ctl.changeSpeed((ctl.speed - 0.25f).coerceAtLeast(0.5f)); true }
                     Key.Period -> { ctl.changeSpeed((ctl.speed + 0.25f).coerceAtMost(2f)); true }
-                    else -> if (e.isCtrlPressed && e.key == Key.W) { back(); true } else false
+                    else -> if (e.isCtrlPressed && e.key == Key.W) { leave(); true } else false
                 }
                 if (handled && e.key != Key.Spacebar && e.key != Key.I) { controls = true; poke++ }
                 handled
             }
-            .onPointerEvent(PointerEventType.Move) { controls = true; poke++ }
+            .onPointerEvent(PointerEventType.Move) { ev ->
+                // nur echte Bewegung zählt: ändert sich unter dem ruhenden Zeiger etwas (Knöpfe blenden aus, der Zeiger wird
+                // unsichtbar), meldet das Fenster dieselbe Stelle noch einmal – die Bedienung kam dadurch immer wieder
+                val p = ev.changes.firstOrNull()?.position
+                val from = lastMove
+                if (p != null && (from == null || (p - from).getDistance() > 1.5f)) { lastMove = p; if (from != null || !controls) { controls = true; poke++ } }
+            }
             .onPointerEvent(PointerEventType.Scroll) { ev ->
                 val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
                 if (dy != 0f && menu == null && panel == null) { ctl.changeVolume(ctl.volume - (dy * 4).roundToInt()); volHint++ }
@@ -285,11 +312,11 @@ internal fun PlayerScreen(
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(52.dp), color = Rs.colors.accent, strokeWidth = 3.dp)
         }
 
-        AnimatedVisibility(controls && ctl.error == null && panel != Panel.INFO, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
+        AnimatedVisibility(controls && !leaving && ctl.error == null && panel != Panel.INFO, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
             Controls(
                 ctl, pos, buf, dur, scrub, full,
                 onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.seek(v); pos = v; scrub = null; poke++ },
-                onMenu = { menu = if (menu == it) null else it; poke++ }, back = back,
+                onMenu = { menu = if (menu == it) null else it; poke++ }, back = leave,
                 onEpisodes = { panel = Panel.EPISODES }, onInfo = { panel = Panel.INFO; controls = false }, onFull = toggleFull,
                 onVolume = { ctl.changeVolume(it); poke++ },
             )
@@ -335,7 +362,7 @@ internal fun PlayerScreen(
         var nextFor by remember(ctl.currentId) { mutableStateOf<String?>(null) }
         LaunchedEffect(outroNext, nx?.id) { if (nx != null && outroNext) nextFor = nx.id }
         if (nx != null && ((nextFor == nx.id && !outroDismissed) || ctl.ended)) {
-            NextCard(nx, auto = pp.autoNext, running = ctl.isPlaying || ctl.ended, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) back() else outroDismissed = true })
+            NextCard(nx, auto = pp.autoNext, running = ctl.isPlaying || ctl.ended, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) leave() else outroDismissed = true })
         }
 
         // Zufall: am Anfang kurz zeigen, welche Folge es geworden ist
@@ -355,12 +382,14 @@ internal fun PlayerScreen(
                     Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.accentFill).rsPressable { ctl.retry() }.padding(horizontal = 22.dp, vertical = 11.dp)) {
                         RsText("Erneut versuchen", Rs.type.button, Rs.colors.onAccent)
                     }
-                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(back).padding(horizontal = 22.dp, vertical = 11.dp)) {
+                    Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Rs.colors.button).rsPressable(leave).padding(horizontal = 22.dp, vertical = 11.dp)) {
                         RsText("Zurück", Rs.type.button, Color.White)
                     }
                 }
             }
         }
+        // Vorhang beim Verlassen
+        AnimatedVisibility(leaving, enter = fadeIn(tween(110)), exit = fadeOut(tween(0))) { Box(Modifier.fillMaxSize().background(Color.Black)) }
     }
 }
 

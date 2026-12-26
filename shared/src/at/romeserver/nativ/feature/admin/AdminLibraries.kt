@@ -214,7 +214,7 @@ private fun LibCard(l: LibUi, modifier: Modifier, onScan: (Boolean) -> Unit, onA
             SmallButton("Einlesen", icon = Icons.Rounded.Sync) { onScan(false) }
             Box {
                 RoundAction(Icons.Rounded.MoreHoriz, "Mehr", bg = Color.Transparent, tint = c.textDim) { menu = true }
-                androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
                     androidx.compose.material.DropdownMenuItem({ menu = false; onScan(true) }) { RsText("Alles neu laden (Angaben, Bilder)", Rs.type.body, c.text) }
                     androidx.compose.material.DropdownMenuItem({ menu = false; onAddPath() }) { RsText("Ordner hinzufügen", Rs.type.body, c.text) }
                     androidx.compose.material.DropdownMenuItem({ menu = false; onRename() }) { RsText("Umbenennen", Rs.type.body, c.text) }

@@ -1,18 +1,11 @@
 name: Linux
 
-# Linux-App als Flatpak: bei jeder Änderung an desktop/, shared/ oder linux/ wird gebaut und auf GitHub Pages
-# veröffentlicht (Flatpak-Repo + Installationsseite). Installierte Apps bekommen das Update über die
+# Linux-App als Flatpak: steht in der Datei VERSION eine neue Nummer (dieselbe wie bei Android), wird gebaut und auf GitHub
+# Pages veröffentlicht (Flatpak-Repo + Installationsseite). Andere Änderungen prüft nur der Ablauf „Bauen“. Installierte Apps bekommen das Update über die
 # Softwareverwaltung bzw. den Knopf in der App. Android ist davon nicht berührt (eigener Ablauf „Bauen“).
 on:
   push:
     branches: [main]
-    paths:
-      - 'desktop/**'
-      - 'shared/**'
-      - 'linux/**'
-      - 'gradle/**'
-      - '*.gradle.kts'
-      - '.github/workflows/linux.yaml'
   workflow_dispatch:
 
 concurrency:
@@ -23,7 +16,23 @@ permissions:
   contents: write
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      neu: ${{ steps.v.outputs.neu }}
+    steps:
+      - uses: actions/checkout@v4
+      # schon veröffentlicht (nur an den Neuerungen gefeilt)? Dann nicht noch einmal. Von Hand gestartet: immer
+      - id: v
+        run: |
+          V=$(head -1 VERSION | tr -d ' \r')
+          git fetch -q --depth=1 origin gh-pages && DA=$(git show FETCH_HEAD:latest.json | jq -r .version) || DA=""
+          if [ "$V" != "$DA" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "neu=1" >> "$GITHUB_OUTPUT"; fi
+          echo "VERSION $V, veröffentlicht ${DA:-nichts}"
+
   flatpak:
+    needs: version
+    if: needs.version.outputs.neu == '1'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,10 +63,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # eigene Zählung für Linux (2.1.x), damit sie sich nie mit den Android-Versionen (2.0.x) mischt
+      # dieselbe Nummer wie Android
       - name: Version
         run: |
-          echo "RS_VERSION=2.1.${{ github.run_number }}" >> "$GITHUB_ENV"
+          V=$(head -1 VERSION | tr -d ' \r')
+          echo "$V" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || { echo "::error::In VERSION steht keine gültige Nummer: $V"; exit 1; }
+          echo "RS_VERSION=$V" >> "$GITHUB_ENV"
           echo "RS_DATE=$(date -u +%F)" >> "$GITHUB_ENV"
 
       - name: App bauen (mit eigener Java-Laufzeit)
@@ -68,9 +79,8 @@ jobs:
           sed -i "s/@VERSION@/$RS_VERSION/g; s/@DATE@/$RS_DATE/g" linux/romeserver.sh linux/at.romeserver.Romeserver.metainfo.xml
           # Neuerungen für die Softwareverwaltung (dieselben wie in latest.json)
           python3 - <<'PY'
-          import subprocess, html, re
-          l = [re.sub(r'^\s*[-•]\s*', '', x) for x in subprocess.check_output(['git', 'log', '-1', '--format=%B'], text=True).splitlines() if re.match(r'^\s*[-•]', x)][:8]
-          l = l or [subprocess.check_output(['git', 'log', '-1', '--format=%s'], text=True).strip()]
+          import html, re
+          l = [re.sub(r'^\s*[-•]\s*', '', x).strip() for x in open('VERSION', encoding='utf-8') if re.match(r'^\s*[-•]', x)][:12]
           p = 'linux/at.romeserver.Romeserver.metainfo.xml'
           t = open(p, encoding='utf-8').read().replace('@NOTES@', '<ul>' + ''.join('<li>' + html.escape(x, quote=False) + '</li>' for x in l) + '</ul>')
           open(p, 'w', encoding='utf-8').write(t)
@@ -114,8 +124,7 @@ jobs:
             sed -i '/<!--sig-->/,/<!--\/sig-->/d' site/index.html
           fi
           # was die App für „Neue Version“ liest (Nummer, Größe, die letzten Änderungen)
-          NOTES=$(git log -1 --format=%B | grep -E '^\s*[-•]' | sed 's/^\s*[-•]\s*//' | head -8 | jq -R . | jq -s .)
-          [ -n "$NOTES" ] || NOTES="[$(git log -1 --format=%s | jq -R .)]"
+          NOTES=$(grep -E '^\s*[-•]' VERSION | sed 's/^\s*[-•]\s*//' | head -12 | jq -R . | jq -s .)
           jq -n --arg v "$RS_VERSION" --arg d "$RS_DATE" --argjson s "$(stat -c %s romeserver.flatpak)" --argjson n "$NOTES" \
             '{version: $v, date: $d, size: $s, notes: $n}' > site/latest.json
           touch site/.nojekyll

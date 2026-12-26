@@ -221,6 +221,7 @@ fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) 
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RsShapes.card).background(c.surface)) {
             RsImage(r.hinter ?: r.poster, Modifier.fillMaxSize())
             StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(8.dp), text = statusLine(r))
+            LoadMark(r)
         }
         Spacer(Modifier.height(9.dp))
         RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
@@ -232,6 +233,7 @@ fun RequestCard(r: RsRequest, width: Dp, showWho: Boolean, onClick: () -> Unit) 
 /** Text der Marke: „Demnächst · 12. März“ statt nur „Demnächst“ */
 fun statusLine(r: RsRequest): String? = when {
     r.status == "demnaechst" && r.erscheint != null -> "Ab " + dateDe(r.erscheint)
+    r.status == "laedt" && (r.prozent ?: 0) >= 100 -> "Wird eingelesen"
     else -> seerrStatusText(r.status)
 }
 
@@ -373,6 +375,19 @@ fun AddBadge(modifier: Modifier = Modifier) {
     }
 }
 
+/** Ladestand auf dem Bild: Zahl und Balken am unteren Rand, wie der Fortschritt auf den anderen Karten */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.LoadMark(r: RsRequest) {
+    val pct = r.prozent ?: return
+    if (r.status != "laedt") return
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))))
+    val p by androidx.compose.animation.core.animateFloatAsState(pct / 100f, androidx.compose.animation.core.tween(600), label = "laden")
+    RsText("$pct %", Rs.type.button.copy(fontSize = 17.sp), Color.White, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 11.dp))
+    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.22f))) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).background(Rs.colors.accentFill))
+    }
+}
+
 /** „Bald da“ (Startseite): angefragtes Poster, Stand als Marke – etwas zurückgenommen, denn abspielen lässt es sich noch nicht */
 @Composable
 fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
@@ -382,6 +397,7 @@ fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
             RsImage(r.poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
             StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(7.dp), text = statusLine(r))
+            LoadMark(r)
         }
         Spacer(Modifier.height(9.dp))
         RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)

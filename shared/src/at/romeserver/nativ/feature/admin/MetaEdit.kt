@@ -168,7 +168,7 @@ class MetaViewModel(private val graph: AppGraph, private val id: String) : ViewM
     }
 }
 
-/** „Angaben bearbeiten“ (Admins und wer das Recht hat, aus dem Menü der Detail- und Folgenseite) */
+/** „Metadaten bearbeiten“ (Admins und wer das Recht hat, aus dem Menü der Detailseite) */
 @Composable
 fun MetaEditRoute(graph: AppGraph, route: Route.EditMeta, back: () -> Unit) {
     val vm: MetaViewModel = viewModel(key = "meta:${route.id}", factory = viewModelFactory { initializer { MetaViewModel(graph, route.id) } })
@@ -200,7 +200,7 @@ fun MetaEditContent(
         // bewusst kein LazyColumn: herausgescrollte Felder verlören sonst Schreibmarke und Tastatur
         val scroll = rememberScrollState()
         Column(Modifier.fillMaxSize().wheel(scroll).verticalScroll(scroll).padding(horizontal = 15.dp + readSide()).padding(top = top + 16.dp, bottom = bottom + 110.dp)) {
-            PageHead("Angaben bearbeiten", item?.edit?.title ?: title.ifBlank { null }, back, Modifier.padding(bottom = 18.dp))
+            PageHead("Metadaten bearbeiten", item?.edit?.title ?: title.ifBlank { null }, back, Modifier.padding(bottom = 18.dp))
             when {
                 st.err != null -> EmptyNote(title = "Nicht erreichbar", text = st.err, action = "Nochmal", onAction = onRetry)
                 item == null -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -238,12 +238,12 @@ fun MetaEditContent(
     }
 }
 
-private fun slotName(type: String, kind: String) = when (type) { "Primary" -> if (kind == "Episode") "Folgenbild" else "Poster"; "Backdrop" -> "Hintergrund"; else -> "Logo" }
+private fun slotName(type: String, kind: String) = when (type) { "Primary" -> if (kind == "Episode") "Folgenbild" else "Poster"; "Backdrop" -> "Hintergrund"; "Thumb" -> "Vorschaubild"; else -> "Logo" }
 
 private fun ratio(type: String, kind: String) = if (type == "Primary" && kind != "Episode") 2f / 3f else 16f / 9f
 
 /** zu klein für den großen Bildschirm? (dann steht die Größe in Gelb da) */
-private fun small(type: String, kind: String, w: Int) = w > 0 && when (type) { "Primary" -> w < if (kind == "Episode") 1000 else 600; "Backdrop" -> w < 1600; else -> w < 400 }
+private fun small(type: String, kind: String, w: Int) = w > 0 && when (type) { "Primary" -> w < if (kind == "Episode") 1000 else 600; "Backdrop" -> w < 1600; "Thumb" -> w < 900; else -> w < 400 }
 
 @Composable
 private fun ImageSlot(i: MetaImage, kind: String, modifier: Modifier, onClick: () -> Unit) {

@@ -80,7 +80,7 @@ class PlayWarm(private val graph: AppGraph) : at.romeserver.nativ.platform.Warme
                 if (it.type != BaseItemKind.SERIES) return@async it.id
                 runCatching {
                     api.tvShowsApi.getNextUp(GetNextUpRequest(userId = uid, seriesId = it.id, limit = 1)).content.items.orEmpty().firstOrNull()
-                        ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = it.id, userId = uid, limit = 1)).content.items.orEmpty().firstOrNull()
+                        ?: at.romeserver.nativ.data.JellyfinRepo.firstEpisode(api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = it.id, userId = uid, limit = 200)).content.items.orEmpty())
                 }.getOrNull()?.id
             }
             val item = async {

@@ -177,11 +177,15 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
 
     init {
         // gemerkt (vorgeladen beim Antippen oder vom letzten Besuch): sofort zeigen, still erneuern
-        val cached = graph.rs.peek<SeerrTitle>(path)?.first
+        val known = graph.rs.peek<SeerrTitle>(path)
+        val cached = known?.first
         if (cached != null) st = st.copy(d = cached, sel = preselect(cached, false))
         viewModelScope.launch {
-            // läuft das Vorladen noch, dessen Antwort nehmen statt ein zweites Mal zu fragen
-            runCatching { (if (cached == null) graph.seerrWarm.start(ref.art, ref.tmdb).await() else null) ?: graph.rs.get<SeerrTitle>(path) }
+            // läuft das Vorladen noch, dessen Antwort nehmen; eben erst geholt: nicht noch einmal fragen
+            runCatching {
+                if (cached != null && known.second < at.romeserver.nativ.data.SeerrWarm.FRESH) cached
+                else (if (cached == null) graph.seerrWarm.start(ref.art, ref.tmdb).await() else null) ?: graph.rs.get<SeerrTitle>(path)
+            }
                 .onSuccess { d -> st = st.copy(d = d, err = null, sel = if (st.d == null || st.done != null) preselect(d, st.k4) else st.sel) }
                 .onFailure { e -> if (st.d == null) st = st.copy(err = e.message ?: "Seerr antwortet gerade nicht") }
             // „+“ in der Suche: gleich anfragen
@@ -198,12 +202,11 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
             val ce = graph.rs.peek<SeerrList>(pe); val ca = graph.rs.peek<SeerrList>(pa)
             if (ce != null) show(ce.first, ca?.first)
             // ändert sich kaum: höchstens einmal am Tag neu
-            if (ce == null || ca == null || maxOf(ce.second, ca.second) > 24 * 3600_000L) {
-                val e = async { runCatching { graph.rs.get<SeerrList>(pe) }.getOrNull() }
-                val a = async { runCatching { graph.rs.get<SeerrList>(pa) }.getOrNull() }
-                val ne = e.await() ?: ce?.first; val na = a.await() ?: ca?.first
-                if (ce == null || st.similar.isEmpty()) show(ne, na)
-            }
+            val (ne, na) = graph.seerrWarm.alike(art, ref.tmdb).await()
+            if (ce == null || st.similar.isEmpty()) show(ne, na)
+            // und die ersten davon vorbereiten: von Titel zu Titel zu springen fühlt sich dann genauso an
+            delay(700)
+            graph.seerrWarm.ahead((st.similar + st.alike).take(6))
         }
     }
 
@@ -376,7 +379,7 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
     val vm: SeerrViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrViewModel(graph, ref) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
-    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+    val avatar by androidx.compose.runtime.produceState(graph.repo.userImageNow()) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
     // Farbstimmung aus Kopfbild/Poster – wie auf den Detailseiten der Bibliothek
@@ -528,16 +531,17 @@ fun SeerrPageContent(
     val head: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { posterTop ->
         val meta = seerrMeta(d, serie)
         val label = when {
-            st.isEmpty() -> if (d == null) null else "Nicht in deiner Bibliothek"
+            st.isEmpty() -> "Nicht in deiner Bibliothek"
             st == "verfuegbar" -> "In deiner Bibliothek"
             st == "teilweise" -> "Teilweise in deiner Bibliothek"
             else -> seerrStatusText(st)
         }
         DetailHero(
             backdrop = (d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
-            hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = d?.poster ?: r.poster, logo = null,
-            title = d?.titel?.ifBlank { null } ?: r.titel, label = label, meta = meta, posterTop = posterTop,
-            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info,
+            hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = r.poster ?: d?.poster, logo = null,
+            // Bild und Titel der angetippten Karte bleiben stehen – dieselben Angaben unter anderer Adresse blitzten sonst
+            title = r.titel.ifBlank { d?.titel.orEmpty() }, label = label, meta = meta, posterTop = posterTop,
+            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info, settled = d != null,
         )
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
@@ -722,7 +726,7 @@ private fun SeerrActions(d: SeerrTitle, onRequest: () -> Unit, onLibrary: (Strin
         }
         if (items.isNotEmpty()) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
-            androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(c.surface2)) {
+            at.romeserver.nativ.design.RsMenu(more, { more = false }) {
                 items.forEach { (k, l) ->
                     androidx.compose.material.DropdownMenuItem(onClick = { more = false; onMenu(k) }) {
                         RsText(l, Rs.type.body, if (k == "entfernen" || k == "arrweg") Status.bad else c.text)

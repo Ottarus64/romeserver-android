@@ -152,7 +152,7 @@ private fun TaskRow(t: TaskUi, last: Boolean, onStart: (TaskUi) -> Unit, onStop:
                         Icon(Icons.Rounded.Schedule, null, tint = c.accentText, modifier = Modifier.size(14.dp))
                         RsText(at.romeserver.nativ.data.AdminRepo.planText(t.plan), Rs.type.cardSub.copy(fontSize = 13.sp), c.accentText, Modifier.padding(start = 6.dp))
                     }
-                    androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                    at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
                         (listOfNotNull(t.plan.takeIf { it !in PLANS }) + PLANS).forEach { p ->
                             androidx.compose.material.DropdownMenuItem({ menu = false; if (p != t.plan) onPlan(p) }) { RsText(at.romeserver.nativ.data.AdminRepo.planText(p), Rs.type.body, if (p == t.plan) c.accentText else c.text) }
                         }

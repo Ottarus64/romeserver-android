@@ -5,8 +5,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import org.jellyfin.sdk.api.client.extensions.displayPreferencesApi
-import java.util.UUID
 
 /*
  * „Aus Weiter ansehen / Als Nächstes entfernen“ (wie in der bisherigen App): Nichts wird gelöscht und keine Wiedergabestelle
@@ -59,10 +57,7 @@ class HideStore(private val graph: AppGraph) {
         val s = graph.sessions.session.value ?: return
         graph.scope.launch {
             runCatching {
-                val api = graph.repo.client(s)
-                val uid = UUID.fromString(s.userId)
-                val p = api.displayPreferencesApi.getDisplayPreferences("romeserver", uid, "emby").content
-                api.displayPreferencesApi.updateDisplayPreferences("romeserver", uid, "emby", p.copy(customPrefs = p.customPrefs.orEmpty() + ("hide" to raw)))
+                graph.accountStore.write(s, "hide", raw)
             }
         }
     }
@@ -78,8 +73,7 @@ class HideStore(private val graph: AppGraph) {
         val s = graph.sessions.session.value ?: return
         graph.scope.launch {
             runCatching {
-                val p = graph.repo.client(s).displayPreferencesApi.getDisplayPreferences("romeserver", UUID.fromString(s.userId), "emby").content
-                val raw = p.customPrefs?.get("hide") ?: return@runCatching
+                val raw = graph.accountStore.read(s, "hide") ?: return@runCatching
                 val n = graph.rs.json.decodeFromString(HiddenSet.serializer(), raw)
                 if (n != _state.value) {
                     _state.value = n

@@ -354,9 +354,7 @@ fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>
             RsText(label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (active) c.accentText else c.text, Modifier.weight(1f, fill = false))
             Icon(Icons.Rounded.KeyboardArrowDown, null, tint = if (active) c.accentText else c.textDim, modifier = Modifier.padding(start = 2.dp).size(20.dp))
         }
-        // Ecken wie die Karten der App (sonst fast eckig)
-        androidx.compose.material.MaterialTheme(shapes = androidx.compose.material.MaterialTheme.shapes.copy(medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp))) {
-        androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = { open = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp), modifier = Modifier.background(c.surface2).widthIn(min = 200.dp).heightIn(max = 420.dp)) {
+        RsMenu(open, { open = false }, Modifier.heightIn(max = 420.dp)) {
             options.forEach { (k, l) ->
                 androidx.compose.material.DropdownMenuItem(onClick = { open = false; if (k != current) onPick(k) }) {
                     RsText(l, Rs.type.body, if (k == current) c.accentText else c.text, Modifier.weight(1f))
@@ -364,6 +362,18 @@ fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>
                 }
             }
         }
-        }
+    }
+}
+
+/** Menü an einem Knopf (⋮, Auswahl): runde Ecken wie die Karten der App – von sich aus wäre es fast eckig */
+@Composable
+fun RsMenu(open: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    val m = androidx.compose.material.MaterialTheme
+    // Grund gleich in der Menüfarbe: sonst schimmerte an den runden Ecken ein heller Rand durch
+    androidx.compose.material.MaterialTheme(colors = m.colors.copy(surface = Rs.colors.surface2), shapes = m.shapes.copy(medium = androidx.compose.foundation.shape.RoundedCornerShape(20.dp))) {
+        androidx.compose.material.DropdownMenu(
+            expanded = open, onDismissRequest = onDismiss, offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp),
+            modifier = Modifier.background(Rs.colors.surface2).widthIn(min = 200.dp).then(modifier), content = content,
+        )
     }
 }

@@ -201,12 +201,21 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                 runCatching { ForYou.compute(graph, force = true) }.getOrNull()?.let { r -> _state.value = _state.value.copy(fy = r) }
             }
         }
+        viewModelScope.launch { graph.requestsLeft.collect { n -> if (n > 0) renewTop() } }
         // „Was gefällt dir?“ gespeichert: neue Empfehlungen übernehmen (gerechnet wird dort im Hintergrund)
         viewModelScope.launch {
             graph.tasteChanged.collect { t ->
                 if (t > 0) _state.value = _state.value.copy(fy = ForYou.cached(graph) ?: _state.value.fy, picked = ForYou.picks(graph).size, tick = _state.value.tick + 1)
             }
         }
+    }
+
+    /** Bereich verlassen: jetzt, wo niemand hinsieht, oben neu auswählen und gleich vorbereiten */
+    private suspend fun renewTop() {
+        top = null
+        _state.value = _state.value.copy(tick = _state.value.tick + 1)
+        kotlinx.coroutines.delay(400)
+        if (graph.rs.me.value?.dienste?.seerr == true) graph.seerrWarm.ahead(chosen)
     }
 
     /** beim Öffnen des Bereichs: still erneuern (höchstens alle 20 s) */
@@ -273,24 +282,29 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    /** was oben steht, samt Begründung: bleibt stehen, bis man den Bereich verlässt – auch wenn man etwas davon anfragt */
+    private class Top(val items: List<SeerrItem>, val whys: Map<String, String>)
+    @Volatile private var top: Top? = null
     @Volatile private var chosen: List<SeerrItem> = emptyList()
     @Volatile private var chosenAt = 0L
 
     /**
-     * Fünf Empfehlungen für oben. Sie bleiben, solange man auf der Seite ist, und wechseln beim nächsten Besuch: was zuletzt
+     * Fünf Empfehlungen für oben. Sie bleiben, solange man auf der Seite ist (siehe Top). Beim nächsten Besuch: Angefragtes
+     * ist weg und wird aufgefüllt; liegt der letzte Besuch länger zurück, sind es ganz neue. Was zuletzt
      * oben stand, zählt deutlich weniger (je länger her, desto mehr wieder), dazu etwas Zufall.
      */
     private fun choose(pool: List<SeerrItem>, score: (SeerrItem) -> Double): List<SeerrItem> {
         fun key(x: SeerrItem) = x.art + x.tmdb
-        val keep = chosen.mapNotNull { c -> pool.firstOrNull { key(it) == key(c) } }
-        if (keep.isNotEmpty() && keep.size >= minOf(3, pool.size)) { chosen = keep; return keep }
+        val old = System.currentTimeMillis() - chosenAt > 10 * 60_000L
+        val keep = if (old) emptyList() else chosen.mapNotNull { c -> pool.firstOrNull { key(it) == key(c) } }
+        if (keep.size == 5) { chosen = keep; return keep }
         val before = graph.prefs.getString("anf-oben", null)?.split(',').orEmpty()
         val rnd = kotlin.random.Random(System.nanoTime())
-        val left = pool.associateWith { x ->
+        val left = pool.filter { x -> keep.none { key(it) == key(x) } }.associateWith { x ->
             val i = before.indexOf(key(x))
             (0.3 + score(x).coerceAtLeast(0.0)) * (if (i < 0) 1.0 else 0.2 + 0.6 * i / 20.0) * (0.8 + 0.4 * rnd.nextDouble())
         }.toMutableMap()
-        val out = ArrayList<SeerrItem>()
+        val out = ArrayList(keep)
         while (out.size < 5 && left.isNotEmpty()) {
             // Filme und Serien mischen: dreimal dieselbe Art hintereinander nur, wenn es nichts anderes gibt
             val same = out.takeLast(2).map { it.art }.distinct().singleOrNull()?.takeIf { out.size >= 2 }
@@ -367,10 +381,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         }
         var out = st
         // gewählt wird erst, wenn die Trends da sind (sonst gewönne, was zufällig zuerst geladen war)
-        if (pool.isNotEmpty() && st.rankFilme != null) {
-            val l = choose(pool, ::score)
-            out = out.copy(pick = l.firstOrNull(), picks = l, pickWhy = l.firstOrNull()?.let(::why), whys = l.associate { it.spotId() to why(it) })
-        }
+        if ((top?.items?.size ?: 0) < 3 && pool.isNotEmpty() && st.rankFilme != null) top = choose(pool, ::score).let { l -> Top(l, l.associate { it.spotId() to why(it) }) }
+        top?.let { t -> out = out.copy(pick = t.items.firstOrNull(), picks = t.items, pickWhy = t.items.firstOrNull()?.let { t.whys[it.spotId()] }, whys = t.whys) }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
         val rq = st.req
         if (rq != null) {
@@ -711,7 +723,7 @@ private fun RequestRow(q: RsRequest, showWho: Boolean, manage: Boolean, busy: Bo
                 Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable { if (!busy) menu = true }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.MoreHoriz, "Mehr", tint = c.textDim, modifier = Modifier.size(22.dp))
                 }
-                androidx.compose.material.DropdownMenu(menu, { menu = false }, Modifier.background(c.surface2)) {
+                at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
                     androidx.compose.material.DropdownMenuItem({ menu = false; onAct("loeschen") }) { RsText(if (manage) "Anfrage löschen" else "Anfrage zurückziehen", Rs.type.body, Rs.colors.danger) }
                 }
             }

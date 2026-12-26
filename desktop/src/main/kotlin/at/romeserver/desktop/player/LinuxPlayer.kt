@@ -11,6 +11,9 @@ import at.romeserver.nativ.data.Connection
 import at.romeserver.nativ.data.Session
 import at.romeserver.nativ.platform.AppInfo
 import at.romeserver.nativ.platform.Timber
+import at.romeserver.nativ.player.sameIn
+import at.romeserver.nativ.player.newSubtitle
+import at.romeserver.nativ.player.fileIndex
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.NetworkHeaders
@@ -197,6 +200,7 @@ class LinuxPlayer(
             put("sub-font", "Roboto"); put("sub-bold", "no")
             put("sub-scale", (pp.subSize / 100.0).toString())
             put("sub-margin-y", "46")
+            put("sub-color", "%.2f".format(java.util.Locale.US, pp.subLight / 100.0).let { "$it/$it/$it" })
             if (pp.subBg > 0) {
                 put("sub-border-style", "background-box")
                 put("sub-back-color", "0/0/0/" + "%.2f".format(java.util.Locale.US, pp.subBg / 100.0))
@@ -286,17 +290,17 @@ class LinuxPlayer(
             runCatching { api.userLibraryApi.getIntros(itemId = id, userId = userId).content.items.orEmpty() }.getOrDefault(emptyList())
         } else null
         val item = itemD.await()
-        // Serie: nächste Folge (sonst die erste)
+        // Serie: die nächste Folge, sonst die erste („Neu starten“: immer die erste)
         if (item?.type == BaseItemKind.SERIES) {
             val ep = withContext(Dispatchers.IO) {
                 runCatching {
-                    api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = item.id, limit = 1)).content.items.orEmpty().firstOrNull()
-                        ?: api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = item.id, userId = userId, limit = 1)).content.items.orEmpty().firstOrNull()
+                    (if (resume) api.tvShowsApi.getNextUp(GetNextUpRequest(userId = userId, seriesId = item.id, limit = 1)).content.items.orEmpty().firstOrNull() else null)
+                        ?: at.romeserver.nativ.data.JellyfinRepo.firstEpisode(api.tvShowsApi.getEpisodes(GetEpisodesRequest(seriesId = item.id, userId = userId, limit = 200)).content.items.orEmpty())
                 }.getOrNull()
             }
             introsD?.cancel()
             if (ep == null) { error = "Keine Folge gefunden"; buffering = false; return@coroutineScope }
-            return@coroutineScope load(ep.id, resume = true)
+            return@coroutineScope load(ep.id, resume = resume)
         }
         // Kinomodus: vor Filmen und Folgen von Anfang an erst die Intros
         if (!asIntro && !introsChecked) {
@@ -488,10 +492,14 @@ class LinuxPlayer(
                 }
             }
             val tracks = readTracks()
-            // eingebettete Spuren: mpvs ff-index ist Jellyfins Index (gleiche Reihenfolge im Container); umgewandelt gibt es nur je eine
+            // eingebettete Spuren: mpvs ff-index ist der Platz in der Videodatei (Jellyfin zählt davor noch die Untertitel-Dateien
+            // mit – ohne Umrechnen lief dort die falsche Tonspur); umgewandelt gibt es nur je eine
+            val streams = src.mediaStreams.orEmpty()
+            fun byFile(type: String) = tracks.filter { it.type == type && !it.external }.associate { it.ffIndex to it.id }
+            fun own(list: List<MediaStream>, type: String) = byFile(type).let { t -> list.mapNotNull { s -> streams.fileIndex(s.index)?.let { t[it] }?.let { s.index to it } }.toMap() }
             audioMap = if (playMethod == PlayMethod.TRANSCODE) audioIndex?.let { a -> tracks.firstOrNull { it.type == "audio" }?.let { mapOf(a to it.id) } }.orEmpty()
-                else tracks.filter { it.type == "audio" && !it.external }.associate { it.ffIndex to it.id }
-            subMap = tracks.filter { it.type == "sub" && !it.external }.associate { it.ffIndex to it.id } + extMap
+                else own(audioStreams, "audio")
+            subMap = own(subtitleStreams, "sub") + extMap
             applyTracks()
         }
         if (!startReported) {
@@ -723,15 +731,15 @@ class LinuxPlayer(
     /** Untertitel laden, warten bis der Server ihn eingelesen hat, dann an derselben Stelle mit ihm weiter (Ton bleibt) */
     override suspend fun downloadSubtitle(hit: SubHit): Result<Unit> = runCatching {
         val id = UUID.fromString(currentId)
-        suspend fun subs() = withContext(Dispatchers.IO) {
-            api.userLibraryApi.getItem(itemId = id, userId = userId).content.mediaStreams.orEmpty().filter { it.type == MediaStreamType.SUBTITLE }.map { it.index }.toSet()
-        }
-        val before = subs()
+        suspend fun streams() = withContext(Dispatchers.IO) { api.userLibraryApi.getItem(itemId = id, userId = userId).content.mediaStreams.orEmpty() }
+        val before = streams()
         withContext(Dispatchers.IO) { api.subtitleApi.downloadRemoteSubtitles(id, hit.id) }
-        var fresh: Int? = null
-        repeat(20) { if (fresh == null) { delay(1_000); fresh = (subs() - before).maxOrNull() } }
+        var now = before; var fresh: Int? = null
+        repeat(20) { if (fresh == null) { delay(1_000); now = streams(); fresh = now.newSubtitle(before)?.index } }
         val idx = fresh ?: error("Geladen, aber der Server hat ihn noch nicht eingelesen – gleich noch einmal ins Menü schauen.")
-        restart(audio = audioIndex, sub = idx)
+        // die Nummern sind durch den neuen Untertitel weitergerutscht: dieselbe Tonspur unter ihrer neuen Nummer
+        val playing = source?.mediaStreams.orEmpty().ifEmpty { before }
+        restart(audio = audioIndex?.let { playing.sameIn(it, now) }, sub = idx)
         Unit
     }
 

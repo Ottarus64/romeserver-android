@@ -65,7 +65,9 @@ import at.romeserver.nativ.design.RsText
 import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /*
  * Eine Personenseite für alle (wie in der bisherigen App): egal ob man aus der Bibliothek (Besetzung, Suche) oder aus Seerr
@@ -91,16 +93,25 @@ class PersonViewModel(private val graph: AppGraph, private val jfId: String?, pr
     init {
         viewModelScope.launch {
             val s = graph.sessions.session.value ?: return@launch
+            val on = graph.rs.me.value?.dienste?.seerr != false
+            fun path(tmdb: Int) = "/seerr/person/$tmdb"
+            // Seerr und Bibliothek zugleich fragen (sonst kamen Kopf und Reihen nacheinander)
+            val early = if (on && tmdb0 != null) async { runCatching { graph.rs.get<SeerrPersonInfo>(path(tmdb0)) }.getOrNull() } else null
             val id = jfId ?: tmdb0?.let { runCatching { graph.repo.findPerson(s, name, it) }.getOrNull() }
             val info = id?.let { runCatching { graph.repo.person(s, it) }.getOrNull() }
-            _state.value = _state.value.copy(info = info, loading = false)
-            val tmdb = tmdb0 ?: info?.tmdb ?: return@launch
-            if (graph.rs.me.value?.dienste?.seerr == false) return@launch
-            runCatching { graph.rs.get<SeerrPersonInfo>("/seerr/person/$tmdb") }.onSuccess { p ->
+            val tmdb = tmdb0 ?: info?.tmdb
+            fun show(p: SeerrPersonInfo?) {
                 val have = info?.ids.orEmpty()
-                val rest = p.rollen.filter { r -> r.poster != null && r.art + ":" + r.tmdb !in have && (r.jf == null || r.jf.replace("-", "") !in have) }.map { it.item() }
-                _state.value = _state.value.copy(seerr = p, films = rest.filter { it.art == "film" }, series = rest.filter { it.art == "serie" })
+                val rest = p?.rollen.orEmpty().filter { r -> r.poster != null && r.art + ":" + r.tmdb !in have && (r.jf == null || r.jf.replace("-", "") !in have) }.map { it.item() }
+                _state.value = _state.value.copy(info = info, loading = false, seerr = p, films = rest.filter { it.art == "film" }, series = rest.filter { it.art == "serie" })
             }
+            if (!on || tmdb == null) { show(null); return@launch }
+            val known = graph.rs.peek<SeerrPersonInfo>(path(tmdb))?.first
+            if (known != null) show(known)
+            val ask = early ?: async { runCatching { graph.rs.get<SeerrPersonInfo>(path(tmdb)) }.getOrNull() }
+            // alles auf einmal zeigen; antwortet Seerr zäh, nach einer guten halben Sekunde die Bibliothek allein
+            val got = withTimeoutOrNull(600) { ask.await() }
+            if (got != null) show(got) else { if (known == null) show(null); ask.await()?.let(::show) }
         }
     }
 }

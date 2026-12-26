@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -72,6 +73,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -166,7 +169,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         if (v == _state.value.shuffleUnseen) return
         _state.value = _state.value.copy(shuffleUnseen = v)
         graph.prefs.edit().putString("zufall-$id", if (v) "neu" else "alle").apply()
-        toast(at.romeserver.nativ.design.Toast(if (v) "Zufall nur aus ungesehenen Folgen" else "Zufall aus allen Folgen"))
+        toast(at.romeserver.nativ.design.Toast(if (v) "Zufall aus ungesehenen" else "Zufall aus allen Folgen"))
     }
 
     fun toggleView() {
@@ -319,7 +322,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
     fun togglePlayed(toast: (at.romeserver.nativ.design.Toast) -> Unit = {}) {
         val d = _state.value.detail ?: return
         if (d.kind == Kind.SERIES) { markMany(null, !d.played, toast); return }
-        graph.preload.forget(id); toggle({ it.played }, { dd, v -> dd.copy(played = v) }) { s, v -> graph.repo.setPlayed(s, id, v) }
+        graph.preload.forget(id); toggle({ it.played }, { dd, v -> dd.copy(played = v, progress = null, remainMin = null) }) { s, v -> graph.repo.setPlayed(s, id, v) }
     }
 
     /** Staffel als gesehen/ungesehen (Knopf am Staffelkopf) */
@@ -470,7 +473,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val mayEdit = rsMe?.rechte?.metadaten == true
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshIfOld() }
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
-    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+    val avatar by androidx.compose.runtime.produceState(graph.repo.userImageNow()) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
     // Farbstimmung: Knöpfe und Akzente im Ton des Titels (sofort aus dem Gerät, sonst sobald berechnet – gleitet hinüber)
@@ -518,7 +521,8 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         // Sammlung: der angefangene oder erste ungesehene Teil (die Sammlung selbst lässt sich nicht abspielen)
         onPlay = {
             val m = raw.detail?.members
-            if (m == null) open(Route.Player(route.id))
+            if (m == null) open(Route.Player(route.id, fromStart = raw.detail?.finished == true))
+            else if (raw.detail?.finished == true) m.firstOrNull()?.let { open(Route.Player(it.id, fromStart = true)) }
             else (m.firstOrNull { it.progress != null } ?: m.firstOrNull { !it.played } ?: m.firstOrNull())?.let { open(Route.Player(it.id)) }
         },
         onSeerr = { open(it.ref().route()) },
@@ -748,6 +752,31 @@ fun DetailContent(
     }
 }
 
+/**
+ * Kopf der Detailseiten am Rechner: steht mit seinem unteren Ende immer gleich weit über dem unteren Fensterrand, darunter
+ * beginnen Staffeln oder Besetzung. So ist der Abstand dorthin bei jedem Titel gleich, und bei wenig Text bleibt oben mehr
+ * vom Bild frei statt unten ein Loch. Einmal gesetzt, bleibt er stehen: Klappt man den Text auf, wächst er nur nach unten.
+ */
+@Composable
+private fun Modifier.standOnFold(start: Dp, screenH: Dp, settled: Boolean): Modifier {
+    val spot = remember { FoldTop() }
+    // Angaben kommen erst nach dem Öffnen: vom vorläufigen Platz dorthin gleiten statt springen
+    val slide = remember { androidx.compose.animation.core.Animatable(if (settled) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(settled) { if (settled && slide.value < 1f) slide.animateTo(1f, tween(300, easing = at.romeserver.nativ.design.RsMotion.standard)) }
+    return this.layout { m, k ->
+        val p = m.measure(k.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
+        val h = screenH.roundToPx(); val low = FOLD_GAP.roundToPx()
+        if (settled && (spot.top < 0 || spot.w != k.maxWidth || spot.h != h)) { spot.top = (h - low - p.height).coerceAtLeast(FOLD_MIN.roundToPx()); spot.w = k.maxWidth; spot.h = h }
+        val from = start.roundToPx(); val to = if (spot.top < 0) from else spot.top
+        layout(p.width, maxOf(h, to + p.height + low)) { p.place(0, from + ((to - from) * slide.value).roundToInt()) }
+    }
+}
+
+/** gemerkter Platz des Kopfes samt den Fenstermaßen, für die er gilt */
+private class FoldTop { var top = -1; var w = 0; var h = 0 }
+private val FOLD_GAP = 36.dp
+private val FOLD_MIN = 88.dp
+
 /** Wo das Poster der Detailseiten beginnt: Handy ab der Bildschirmmitte, breit höher (das Bild ist breiter als hoch) */
 @Composable
 fun detailPosterTop(screenH: Dp): Dp =
@@ -882,7 +911,7 @@ private fun Hero(d: Detail?, hintTitle: String, hintImage: String?, hintBackdrop
         // dieselbe Adresse wie die Karte (420 px) → das Bild bleibt einfach stehen; sonst ist es vorgeladen (prewarm)
         poster = if (d == null) hintImage else d.posterUrl ?: hintImage,
         logo = d?.logoUrl?.takeIf { d.kind != Kind.EPISODE }, title = d?.title ?: hintTitle, label = d?.episodeLabel,
-        meta = d?.meta.orEmpty(), posterTop = posterTop, side = side,
+        meta = d?.meta.orEmpty(), posterTop = posterTop, side = side, settled = d != null,
     )
 }
 
@@ -899,8 +928,10 @@ fun DetailHero(
     side: (@Composable () -> Unit)? = null,
     /** breit: der Kopf füllt das ganze Fenster (Sammlungen nicht – dort sind die Filme die Hauptsache) */
     full: Boolean = true,
+    /** Angaben sind da (vorher kennt man die Höhe des Kopfes nicht) */
+    settled: Boolean = true,
 ) {
-    if (Rs.layout.wide) { WideHero(backdrop, hintBackdrop, poster, logo, title, label, meta, posterTop, labelColor, full, side); return }
+    if (Rs.layout.wide) { WideHero(backdrop, hintBackdrop, poster, logo, title, label, meta, posterTop, labelColor, full, side, settled = settled); return }
     val c = Rs.colors
     val bd = backdrop
     // etwas größer als bisher (134 × 201)
@@ -977,12 +1008,14 @@ fun WideHero(
     labelColor: Color, full: Boolean, side: (@Composable () -> Unit)?,
     /** Folgenseite: Standbild 16:9 statt Poster; [onImage]: Klick darauf, [over]: was auf dem Bild liegt */
     ratio: Float = 2f / 3f, imageH: Dp? = null, onImage: (() -> Unit)? = null, over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
+    /** Angaben sind da: erst dann steht fest, wie hoch der Kopf wird */
+    settled: Boolean = true,
 ) {
     val c = Rs.colors
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val posterH = imageH ?: widePosterH(screenH)
     // Angaben kamen erst nach dem Öffnen: weich einblenden
-    val ready = meta.isNotEmpty()
+    val ready = if (full) settled else meta.isNotEmpty()
     val f = remember { androidx.compose.animation.core.Animatable(if (ready) 1f else 0f) }
     androidx.compose.runtime.LaunchedEffect(ready) { if (ready) f.animateTo(1f, tween(260, easing = at.romeserver.nativ.design.RsMotion.standard)) }
     Box(Modifier.fillMaxWidth().heightIn(min = if (full) screenH else 0.dp)) {
@@ -995,7 +1028,7 @@ fun WideHero(
             // links abgedunkelt, damit Titel und Text auf jedem Bild ruhig lesbar sind
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to c.bg.copy(alpha = 0.72f), 0.35f to c.bg.copy(alpha = 0.34f), 0.65f to Color.Transparent)))
         }
-        Column(Modifier.padding(start = Rs.layout.pad, end = Rs.layout.pad, top = posterTop, bottom = 44.dp).fillMaxWidth()) {
+        Column((if (full) Modifier.standOnFold(posterTop, screenH, settled) else Modifier.padding(top = posterTop, bottom = 44.dp)).padding(horizontal = Rs.layout.pad).fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().height(posterH)) {
                 Box(
                     Modifier.fillMaxHeight().aspectRatio(ratio).then(if (onImage != null) Modifier.rsPressable(onImage) else Modifier).shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
@@ -1069,7 +1102,7 @@ private fun Tomato(fresh: Boolean, modifier: Modifier) {
 /** Wahl des Zufallsmodus (langes Drücken auf den Zufallsknopf): die aktive Zeile mit Haken */
 @Composable
 fun ShuffleMenu(open: Boolean, unseen: Boolean, onPick: (Boolean) -> Unit, onDismiss: () -> Unit) {
-    androidx.compose.material.DropdownMenu(expanded = open, onDismissRequest = onDismiss, modifier = Modifier.background(Rs.colors.surface2)) {
+    at.romeserver.nativ.design.RsMenu(open, onDismiss) {
         ShuffleItems(unseen, onPick)
     }
 }
@@ -1077,7 +1110,7 @@ fun ShuffleMenu(open: Boolean, unseen: Boolean, onPick: (Boolean) -> Unit, onDis
 /** die beiden Zeilen „Zufall aus allen“ / „Nur ungesehene“ – im eigenen Menü und im ⋮-Menü */
 @Composable
 fun androidx.compose.foundation.layout.ColumnScope.ShuffleItems(unseen: Boolean, onPick: (Boolean) -> Unit) {
-        listOf(false to "Zufall aus allen Folgen", true to "Zufall nur aus ungesehenen").forEach { (v, label) ->
+        listOf(false to "Zufall aus allen Folgen", true to "Zufall aus ungesehenen").forEach { (v, label) ->
             androidx.compose.material.DropdownMenuItem(onClick = { onPick(v) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -1109,7 +1142,7 @@ private fun Actions(
     val series = d.kind == Kind.SERIES
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // leere Sammlung: nichts zum Abspielen
-        if (d.members == null || d.members.isNotEmpty()) PlayButton(if (d.progress != null || d.members?.any { it.progress != null } == true) "Fortsetzen" else "Abspielen", Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
+        if (d.members == null || d.members.isNotEmpty()) PlayButton(d.playLabel, if (d.finished) Icons.Rounded.Replay else Icons.Rounded.PlayArrow, Modifier.height(52.dp), onClick = onPlay)
         d.trailerUrl?.let { url -> CircleButton(Icons.Rounded.Theaters, "Trailer", size = 48.dp) { onTrailer(url) } }
         // Zufall: Tippen spielt, gedrückt halten wählt „alle“ oder „nur ungesehene“ (Punkt am Zeichen = nur ungesehene)
         if (d.kind == Kind.SERIES) Box {
@@ -1130,7 +1163,7 @@ private fun Actions(
         val adminItems = onAdminRefresh != null || onIdentify != null || onEditMeta != null
         if ((series && season != null) || removable || adminItems) Box {
             CircleButton(Icons.Rounded.MoreVert, "Mehr", size = 48.dp) { more = true }
-            androidx.compose.material.DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.background(Rs.colors.surface2)) {
+            at.romeserver.nativ.design.RsMenu(more, { more = false }) {
                 if (series && season != null) {
                     androidx.compose.material.DropdownMenuItem(onClick = {
                         more = false
@@ -1142,8 +1175,8 @@ private fun Actions(
                 }
                 if (adminItems) {
                     if (series && season != null) androidx.compose.material.Divider(color = Rs.colors.text.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 4.dp))
-                    onEditMeta?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Angaben bearbeiten …", Rs.type.body, Rs.colors.text) } }
-                    onAdminRefresh?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Angaben aktualisieren", Rs.type.body, Rs.colors.text) } }
+                    onEditMeta?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Metadaten bearbeiten …", Rs.type.body, Rs.colors.text) } }
+                    onAdminRefresh?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Metadaten aktualisieren", Rs.type.body, Rs.colors.text) } }
                     onIdentify?.let { f -> androidx.compose.material.DropdownMenuItem(onClick = { more = false; f() }) { RsText("Neu zuordnen …", Rs.type.body, Rs.colors.text) } }
                 }
                 if (removable) {

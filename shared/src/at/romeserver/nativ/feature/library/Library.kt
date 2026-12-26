@@ -69,7 +69,10 @@ class LibraryViewModel(private val graph: AppGraph, private val id: String) : Vi
     private val _state = MutableStateFlow(LibraryState(sort = graph.prefs.getString("rs-lib-sort@$id", "name") ?: "name"))
     val state: StateFlow<LibraryState> = _state
 
-    init { load() }
+    init {
+        load()
+        viewModelScope.launch { graph.metaChanged.collect { m -> _state.value = _state.value.copy(items = _state.value.items.map(m::card)); load() } }
+    }
 
     private fun load() {
         val s = graph.sessions.session.value ?: return

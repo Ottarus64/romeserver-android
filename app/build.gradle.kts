@@ -13,9 +13,9 @@ kotlin {
     }
 }
 
-// Versionsnummer: CI setzt RS_VERSION (1.x.y aus der Laufnummer); lokal 0.0.1
+// Versionsnummer: CI setzt RS_VERSION aus der Datei VERSION (3.0, 3.1 …); lokal 0.0.1
 val rsVersion: String = System.getenv("RS_VERSION") ?: "0.0.1"
-val rsCode: Int = rsVersion.split('.').map { it.toIntOrNull() ?: 0 }.let { (a, b, c) -> a * 1_000_000 + b * 1_000 + c }
+val rsCode: Int = rsVersion.split('.').map { it.toIntOrNull() ?: 0 }.let { v -> v.getOrElse(0) { 0 } * 1_000_000 + v.getOrElse(1) { 0 } * 1_000 + v.getOrElse(2) { 0 } }
 
 android {
     namespace = "at.romeserver.nativ"
@@ -57,6 +57,8 @@ android {
         }
         getByName("debug") {
             applicationIdSuffix = ".debug"
+            // Testversion auch für den Emulator am PC
+            ndk { abiFilters += "x86_64" }
         }
     }
 

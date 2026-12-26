@@ -83,6 +83,22 @@ class LinuxAll : DesktopShots() {
         SettingsContent(LookPrefs(accent = "Terrakotta", ground = "schwarz", mood = MoodMode.UEBERALL), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen")
     }
 
+    @Test fun settingsLookAll() = shot("m17b-einstellungen-aussehen-ganz", h = 2300) {
+        SettingsContent(LookPrefs(spotFrom = setOf("fresh", "liked")), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen")
+    }
+
+    /** fertig geschaut: „Neu starten“ statt „Fortsetzen“ */
+    @Test fun detailFinished() = shot("m87-detail-neu-starten") {
+        DetailContent(DetailState(detail = movie.copy(played = true, progress = null, remainMin = null)), "", null, {}, {}, {}, {}, {}, {}, {})
+    }
+
+    /** „Bald da“ mit Ladestand: lädt, fertig (wird eingelesen), genehmigt */
+    @Test fun soonPercent() = shot("m88-bald-da-prozent", h = 520) {
+        at.romeserver.nativ.feature.requests.Shelf("Bald da", listOf(reqs[0], reqs[1].copy(status = "laedt", prozent = 100), reqs[2].copy(status = "genehmigt")), key = { it.id }, caption = "angefragt") { r ->
+            at.romeserver.nativ.feature.requests.SoonCard(r, 180.dp) {}
+        }
+    }
+
     @Test fun detailSeriesList() = shot("m20-detail-serie-liste") {
         DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), view = EpView.LISTE), "", null, {}, {}, {}, {}, {}, {}, {})
     }

@@ -48,6 +48,25 @@ class FitShots : DesktopShots() {
 
     @Test fun trefferLaptop() = shot("p22-treffer-laptop", w = 1366, h = 768) { searchResultsPage() }
     @Test fun sucheLaptop() = shot("p23-suche-laptop", w = 1366, h = 768) { withRail(at.romeserver.nativ.ui.Tab.SUCHE) { at.romeserver.nativ.feature.search.SearchContent(stoebern, false, {}, {}, {}, {}, {}, {}, {}) } }
+    @Composable private fun treffer(st: at.romeserver.nativ.feature.search.SearchState) = withRail(at.romeserver.nativ.ui.Tab.SUCHE) { at.romeserver.nativ.feature.search.SearchContent(st, false, {}, {}, {}, {}, {}, {}, {}) }
+    private val viele = searchHits.copy(filter = "m", topKey = null, sections = listOf(searchHits.sections.first().let { s -> s.copy(rows = (0..13).map { i -> s.rows[i % 4].copy(key = "v$i", image = "img://${i + 3}") }) }))
+    @Test fun trefferBreit() = shot("p25-treffer-breit") { treffer(searchHits) }
+    @Test fun trefferEineArt() = shot("p26-treffer-eine-art") { treffer(viele) }
+    @Test fun trefferEineArtKlein() = phone("p27-treffer-eine-art-handy") { searchPage(viele) }
+    @Test fun sucheWartet() = shot("p28-suche-wartet") { treffer(at.romeserver.nativ.feature.search.SearchState(query = "xyz", waiting = true, busy = true)) }
+    @Test fun sucheNichts() = phone("p29-suche-nichts") { searchPage(at.romeserver.nativ.feature.search.SearchState(query = "xyz", none = true)) }
+    private fun breit(name: String, d: at.romeserver.nativ.data.Detail, w: Int = 1920, h: Int = 1080) = shot(name, w = w, h = h) { withRail(at.romeserver.nativ.ui.Tab.START) { DetailContent(DetailState(detail = d, season = 0, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {}) } }
+    @Test fun kopfKurz() = breit("p60-kopf-kurz", series.copy(overview = "Ein kurzer Text.", tagline = null, airTime = null))
+    @Test fun kopfNormal() = breit("p61-kopf-normal", series)
+    @Test fun kopfLang() = breit("p62-kopf-lang", series.copy(overview = text, tagline = "Bitte versuche, jeden Augenblick gleich zu genießen"))
+    @Test fun kopfLaptop() = breit("p63-kopf-laptop", series.copy(overview = text), 1366, 768)
+    @Test fun bibliothekBreit() = shot("p65-bibliothek-breit") { withRail(at.romeserver.nativ.ui.Tab.START) { LibraryContent("Filme", LibraryState(items = lib, loading = false), {}, {}, {}) } }
+    @Test fun menueRund() = shot("p66-menue", w = 1366, h = 768) {
+        withRail(at.romeserver.nativ.ui.Tab.START) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(200.dp)) { at.romeserver.nativ.feature.detail.ShuffleMenu(true, true, {}, {}) } }
+    }
+    /** kleines Fenster (Viertel eines 1440p-Bildschirms) */
+    @Test fun fensterKlein() = shot("p50-fenster-klein", w = 1024, h = 576) { withRail(at.romeserver.nativ.ui.Tab.START) { at.romeserver.nativ.feature.home.HomeContent(at.romeserver.nativ.feature.home.HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {}) } }
+    @Test fun trefferKleinesFenster() = shot("p51-treffer-kleines-fenster", w = 1024, h = 576) { treffer(searchHits) }
     /** schmales Handy, längste Beschriftungen */
     @Test fun bibliothekSchmal() = shot("p09c-bibliothek-schmal", w = 720, h = 1400, scale = 2f) {
         CompositionLocalProvider(LocalLayout provides RsLayout.Phone) { LibraryContent("Filme", LibraryState(items = lib, loading = false, sort = "bewertung"), {}, {}, {}) }

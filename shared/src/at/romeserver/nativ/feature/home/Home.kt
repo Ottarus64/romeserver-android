@@ -72,6 +72,7 @@ import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material.icons.rounded.Check
 
 data class HomeState(
@@ -114,6 +115,17 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         // während der Player läuft, die Reihen schon im Hintergrund umstellen – beim Zurückkommen steht alles an seinem
         // Platz (sonst wanderte die Folge erst dann sichtbar von „Als Nächstes“ nach „Weiter ansehen“)
         viewModelScope.launch { graph.playChanged.collect { t -> if (t > 0) { liveAt = 0; refresh() } } }
+        // Bild oder Titel bearbeitet: sofort in den Karten tauschen, dann still nachladen (Zufallsreihen und Spotlight bleiben stehen)
+        viewModelScope.launch {
+            graph.metaChanged.collect { m ->
+                val st = _state.value
+                _state.value = st.copy(
+                    spotlight = st.spotlight.map { it.copy(backdropUrl = m.url(it.backdropUrl), logoUrl = m.url(it.logoUrl)) },
+                    sections = st.sections.map { sec -> sec.copy(cards = sec.cards.map(m::card)) },
+                )
+                load(keep = true)
+            }
+        }
     }
 
     private fun rows(): List<String> = graph.homeRows.value
@@ -140,14 +152,24 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
+    /** andere Quellen fürs Spotlight gewählt: nur das Spotlight neu holen */
+    fun newSpotlight() {
+        val s = graph.sessions.session.value ?: return
+        viewModelScope.launch {
+            runCatching { graph.repo.home(s, emptyList(), graph.prefs, spotFrom = graph.look.look.value.spotFrom) }
+                .onSuccess { if (it.spotlight.isNotEmpty()) _state.value = _state.value.copy(spotlight = it.spotlight) }
+        }
+    }
+
     private var loadJob: kotlinx.coroutines.Job? = null
 
     /**
      * Startseite laden. Offline geht es schnell: ohne Netz am Gerät sofort, sonst fragt eine kurze Prüfung (2,5 s) nebenher,
      * ob der Server überhaupt antwortet – die Startseite wartet so nicht auf lange Zeitüberschreitungen. Während eines erneuten
      * Versuchs bleibt das Offline-Bild stehen (kein Gerüst, nichts springt); klappt es, stehen die Reihen da.
+     * [keep]: Spotlight und Zufallsreihen nicht neu würfeln.
      */
-    fun load(): kotlinx.coroutines.Job {
+    fun load(keep: Boolean = false): kotlinx.coroutines.Job {
         val s = graph.sessions.session.value ?: return kotlinx.coroutines.Job()
         loadJob?.cancel()
         return viewModelScope.launch {
@@ -163,14 +185,14 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
             val first = _state.value.sections.isEmpty()
             val part: ((at.romeserver.nativ.data.HomeData) -> Unit)? =
                 if (cache != null && first) { d -> _state.value = _state.value.copy(spotlight = d.spotlight, sections = d.sections, loading = false, error = null) } else null
-            runCatching { graph.repo.home(s, rows(), graph.prefs, onPart = part) }
+            runCatching { graph.repo.home(s, rows(), graph.prefs, spotFrom = graph.look.look.value.spotFrom, onPart = part) }
                 .onSuccess {
                     quick.cancel()
                     val again = loadedAt > 0
                     loadedAt = System.currentTimeMillis(); liveAt = loadedAt
                     // gemerkt wird immer das Frische (das nächste Öffnen zeigt so neue Zufallsreihen); gezeigt nur, was nicht springt
                     cache?.let { c -> graph.scope.launch { c.write(s, it) } }
-                    val show = if (cache != null && !first && !again) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it) else it
+                    val show = if ((keep && !first) || (cache != null && !first && !again)) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it) else it
                     _state.value = HomeState(spotlight = show.spotlight, sections = show.sections, loading = false)
                     graph.serverDown.value = false
                 }
@@ -226,7 +248,10 @@ val LocalEditHome = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {}
 fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = {}, onRandom: (() -> Unit)? = null, openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = {}) {
     val vm: HomeViewModel = viewModel(factory = viewModelFactory { initializer { HomeViewModel(graph) } })
     val raw by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(Unit) { vm.refresh(); graph.settingsSync.pull(force = false) }
+    val lookNow by graph.look.look.collectAsStateWithLifecycle()
+    var spotSeen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(lookNow.spotFrom.sorted().joinToString()) }
+    LaunchedEffect(lookNow.spotFrom) { val n = lookNow.spotFrom.sorted().joinToString(); if (n != spotSeen) { spotSeen = n; vm.newSpotlight() } }
     val rowsNow by graph.homeRows.collectAsStateWithLifecycle()
     var rowsSeen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(rowsNow) }
     LaunchedEffect(rowsNow) { if (rowsNow != rowsSeen) { rowsSeen = rowsNow; vm.applyRows() } }
@@ -288,11 +313,24 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     }
     // „Bald da“: was man angefragt hat und noch nicht in der Bibliothek ist (aus dem Vermittler, höchstens einmal pro Minute)
     var soon by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(soonOf(graph.rs.peek<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.first)) }
-    LaunchedEffect(Unit) {
-        val old = graph.rs.peekRaw(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)
-        if (old != null && System.currentTimeMillis() - old.first < 60_000) return@LaunchedEffect
-        if (graph.rs.me.value?.dienste?.seerr == false) return@LaunchedEffect
-        runCatching { graph.rs.get<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ) }.onSuccess { soon = soonOf(it) }
+    // Solange etwas lädt, öfter nachsehen (Prozent auf dem Bild); ist es fertig, verschwindet es hier und steht in der Bibliothek
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            while (true) {
+                val every = if (soon.any { it.status == "laedt" }) 15_000L else 60_000L
+                val age = graph.rs.peekRaw(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.let { System.currentTimeMillis() - it.first } ?: Long.MAX_VALUE
+                if (age >= every && graph.rs.me.value?.dienste?.seerr != false) {
+                    runCatching { graph.rs.get<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ) }.onSuccess {
+                        val n = soonOf(it)
+                        val done = soon.any { o -> o.status == "laedt" && n.none { x -> x.id == o.id } }
+                        soon = n
+                        if (done) vm.load(keep = true)
+                    }
+                }
+                kotlinx.coroutines.delay(every)
+            }
+        }
     }
     // aus „Weiter ansehen“/„Als Nächstes“ Ausgeblendetes weglassen (leere Reihe → ganz weg)
     val hidden by graph.hide.state.collectAsStateWithLifecycle()

@@ -199,11 +199,11 @@ data class IxRow(
 @Serializable data class SearchIndexFile(val v: Int = 3, val user: String = "", val t: Long = 0, val full: Long = 0, val rows: List<IxRow> = emptyList())
 
 /** Folge vom Server */
-@Immutable data class EpRow(val id: String, val name: String, val series: String, val s: Int?, val e: Int?, val img: String?, val overview: String?, val played: Boolean)
+@Immutable data class EpRow(val id: String, val name: String, val series: String, val s: Int?, val e: Int?, val img: String?, val played: Boolean)
 /** Person vom Server (nur mit Bild) */
 @Immutable data class PeRow(val id: String, val name: String, val img: String?)
 /** Antwort des Servers zu einem Begriff */
-@Immutable data class ServerHits(val t: Long, val items: List<IxRow>, val overviews: Map<String, String>, val eps: List<EpRow>, val people: List<PeRow>)
+@Immutable data class ServerHits(val t: Long, val items: List<IxRow>, val eps: List<EpRow>, val people: List<PeRow>)
 
 // ---- Ergebnis ----
 
@@ -230,8 +230,8 @@ data class SearchResult(
     val chips: List<Pair<String, String>> = emptyList(),
     /** nichts gefunden (erst, wenn Server und Seerr geantwortet haben) */
     val none: Boolean = false,
-    /** Bibliothekstreffer, für die eine Beschreibung fehlt */
-    val needOverview: List<String> = emptyList(),
+    /** mindestens ein Treffer passt im Titel/Namen (nicht nur ungefähr) – dann kann man ihn zeigen, ohne auf Server und Seerr zu warten */
+    val strong: Boolean = false,
     /** groß oben zeigen – nur, wenn der Treffer eindeutig ist (sonst null) */
     val topKey: String? = null,
 )
@@ -258,7 +258,6 @@ object SearchEngine {
     fun run(
         raw: String, idx: Prepared?, server: ServerHits?, serverStale: Boolean, serverDone: Boolean,
         seerr: SeerrList?, seerrStale: Boolean, seerrOn: Boolean, seerrDone: Boolean, filter: String, lim0: Int = 4,
-        overviews: Map<String, String> = emptyMap(),
     ): SearchResult {
         val q = SearchText.query(raw)
         if (q.n.isEmpty()) return SearchResult()
@@ -392,11 +391,9 @@ object SearchEngine {
             }
             return out + wait
         }
-        val need = ArrayList<String>()
         val sections = order.filter { f == "all" || f == it }.map { k ->
             val l = if (k == "m" || k == "s") cap(hits.getValue(k)) else hits.getValue(k)
             val shown = l.take(lim)
-            shown.forEach { h -> h.lib?.let { if (k != "e" && it.id !in overviews && server?.overviews?.containsKey(it.id) != true) need += it.id } }
             SearchSection(k, SEC.getValue(k), ONE.getValue(k), shown.map { it.toHit() }, l.size)
         }
         val any = order.isNotEmpty()
@@ -412,7 +409,7 @@ object SearchEngine {
             if (h.rq != null && (ms.any { it.rq == null } || h.fm < 0.6)) return@run null
             h.toHit().key
         }
-        return SearchResult(sections, chips, none = !any && done, needOverview = need, topKey = topKey)
+        return SearchResult(sections, chips, none = !any && done, strong = hits.values.any { l -> l.any { it.s >= 440 } }, topKey = topKey)
     }
 
     private fun H.toHit(): SearchHit = when {

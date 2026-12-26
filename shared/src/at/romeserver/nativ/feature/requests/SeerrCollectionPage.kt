@@ -71,7 +71,8 @@ class SeerrCollectionViewModel(private val graph: AppGraph, private val id: Int)
     private val _ui = MutableStateFlow(CollUi(d = graph.rs.peek<SeerrCollection>("/seerr/sammlung/$id")?.first))
     val ui: StateFlow<CollUi> = _ui
 
-    init { load() }
+    // eben beim Antippen geholt: nicht gleich noch einmal
+    init { if ((graph.rs.peek<SeerrCollection>("/seerr/sammlung/$id")?.second ?: Long.MAX_VALUE) > at.romeserver.nativ.data.SeerrWarm.FRESH) load() }
 
     private fun load() {
         viewModelScope.launch {
@@ -107,7 +108,7 @@ class SeerrCollectionViewModel(private val graph: AppGraph, private val id: Int)
 fun SeerrCollectionRoute(graph: AppGraph, route: Route.SeerrCollection, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
     val vm: SeerrCollectionViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrCollectionViewModel(graph, route.id) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val avatar by androidx.compose.runtime.produceState<String?>(null) {
+    val avatar by androidx.compose.runtime.produceState(graph.repo.userImageNow()) {
         value = graph.sessions.session.value?.let { runCatching { graph.repo.userImage(it) }.getOrNull() }
     }
     SeerrCollectionContent(

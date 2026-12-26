@@ -19,7 +19,9 @@ enum class MoodMode(val label: String, val hint: String) {
     UEBERALL("Überall", "Die ganze App in der Farbe des zuletzt besuchten Titels"),
 }
 
-data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100)
+data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: Set<String> = SPOT.toSet()) {
+    companion object { val SPOT = listOf("fresh", "liked", "resume", "rated") }
+}
 
 /** Aussehen: gewählte Akzentfarbe, Hintergrund, Farbstimmung – und die Stimmungsfarben der Titel (gemerkt im Gerät) */
 class Look(private val platform: Platform) {
@@ -34,6 +36,7 @@ class Look(private val platform: Platform) {
             mood = runCatching { MoodMode.valueOf(prefs.getString("mood", null) ?: "ADAPTIV") }.getOrDefault(MoodMode.ADAPTIV),
             spotAuto = prefs.getBoolean("spot-auto", true),
             zoom = prefs.getInt("zoom", 100),
+            spotFrom = prefs.getString("spot-from", null)?.split(',')?.filter { it in LookPrefs.SPOT }?.toSet()?.ifEmpty { null } ?: LookPrefs().spotFrom,
         ),
     )
     val look: StateFlow<LookPrefs> = _prefs
@@ -45,7 +48,7 @@ class Look(private val platform: Platform) {
     fun set(p: LookPrefs) {
         val old = _prefs.value
         _prefs.value = p
-        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom) }
+        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); putString("spot-from", p.spotFrom.joinToString(",")) }
         // neue Akzentfarbe gewählt: die gemerkte Titelfarbe weicht (wie im Web – erst der nächste Titel färbt wieder um)
         if (p.accent != old.accent || p.mood != MoodMode.UEBERALL) setGlobal(null)
     }
