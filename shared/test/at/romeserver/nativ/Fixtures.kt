@@ -64,26 +64,26 @@ internal fun card(i: Int, title: String, sub: String?, progress: Float? = null, 
 internal val sections = listOf(
     HomeSection("library", "Meine Medien", CardStyle.LIBRARY, listOf(card(30, "Filme", null), card(31, "Serien", null), card(32, "Dokus", null))),
     HomeSection("resume", "Weiter ansehen", CardStyle.WIDE, listOf(
-        card(0, "Breaking Bad", "S1:E2 · Die Katze ist im Sack", 0.35f, playable = true),
+        card(0, "Salz", "S1:E2 · Die Katze ist im Sack", 0.35f, playable = true),
         card(1, "Vikings", "S1:E3 · Der Zorn der Nordmänner", 0.7f, playable = true),
-        card(2, "Tenet", "2020", 0.2f, playable = true),
+        card(2, "Umkehr", "2020", 0.2f, playable = true),
     )),
     HomeSection("latm", "Kürzlich hinzugefügte Filme", CardStyle.POSTER, listOf(
-        card(3, "You Can See Everything", "2026"), card(4, "Tenet", "2020", played = true), card(5, "Die Rückkehr der Jedi-Ritter", "1983"),
+        card(3, "You Can See Everything", "2026"), card(4, "Umkehr", "2020", played = true), card(5, "Die Rückkehr der Jedi-Ritter", "1983"),
         card(6, "Matrix", "1999"),
     ), more = "latm"),
     HomeSection("lats", "Kürzlich hinzugefügte Serien", CardStyle.POSTER, listOf(
-        card(7, "South Park", "1997 – heute", unplayed = 12), card(8, "Severance", "2022 – heute", unplayed = 3), card(9, "Dark", "2017 – 2020", played = true),
+        card(7, "South Park", "1997 – heute", unplayed = 12), card(8, "Nordlicht", "2022 – heute", unplayed = 3), card(9, "Nachtzug", "2017 – 2020", played = true),
     )),
     HomeSection("imdb", "Bestenliste", CardStyle.RANK, listOf(
-        card(10, "Die Verurteilten", "1994"), card(11, "Der Pate", "1972"), card(12, "The Dark Knight", "2008"),
+        card(10, "Die Verurteilten", "1994"), card(11, "Der Pate", "1972"), card(12, "The Nachtzug Knight", "2008"),
     ), caption = "IMDb Top 250"),
 )
 
 internal val spot = listOf(
-    SpotItem("s1", "Dune: Part Two", "img://12", null, listOf(Meta.Stars(8.2f), Meta.Critics(92), Meta.Text("2024"), Meta.Badge("12")), "Science-Fiction • Abenteuer"),
-    SpotItem("s2", "Severance", "img://13", null, listOf(Meta.Stars(8.7f), Meta.Text("2 Staffeln"), Meta.Badge("16")), "Drama • Mystery"),
-    SpotItem("s3", "Tenet", "img://14", null, emptyList(), null),
+    SpotItem("s1", "Glutring 2", "img://12", null, listOf(Meta.Stars(8.2f), Meta.Critics(92), Meta.Text("2024"), Meta.Badge("12")), "Science-Fiction • Abenteuer"),
+    SpotItem("s2", "Nordlicht", "img://13", null, listOf(Meta.Stars(8.7f), Meta.Text("2 Staffeln"), Meta.Badge("16")), "Drama • Mystery"),
+    SpotItem("s3", "Umkehr", "img://14", null, emptyList(), null),
 )
 
 internal val movie = Detail(
@@ -102,7 +102,7 @@ internal val movie = Detail(
 )
 
 internal val series = movie.copy(
-    id = "x1", kind = Kind.SERIES, title = "Severance", meta = listOf(Meta.Text("2022 - heute"), Meta.Stars(8.7f)),
+    id = "x1", kind = Kind.SERIES, title = "Nordlicht", meta = listOf(Meta.Text("2022 - heute"), Meta.Stars(8.7f)),
     tagline = null, progress = 0.6f, liked = false, seen = 12, total = 20, nextLabel = "S2:E3", remainMin = 14,
     seasons = listOf(
         SeasonRef("se1", "Staffel 1", "img://26", unplayed = 0, played = true, year = 2022, rating = 8.6f, count = 9),
@@ -129,7 +129,7 @@ internal val episode = movie.copy(
         "lang" to "DE · EN", "subs" to "UT DE · EN", "rate" to "18,4 Mbit/s", "size" to "6,1 GB", "group" to "FLUX",
     )),
     ep = EpisodeInfo(
-        seriesId = "x1", seriesName = "Severance", seasonId = "se2", seasonName = "Staffel 2", code = "S2:E2", still = "img://24", clock = "49:12",
+        seriesId = "x1", seriesName = "Nordlicht", seasonId = "se2", seasonName = "Staffel 2", code = "S2:E2", still = "img://24", clock = "49:12",
         date = "24.01.2025", minutes = 49, rating = 8.1f, quality = "4K", positionMs = 1_800_000, runtimeMs = 2_952_000,
         tech = listOf("4K", "Dolby Vision", "HEVC", "DD+", "5.1", "18,4 Mbps", "UT", "6,1 GB"),
         audio = listOf(TrackChoice(1, "Deutsch - Dolby Digital+ - 5.1 - Standard"), TrackChoice(2, "Englisch - Dolby Digital+ - 5.1")),
@@ -160,7 +160,7 @@ internal val rel = at.romeserver.nativ.update.Release(
 )
 
 internal val rndPick = at.romeserver.nativ.data.RandomItem(
-    id = "r1", title = "Arrival", kind = Kind.MOVIE, year = 2016, rating = 7.9f, extent = "1 h 56 min", official = "12",
+    id = "r1", title = "Die Ankunft", kind = Kind.MOVIE, year = 2016, rating = 7.9f, extent = "1 h 56 min", official = "12",
     genres = listOf("Science-Fiction", "Drama", "Mystery"),
     overview = "Als weltweit zwölf rätselhafte Raumschiffe landen, soll die Sprachwissenschaftlerin Louise Banks herausfinden, " +
         "ob die Besucher in friedlicher Absicht gekommen sind – und stößt dabei auf eine Sprache, die alles verändert.",
@@ -171,24 +171,24 @@ internal val rndPick = at.romeserver.nativ.data.RandomItem(
 internal fun si(n: Int, t: String, art: String = "film", st: String = "", y: String = "2024", r: Double = 7.4) =
     at.romeserver.nativ.data.SeerrItem(art = art, tmdb = 1000 + n, titel = t, jahr = y, poster = "img://${n % 14 + 3}", hinter = "img://${n % 6 + 20}", status = st, bewertung = r, stimmen = 900)
 
-internal val seerrRow = listOf(si(1, "Dune: Part Three"), si(2, "The Bear", "serie", "verfuegbar"), si(3, "Sinners", st = "wartet"), si(4, "Andor", "serie"), si(5, "Weapons", st = "laedt"), si(6, "Severance", "serie"))
+internal val seerrRow = listOf(si(1, "Glutring 3"), si(2, "Küchenlicht", "serie", "verfuegbar"), si(3, "Kalter Riese", st = "wartet"), si(4, "Lichter der Stadt", "serie"), si(5, "Funkenwald", st = "laedt"), si(6, "Nordlicht", "serie"))
 
 internal val reqs = listOf(
-    at.romeserver.nativ.data.RsRequest(1, "film", "Sinners", "2025", "img://5", "img://20", eigen = true, status = "laedt", prozent = 42, von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 2 * 86400_000L, tmdb = 1),
-    at.romeserver.nativ.data.RsRequest(2, "serie", "The Last of Us", "2023", "img://7", "img://21", eigen = true, status = "demnaechst", erscheint = System.currentTimeMillis() + 9 * 86400_000L, staffeln = listOf(2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 5 * 3600_000L, tmdb = 2),
-    at.romeserver.nativ.data.RsRequest(3, "film", "Weapons", "2025", "img://9", "img://22", eigen = false, status = "wartet", von = at.romeserver.nativ.data.RsVon("Anna"), wann = System.currentTimeMillis() - 40 * 60_000L, tmdb = 3),
-    at.romeserver.nativ.data.RsRequest(4, "serie", "Andor", "2022", "img://11", "img://23", eigen = true, status = "verfuegbar", staffeln = listOf(1, 2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 12 * 86400_000L, tmdb = 4),
+    at.romeserver.nativ.data.RsRequest(1, "film", "Kalter Riese", "2025", "img://5", "img://20", eigen = true, status = "laedt", prozent = 42, von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 2 * 86400_000L, tmdb = 1),
+    at.romeserver.nativ.data.RsRequest(2, "serie", "Tannengrund", "2023", "img://7", "img://21", eigen = true, status = "demnaechst", erscheint = System.currentTimeMillis() + 9 * 86400_000L, staffeln = listOf(2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 5 * 3600_000L, tmdb = 2),
+    at.romeserver.nativ.data.RsRequest(3, "film", "Funkenwald", "2025", "img://9", "img://22", eigen = false, status = "wartet", von = at.romeserver.nativ.data.RsVon("Anna"), wann = System.currentTimeMillis() - 40 * 60_000L, tmdb = 3),
+    at.romeserver.nativ.data.RsRequest(4, "serie", "Lichter der Stadt", "2022", "img://11", "img://23", eigen = true, status = "verfuegbar", staffeln = listOf(1, 2), von = at.romeserver.nativ.data.RsVon("Romeo"), wann = System.currentTimeMillis() - 12 * 86400_000L, tmdb = 4),
 )
 
 internal val rsMe = at.romeserver.nativ.data.RsMe(id = "u", name = "Romeo", admin = true, rechte = at.romeserver.nativ.data.RsRechte("alle", true, true, true, true), v = 7,
     dienste = at.romeserver.nativ.data.RsDienste(true, true, true, true), kategorien = listOf("filme", "serien"))
 
 internal val reihen = listOf(
-    at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(10, "Dune", "img://4", "img://20", listOf(si(511, "Dune").copy(jf = "a"), si(512, "Dune: Part Two").copy(jf = "b"), si(513, "Dune: Part Three"))),
-    at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(11, "John Wick", "img://6", "img://21", listOf(si(521, "John Wick").copy(jf = "a"), si(522, "Kapitel 2").copy(jf = "b"), si(523, "Kapitel 3"), si(524, "Kapitel 4", st = "angefragt"), si(525, "Ballerina"), si(526, "Kapitel 5"), si(527, "Kapitel 6"))),
+    at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(10, "Glutring", "img://4", "img://20", listOf(si(511, "Glutring").copy(jf = "a"), si(512, "Glutring 2").copy(jf = "b"), si(513, "Glutring 3"))),
+    at.romeserver.nativ.feature.requests.LibraryGaps.Reihe(11, "Der Lotse", "img://6", "img://21", listOf(si(521, "Der Lotse").copy(jf = "a"), si(522, "Kapitel 2").copy(jf = "b"), si(523, "Kapitel 3"), si(524, "Kapitel 4", st = "angefragt"), si(525, "Ballerina"), si(526, "Kapitel 5"), si(527, "Kapitel 6"))),
 )
 
-internal val tasteItems = (0 until 15).map { at.romeserver.nativ.data.TasteItem(if (it % 3 == 2) "serie" else "film", 700 + it, listOf("Dune", "Arrival", "Severance", "Heat", "Alien", "Andor", "Sicario", "Prisoners", "The Bear", "Drive", "Her", "Dark", "Blade Runner", "Zodiac", "Fargo")[it], 2015, "img://${it % 14 + 3}") }
+internal val tasteItems = (0 until 15).map { at.romeserver.nativ.data.TasteItem(if (it % 3 == 2) "serie" else "film", 700 + it, listOf("Glutring", "Die Ankunft", "Nordlicht", "Hitzefrei", "Weit draußen", "Lichter der Stadt", "Grenzland", "Hinter Glas", "Küchenlicht", "Landstraße", "Stimmen", "Nachtzug", "Hochhaus 9", "Zwölf Zeichen", "Fargo")[it], 2015, "img://${it % 14 + 3}") }
 
 internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
     me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
@@ -198,24 +198,24 @@ internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
         listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://23"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy", "img://20")),
     ),
     fy = at.romeserver.nativ.feature.requests.ForYou.Result(
-        listOf("Heat", "Severance", "Prisoners", "Alien", "Dark", "Her", "Drive", "Blade Runner", "Slow Horses", "Zodiac", "Arrival", "Memento").mapIndexed { i, t ->
-            si(600 + i, t, if (t in setOf("Severance", "Dark", "Slow Horses")) "serie" else "film", y = "${2024 - i * 2}").copy(genres = listOf(listOf(80, 18), listOf(10765), listOf(53), listOf(878, 27))[i % 4]) },
-        at.romeserver.nativ.feature.requests.ForYou.Shelf("Regie: Denis Villeneuve", "Vier Filme hast du schon gesehen",
-            listOf("Sicario", "Enemy", "Incendies", "Polytechnique", "Maelström").mapIndexed { i, t -> si(700 + i, t, y = "${2015 - i}").copy(genres = listOf(listOf(53, 80), listOf(18))[i % 2]) }, "regie"),
-        mapOf("film1600" to "Regie: Michael Mann, wie bei „Collateral“"),
+        listOf("Hitzefrei", "Nordlicht", "Hinter Glas", "Weit draußen", "Nachtzug", "Stimmen", "Landstraße", "Hochhaus 9", "Schichtwechsel", "Zwölf Zeichen", "Die Ankunft", "Rückwärts").mapIndexed { i, t ->
+            si(600 + i, t, if (t in setOf("Nordlicht", "Nachtzug", "Schichtwechsel")) "serie" else "film", y = "${2024 - i * 2}").copy(genres = listOf(listOf(80, 18), listOf(10765), listOf(53), listOf(878, 27))[i % 4]) },
+        at.romeserver.nativ.feature.requests.ForYou.Shelf("Regie: Mara Lindner", "Vier Filme hast du schon gesehen",
+            listOf("Grenzland", "Spiegel", "Asche", "Winter", "Strudel").mapIndexed { i, t -> si(700 + i, t, y = "${2015 - i}").copy(genres = listOf(listOf(53, 80), listOf(18))[i % 2]) }, "regie"),
+        mapOf("film1600" to "Regie: Jonas Feld, wie bei „Nachtfahrt“"),
     ),
     activeDownloads = 2,
-    rankFilme = (1..10).map { si(it + 200, listOf("Dune: Part Three", "Sinners", "Weapons", "Nosferatu", "Conclave", "Anora", "Flow", "Wicked", "Gladiator II", "The Brutalist")[it - 1], st = if (it == 3) "wartet" else "").copy(genres = listOf(listOf(27, 18), listOf(53), listOf(878, 12))[it % 3]) },
-    rankSerien = listOf("Pluribus II", "Andor", "The Pitt", "Task", "Adolescence", "Paradise", "Silo").mapIndexed { i, t -> si(230 + i, t, "serie", y = "2025").copy(genres = listOf(listOf(18), listOf(10765, 18))[i % 2]) },
-    pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
-    pickWhy = "Passt zu „Severance“ und „Better Call Saul“",
-    dl = listOf(at.romeserver.nativ.data.DlEntry(id = "d1", titel = "Sinners", tmdb = 1, zustand = "laedt", prozent = 63.0, eta = 720)),
+    rankFilme = (1..10).map { si(it + 200, listOf("Glutring 3", "Kalter Riese", "Funkenwald", "Mitternacht", "Stille Post", "Rosa Meer", "Treibholz", "Grünes Licht", "Arena", "Beton")[it - 1], st = if (it == 3) "wartet" else "").copy(genres = listOf(listOf(27, 18), listOf(53), listOf(878, 12))[it % 3]) },
+    rankSerien = listOf("Ebbe", "Lichter der Stadt", "Station 4", "Auftrag", "Dreizehn", "Insel", "Turm").mapIndexed { i, t -> si(230 + i, t, "serie", y = "2025").copy(genres = listOf(listOf(18), listOf(10765, 18))[i % 2]) },
+    pick = si(301, "Das leise Leuchten", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Eine Leuchtturmwärterin empfängt jede Nacht dasselbe Signal. Dann antwortet jemand."),
+    pickWhy = "Passt zu „Nordlicht“ und „Mondsand“",
+    dl = listOf(at.romeserver.nativ.data.DlEntry(id = "d1", titel = "Kalter Riese", tmdb = 1, zustand = "laedt", prozent = 63.0, eta = 720)),
     arrived = listOf(reqs[3]),
     gaps = at.romeserver.nativ.feature.requests.LibraryGaps.Result(
         seasons = listOf(
-            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(401, "The Bear", "serie"), 4, 4),
-            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(402, "Slow Horses", "serie"), 5, 5),
-            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(403, "Reacher", "serie"), 3, 3),
+            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(401, "Küchenlicht", "serie"), 4, 4),
+            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(402, "Schichtwechsel", "serie"), 5, 5),
+            at.romeserver.nativ.feature.requests.LibraryGaps.NewSeason(si(403, "Wanderer", "serie"), 3, 3),
         ),
         reihen = reihen,
     ),
@@ -226,7 +226,7 @@ internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
 )
 
 internal val seerrFilm = at.romeserver.nativ.data.SeerrTitle(
-    art = "film", tmdb = 1, titel = "Sinners", jahr = "2025", laufzeit = 137, genres = listOf("Horror", "Thriller", "Drama"),
+    art = "film", tmdb = 1, titel = "Kalter Riese", jahr = "2025", laufzeit = 137, genres = listOf("Horror", "Thriller", "Drama"),
     text = "Zwei Zwillingsbrüder kehren in ihre Heimatstadt zurück, um neu anzufangen – und stellen fest, dass ein noch größeres Übel auf sie wartet.",
     poster = "img://5", hinter = "img://20", tagline = "Tanz mit dem Teufel", fsk = "FSK 16", bewertung = 7.6,
     bewertungen = at.romeserver.nativ.data.SeerrRatings(7.6, 1800, at.romeserver.nativ.data.SeerrRt(97, 96), at.romeserver.nativ.data.SeerrImdb(7.7)),
@@ -245,12 +245,12 @@ internal val seerrFilm = at.romeserver.nativ.data.SeerrTitle(
 }
 
 internal val filmUi = at.romeserver.nativ.feature.requests.SeerrUi(
-    ref = at.romeserver.nativ.feature.requests.SeerrRef("film", 1, "Sinners", "img://5", "img://20"),
-    d = seerrFilm.copy(sammlung = at.romeserver.nativ.data.SeerrCollRef(9, "Sinners – Die Sammlung", "img://6", "img://22")), similar = seerrRow, alike = seerrRow.reversed(),
+    ref = at.romeserver.nativ.feature.requests.SeerrRef("film", 1, "Kalter Riese", "img://5", "img://20"),
+    d = seerrFilm.copy(sammlung = at.romeserver.nativ.data.SeerrCollRef(9, "Kalter Riese – Die Sammlung", "img://6", "img://22")), similar = seerrRow, alike = seerrRow.reversed(),
 )
 
 internal val seriesD = seerrFilm.copy(
-    art = "serie", titel = "The Last of Us", jahr = "2023", laufzeit = 55, status = "teilweise", jf = "abc",
+    art = "serie", titel = "Tannengrund", jahr = "2023", laufzeit = 55, status = "teilweise", jf = "abc",
     staffeln = listOf(
         at.romeserver.nativ.data.SeerrSeason(1, "Staffel 1", 9, "2023", "img://7", st = "verfuegbar"),
         at.romeserver.nativ.data.SeerrSeason(2, "Staffel 2", 7, "2025", "img://8"),
@@ -261,12 +261,12 @@ internal val seriesD = seerrFilm.copy(
 internal val dl = at.romeserver.nativ.data.RsDownloads(
     tempo = 48_300_000, pausiert = false, frei = 3_400_000_000_000,
     eintraege = listOf(
-        at.romeserver.nativ.data.DlEntry("a", "sab", "Sinners", "2025", "film", "img://5", zustand = "laedt", prozent = 62.0, groesse = 18_400_000_000, rest = 7_000_000_000, eta = 380),
-        at.romeserver.nativ.data.DlEntry("b", "sab", "The Last of Us", "S02E03 · Der lange Weg", "serie", "img://7", zustand = "wartet", prozent = 0.0, groesse = 4_100_000_000, rest = 4_100_000_000),
-        at.romeserver.nativ.data.DlEntry("c", "sab", "Andor", "Staffel 2 · 3 Folgen", "serie", "img://11", zustand = "entpackt", prozent = 100.0, groesse = 9_800_000_000),
-        at.romeserver.nativ.data.DlEntry("d", "arr", "Weapons", "2025", "film", "img://9", zustand = "haengt", prozent = 100.0, groesse = 12_000_000_000, meldung = "Keine passende Datei im Download gefunden"),
+        at.romeserver.nativ.data.DlEntry("a", "sab", "Kalter Riese", "2025", "film", "img://5", zustand = "laedt", prozent = 62.0, groesse = 18_400_000_000, rest = 7_000_000_000, eta = 380),
+        at.romeserver.nativ.data.DlEntry("b", "sab", "Tannengrund", "S02E03 · Der lange Weg", "serie", "img://7", zustand = "wartet", prozent = 0.0, groesse = 4_100_000_000, rest = 4_100_000_000),
+        at.romeserver.nativ.data.DlEntry("c", "sab", "Lichter der Stadt", "Staffel 2 · 3 Folgen", "serie", "img://11", zustand = "entpackt", prozent = 100.0, groesse = 9_800_000_000),
+        at.romeserver.nativ.data.DlEntry("d", "arr", "Funkenwald", "2025", "film", "img://9", zustand = "haengt", prozent = 100.0, groesse = 12_000_000_000, meldung = "Keine passende Datei im Download gefunden"),
     ),
-    verlauf = listOf(at.romeserver.nativ.data.DlEntry("h1", "sab", "Severance", "S02E10", "serie", "img://13", zustand = "fertig", wann = System.currentTimeMillis() - 3 * 3600_000L)),
+    verlauf = listOf(at.romeserver.nativ.data.DlEntry("h1", "sab", "Nordlicht", "S02E10", "serie", "img://13", zustand = "fertig", wann = System.currentTimeMillis() - 3 * 3600_000L)),
     darf = at.romeserver.nativ.data.DlDarf(true, true, true),
 )
 
@@ -285,15 +285,15 @@ internal val searchHits by lazy {
         chips = listOf("all" to "Alle", "m" to "Filme", "s" to "Serien", "p" to "Personen", "e" to "Folgen"),
         sections = listOf(
             at.romeserver.nativ.feature.search.SSection("m", "Filme", "Film", listOf(
-                lib(3, "Dune", "2021", 8.0, 83, seen = true), lib(4, "Dune: Part Two", "2024", 8.5, 92),
-                at.romeserver.nativ.feature.search.SRow("q1", at.romeserver.nativ.data.HitKind.MOVIE, "Dune: Part Three", "2026", null, null, false, "img://9", seerr = si(1, "Dune: Part Three")),
-                lib(5, "Dune", "1984", 6.3, 36),
+                lib(3, "Glutring", "2021", 8.0, 83, seen = true), lib(4, "Glutring 2", "2024", 8.5, 92),
+                at.romeserver.nativ.feature.search.SRow("q1", at.romeserver.nativ.data.HitKind.MOVIE, "Glutring 3", "2026", null, null, false, "img://9", seerr = si(1, "Glutring 3")),
+                lib(5, "Glutring", "1984", 6.3, 36),
             ), 6),
             at.romeserver.nativ.feature.search.SSection("s", "Serien", "Serie", listOf(
-                at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Dune: Prophecy", "2024", 7.1, null, false, "img://10", seerr = si(9, "Dune: Prophecy", "serie", st = "wartet")),
+                at.romeserver.nativ.feature.search.SRow("q2", at.romeserver.nativ.data.HitKind.SERIES, "Glutring: Prophecy", "2024", 7.1, null, false, "img://10", seerr = si(9, "Glutring: Prophecy", "serie", st = "wartet")),
             ), 1),
             at.romeserver.nativ.feature.search.SSection("p", "Personen", "Person", listOf(
-                at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Denis Villeneuve", null, image = "img://21", id = "p1"),
+                at.romeserver.nativ.feature.search.SRow("p1", at.romeserver.nativ.data.HitKind.PERSON, "Mara Lindner", null, image = "img://21", id = "p1"),
                 at.romeserver.nativ.feature.search.SRow("p2", at.romeserver.nativ.data.HitKind.PERSON, "Zendaya", null, image = "img://22", id = "p2"),
                 at.romeserver.nativ.feature.search.SRow("p3", at.romeserver.nativ.data.HitKind.PERSON, "Timothée Chalamet", null, image = null, id = "p3"),
             ), 3),
@@ -325,20 +325,20 @@ internal val adminOverview = at.romeserver.nativ.data.AdminOverview(
     info = at.romeserver.nativ.data.SrvInfo("Romeserver", "10.11.5", "Linux", pendingRestart = true),
     playing = listOf(
         at.romeserver.nativ.data.NowPlaying(
-            "s1", "Anna", "img://30", "Wohnzimmer-TV", "Jellyfin Android TV 0.18", "Severance", "S2:E4 · Woe's Hollow", "img://4",
+            "s1", "Anna", "img://30", "Wohnzimmer-TV", "Jellyfin Android TV 0.18", "Nordlicht", "S2:E4 · Woe's Hollow", "img://4",
             23 * MIN + 12_000, 46 * MIN, false, "Direkt", null, false, false, true,
         ),
         at.romeserver.nativ.data.NowPlaying(
-            "s2", "Max", null, "Pixel 9", "Romeserver 2.0.80", "Dune: Part Two", "2024", "img://5",
+            "s2", "Max", null, "Pixel 9", "Romeserver 2.0.80", "Glutring 2", "2024", "img://5",
             71 * MIN, 166 * MIN, true, "Umwandlung", "H264 · 8,2 Mbit/s · Hardware QSV · wegen Bild", true, true, true,
         ),
     ),
     connected = 5,
     activity = listOf(
-        at.romeserver.nativ.data.ActivityUi(1, "Anna spielt Severance – Woe's Hollow auf Wohnzimmer-TV", null, adminNow - 3 * MIN, 0, "img://30"),
+        at.romeserver.nativ.data.ActivityUi(1, "Anna spielt Nordlicht – Woe's Hollow auf Wohnzimmer-TV", null, adminNow - 3 * MIN, 0, "img://30"),
         at.romeserver.nativ.data.ActivityUi(2, "Max hat sich angemeldet", "Pixel 9 · Romeserver", adminNow - 25 * MIN, 0, null),
         at.romeserver.nativ.data.ActivityUi(3, "Anmeldung fehlgeschlagen: gast", "Falsches Passwort von 84.115.3.20", adminNow - 130 * MIN, 1, null),
-        at.romeserver.nativ.data.ActivityUi(4, "Dune: Part Two wurde hinzugefügt", "Filme", adminNow - 300 * MIN, 0, null),
+        at.romeserver.nativ.data.ActivityUi(4, "Glutring 2 wurde hinzugefügt", "Filme", adminNow - 300 * MIN, 0, null),
         at.romeserver.nativ.data.ActivityUi(5, "Trickplay-Bilder erstellen ist fehlgeschlagen", "ffmpeg mit Code 1 beendet", adminNow - 26 * 60 * MIN, 2, null),
     ),
     disks = listOf(
@@ -394,7 +394,7 @@ internal val adminTasks = listOf(
 )
 
 internal val adminActivity = adminOverview.activity + listOf(
-    at.romeserver.nativ.data.ActivityUi(6, "Anna hat Severance – Hello, Ms. Cobel fertig gesehen", null, adminNow - 27 * 60 * MIN, 0, "img://30"),
+    at.romeserver.nativ.data.ActivityUi(6, "Anna hat Nordlicht – Hello, Ms. Cobel fertig gesehen", null, adminNow - 27 * 60 * MIN, 0, "img://30"),
     at.romeserver.nativ.data.ActivityUi(7, "Server wurde neu gestartet", null, adminNow - 29 * 60 * MIN, 0, null),
     at.romeserver.nativ.data.ActivityUi(8, "Kinder hat sich angemeldet", "Wohnzimmer-TV", adminNow - 30 * 60 * MIN, 0, "img://12"),
 )
@@ -408,13 +408,13 @@ internal val adminLogFiles = listOf(
 
 internal val adminLogText = """
 [2026-12-21 20:12:03.114 +01:00] [INF] [41] Jellyfin.Api.Helpers.MediaInfoHelper: User policy for Max. EnablePlaybackRemuxing: True EnableVideoPlaybackTranscoding: True EnableAudioPlaybackTranscoding: True
-[2026-12-21 20:12:03.402 +01:00] [INF] [41] MediaBrowser.MediaEncoding.Transcoding.TranscodeManager: /usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -init_hw_device vaapi=va:/dev/dri/renderD128 -hwaccel qsv -i file:"/mnt/medien/Filme/Dune Part Two (2024)/Dune.Part.Two.2024.2160p.mkv"
+[2026-12-21 20:12:03.402 +01:00] [INF] [41] MediaBrowser.MediaEncoding.Transcoding.TranscodeManager: /usr/lib/jellyfin-ffmpeg/ffmpeg -analyzeduration 200M -init_hw_device vaapi=va:/dev/dri/renderD128 -hwaccel qsv -i file:"/mnt/medien/Filme/Glutring Part Two (2024)/Glutring.Part.Two.2024.2160p.mkv"
 [2026-12-21 20:14:55.871 +01:00] [WRN] [12] Emby.Server.Implementations.Library.LibraryManager: Kein Bild für "Woe's Hollow" gefunden
-[2026-12-21 20:15:25.123 +01:00] [ERR] [33] Jellyfin.Server.Implementations.Trickplay.TrickplayManager: Trickplay für "Severance" fehlgeschlagen
+[2026-12-21 20:15:25.123 +01:00] [ERR] [33] Jellyfin.Server.Implementations.Trickplay.TrickplayManager: Trickplay für "Nordlicht" fehlgeschlagen
 System.Exception: ffmpeg mit Code 1 beendet
    at MediaBrowser.MediaEncoding.Encoder.MediaEncoder.ExtractVideoImagesOnIntervalAccelerated(...)
 [2026-12-21 20:16:01.004 +01:00] [INF] [7] Emby.Server.Implementations.ScheduledTasks.TaskManager: Medienbibliothek scannen Completed after 0 minute(s) and 36 seconds
-[2026-12-21 20:16:09.553 +01:00] [INF] [55] Emby.Server.Implementations.Session.SessionManager: Playback stopped reported by app "Romeserver" 2.0.80 playing "Dune: Part Two". Stopped at "4260000" ms
+[2026-12-21 20:16:09.553 +01:00] [INF] [55] Emby.Server.Implementations.Session.SessionManager: Playback stopped reported by app "Romeserver" 2.0.80 playing "Glutring 2". Stopped at "4260000" ms
 """.trimIndent()
 
 internal val adminDevices = listOf(
@@ -426,9 +426,9 @@ internal val adminDevices = listOf(
 )
 
 internal val adminHits = listOf(
-    at.romeserver.nativ.data.RemoteHit("h1", "Dune: Part Two", 2024, "img://5", "Paul Atreides vereint sich mit Chani und den Fremen, während er Rache an den Verschwörern sucht, die seine Familie zerstört haben.", "TheMovieDb"),
-    at.romeserver.nativ.data.RemoteHit("h2", "Dune", 2021, "img://6", "Der junge Paul Atreides muss auf den gefährlichsten Planeten des Universums reisen.", "TheMovieDb"),
-    at.romeserver.nativ.data.RemoteHit("h3", "Dune", 1984, "img://7", "Im Jahr 10191 ist das Gewürz Melange die wertvollste Substanz des Universums.", "TheMovieDb"),
+    at.romeserver.nativ.data.RemoteHit("h1", "Glutring 2", 2024, "img://5", "Paul Atreides vereint sich mit Chani und den Fremen, während er Rache an den Verschwörern sucht, die seine Familie zerstört haben.", "TheMovieDb"),
+    at.romeserver.nativ.data.RemoteHit("h2", "Glutring", 2021, "img://6", "Der junge Paul Atreides muss auf den gefährlichsten Planeten des Universums reisen.", "TheMovieDb"),
+    at.romeserver.nativ.data.RemoteHit("h3", "Glutring", 1984, "img://7", "Im Jahr 10191 ist das Gewürz Melange die wertvollste Substanz des Universums.", "TheMovieDb"),
 )
 
 /** alle Verwaltungsseiten – für die Fotos am Handy und am Rechner */
@@ -453,7 +453,7 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "neu-zuordnen" to @Composable {
         Box(Modifier.fillMaxSize()) {
             DetailContent(DetailState(detail = movie), "", null, {}, {}, {}, {}, {}, {}, {})
-            at.romeserver.nativ.feature.admin.IdentifyContent(at.romeserver.nativ.feature.admin.IdentifyState(adminHits), "Dune Part Two", "2024", false)
+            at.romeserver.nativ.feature.admin.IdentifyContent(at.romeserver.nativ.feature.admin.IdentifyState(adminHits), "Glutring Part Two", "2024", false)
         }
     },
     "intros" to @Composable { at.romeserver.nativ.feature.admin.AdminIntrosContent(at.romeserver.nativ.feature.admin.IntrosState(adminIntros), at.romeserver.nativ.data.IntroUpload("Romeserver Halloween.mp4", 48_000_000, 112_000_000), {}) },
@@ -471,11 +471,11 @@ internal val adminScreens: List<Pair<String, @Composable () -> Unit>> = listOf(
     "angaben-folge" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFolge, "", {}) },
     "angaben-bild" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFolge.copy(pick = at.romeserver.nativ.feature.admin.PickState("Primary", metaOffers, busy = "u2")), "", {}) },
     "angaben-poster" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(pick = at.romeserver.nativ.feature.admin.PickState("Backdrop", metaOffers)), "", {}) },
-    "angaben-serie" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(item = metaFilm.item!!.copy(kind = "Series"), edit = metaFilm.edit.copy(title = "Severance", overview = "", status = "Continuing")), "", {}) },
+    "angaben-serie" to @Composable { at.romeserver.nativ.feature.admin.MetaEditContent(metaFilm.copy(item = metaFilm.item!!.copy(kind = "Series"), edit = metaFilm.edit.copy(title = "Nordlicht", overview = "", status = "Continuing")), "", {}) },
 )
 
 private val metaEdit = at.romeserver.nativ.data.MetaEdit(
-    "Dune: Part Two", "2024", "27.02.2024", "Paul Atreides verbündet sich mit den Fremen, um sich an denen zu rächen, die seine Familie zerstört haben. Dabei muss er sich zwischen der Liebe seines Lebens und dem Schicksal des Universums entscheiden.",
+    "Glutring 2", "2024", "27.02.2024", "Paul Atreides verbündet sich mit den Fremen, um sich an denen zu rächen, die seine Familie zerstört haben. Dabei muss er sich zwischen der Liebe seines Lebens und dem Schicksal des Universums entscheiden.",
     listOf("Science-Fiction", "Abenteuer", "Drama"), "FSK-12", "8,2", locked = setOf("Overview"),
 )
 internal val metaFilm = at.romeserver.nativ.feature.admin.MetaState(
@@ -520,17 +520,17 @@ internal val rndIdle = at.romeserver.nativ.feature.random.RandomUi(
 
 /** Sammlung der Bibliothek: vier Filme da, zwei fehlen (einer davon schon angefragt) */
 internal val sammlung = movie.copy(
-    id = "bs1", kind = Kind.OTHER, title = "Dune Filmreihe", tagline = null, progress = null, remainMin = null, media = null, liked = false, people = emptyList(), genres = null,
+    id = "bs1", kind = Kind.OTHER, title = "Glutring Filmreihe", tagline = null, progress = null, remainMin = null, media = null, liked = false, people = emptyList(), genres = null,
     meta = listOf(Meta.Text("4 Filme")), overview = "Die Saga um Paul Atreides und den Wüstenplaneten Arrakis.", seen = 1, total = 4, setId = 9, memberTmdb = setOf(1001, 1002, 1003, 1004),
-    members = listOf("Der Wüstenplanet" to "1984", "Dune" to "2021", "Dune: Part Two" to "2024", "Children of Dune" to "2003").mapIndexed { i, (t, y) ->
+    members = listOf("Der Wüstenplanet" to "1984", "Glutring" to "2021", "Glutring 2" to "2024", "Children of Glutring" to "2003").mapIndexed { i, (t, y) ->
         MediaCard("bm$i", t, y, "img://${i + 3}", kind = Kind.MOVIE, played = i == 0)
     },
 )
-internal val sammlungState = DetailState(detail = sammlung, reihe = at.romeserver.nativ.data.SeerrCollection(9, "Dune Filmreihe",
-    teile = listOf(si(1, "Der Wüstenplanet", st = "verfuegbar", y = "1984"), si(2, "Dune", y = "2021"), si(5, "Dune: Part Three", y = "2026"), si(6, "Dune Messiah", st = "angefragt", y = "2027"))))
+internal val sammlungState = DetailState(detail = sammlung, reihe = at.romeserver.nativ.data.SeerrCollection(9, "Glutring Filmreihe",
+    teile = listOf(si(1, "Der Wüstenplanet", st = "verfuegbar", y = "1984"), si(2, "Glutring", y = "2021"), si(5, "Glutring 3", y = "2026"), si(6, "Glutring Messiah", st = "angefragt", y = "2027"))))
 
 internal val bestState = at.romeserver.nativ.feature.requests.BestState(
-    films = listOf("Der Pate", "Die Verurteilten", "Schindlers Liste", "Pulp Fiction", "Fight Club", "Matrix", "Sieben", "Psycho", "Memento", "Prestige", "Léon", "WALL·E").mapIndexed { i, t -> si(800 + i, t, y = "${1972 + i * 3}", r = 8.7 - i * 0.05) }, series = emptyList())
+    films = listOf("Der Pate", "Die Verurteilten", "Schindlers Liste", "Pulp Fiction", "Fight Club", "Matrix", "Sieben", "Psycho", "Rückwärts", "Prestige", "Léon", "WALL·E").mapIndexed { i, t -> si(800 + i, t, y = "${1972 + i * 3}", r = 8.7 - i * 0.05) }, series = emptyList())
 internal val browseGenres = at.romeserver.nativ.data.SeerrGenres(listOf("Action", "Abenteuer", "Animation", "Komödie", "Krimi", "Dokumentarfilm", "Drama", "Familie", "Fantasy", "Historie", "Horror", "Musik", "Mystery", "Liebesfilm", "Science-Fiction", "Thriller", "Kriegsfilm", "Western")
     .mapIndexed { i, n -> at.romeserver.nativ.data.SeerrGenre(i + 1, n, "img://${20 + i % 6}") })
 internal val reqMany = reqState.copy(picks = listOfNotNull(reqState.pick) + seerrRow.filter { it.hinter != null || it.poster != null }.take(4).map { it.copy(status = "", hinter = it.hinter ?: it.poster) })
