@@ -2,171 +2,241 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Romeserver für Android und Linux</title>
-<meta name="description" content="Die Romeserver-App für Handy und PC zum Herunterladen.">
-<meta name="theme-color" content="#1c2340">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Romeserver: unsere eigene Mediathek für Android und Linux</title>
+<meta name="description" content="Alle Filme und Serien von daheim, in einer App für Handy und Linux-PC.">
+<meta name="theme-color" content="#1c2040">
 <meta property="og:title" content="Romeserver">
-<meta property="og:description" content="Die App für Handy und PC zum Herunterladen.">
+<meta property="og:description" content="Heute Abend läuft, was du willst. Die App für Handy und Linux-PC.">
 <meta property="og:image" content="https://ottarus64.github.io/romeserver-android/bilder/teilen.jpg">
 <meta property="og:url" content="https://ottarus64.github.io/romeserver-android/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="preload" as="image" href="bilder/huegel.webp">
+<link rel="preload" as="font" type="font/woff2" href="bilder/bricolage.woff2" crossorigin>
 <style>
+  @font-face { font-family: Bricolage; src: url(bilder/bricolage.woff2) format("woff2"); font-weight: 200 800; font-stretch: 75% 100%; font-display: swap; }
   @font-face { font-family: Roboto; src: url(bilder/roboto.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
   :root {
     color-scheme: dark;
-    --bg: #16171b; --flaeche: #202228; --tief: #111215; --linie: rgba(255,255,255,.08);
-    --text: #f1f2f5; --leise: #a9adb8; --akzent: #b85632; --akzent-hell: #eba085;
-    --rand: clamp(20px, 5vw, 64px);
+    --nacht: #0f101c; --karte: #1a1a2a; --linie: rgba(255,236,220,.13);
+    --text: #f6f1ec; --leise: #b9b4c4; --akzent: #b85632; --hell: #f0a688; --licht: #ffd08a;
+    --rand: clamp(20px, 5vw, 72px);
+    --n: 0; --m: 0;
   }
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.55 Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-  .breit { max-width: 1160px; margin: 0 auto; padding: 0 var(--rand); }
-  a { color: var(--akzent-hell); }
-  h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
-  p { margin: 0; }
+  html { scroll-behavior: smooth; background: var(--nacht); }
+  body { margin: 0; color: var(--text); font: 18px/1.6 Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  h1, h2, h3 { margin: 0; font-family: Bricolage, Roboto, sans-serif; font-weight: 700; font-stretch: 88%; letter-spacing: -.025em; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  a { color: var(--hell); }
+  img { display: block; max-width: 100%; }
+  .breit { max-width: 1240px; margin: 0 auto; padding: 0 var(--rand); }
+  :focus-visible { outline: 3px solid var(--licht); outline-offset: 4px; }
 
-  /* Kopf: dieselbe Sprache wie das Startbild in der App */
-  .kopf { position: relative; overflow: hidden; }
-  .kopf::before { content: ""; position: absolute; inset: 0; background: url(bilder/huegel.webp) 60% 20% / cover; }
-  .kopf::after { content: ""; position: absolute; inset: 0; background:
-    linear-gradient(to top, var(--bg) 0, rgba(22,23,27,.82) 22%, rgba(22,23,27,.28) 62%, rgba(22,23,27,.1)),
-    linear-gradient(to right, rgba(22,23,27,.72), rgba(22,23,27,0) 68%); }
-  .kopf .breit { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr auto; gap: 40px 72px; align-items: center; padding-top: 72px; }
-  .marke { width: 76px; height: 76px; display: block; margin-bottom: 26px; }
-  h1 { font-size: clamp(46px, 7.4vw, 84px); line-height: 1; }
-  .satz { font-size: clamp(18px, 2vw, 21px); color: #dcdee4; margin-top: 18px; max-width: 27em; text-wrap: pretty; }
-  .wahl { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
-  .stand { color: #c3c6cf; font-size: 15px; margin-top: 18px; }
+  /* Der Abend: eine feste Landschaft hinter der ganzen Seite. --n (0…1) lässt die Sonne untergehen, --m dämpft sie hinter dem Text */
+  .abend { position: fixed; inset: 0; height: 100lvh; overflow: hidden; z-index: -1; pointer-events: none; }
+  .abend > * { position: absolute; inset: 0; }
+  .tag { background: linear-gradient(#1d2244 0%, #5d4470 34%, #c86f62 60%, #ffc48f 80%); }
+  .nachthimmel { background: linear-gradient(#070814 0%, #12142c 45%, #27264a 80%); opacity: var(--n); }
+  .sterne { width: 100%; height: 100%; opacity: calc(.12 + var(--n) * .88); }
+  .sonne { inset: auto; left: 68%; top: 26%; width: clamp(88px, 11vw, 168px); aspect-ratio: 1; border-radius: 50%; background: #ffe9c4;
+    isolation: isolate; transform: translateY(calc(var(--n) * 62lvh)); opacity: calc(1.6 - var(--n) * 1.6); }
+  .sonne::before { content: ""; position: absolute; inset: -280%; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,222,170,.75) 0, rgba(255,214,160,.62) 16%, rgba(255,196,140,.3) 32%, rgba(255,180,125,.1) 60%, rgba(255,170,120,0)); z-index: -1; }
+  .berge { width: 100%; height: 100%; will-change: transform; }
+  .fern { transform: translateY(calc(var(--n) * 2.5lvh)); }
+  .dunkel { opacity: var(--n); }
+  .schleier { background: var(--nacht); opacity: var(--m); }
+  .fenster-licht { opacity: calc((.25 + var(--n) * .75) * (1 - var(--m))); }
 
-  .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; padding: 0 28px 0 22px; border-radius: 27px; border: 0;
-    background: rgba(255,255,255,.15); color: #fff; font: 600 17px/1 Roboto, system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: background-color .16s, transform .16s; }
-  .knopf:not(:has(svg)) { padding: 0 28px; }
-  .knopf svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
-  .knopf:hover { background: rgba(255,255,255,.22); }
+  .oben { position: absolute; top: 0; left: 0; right: 0; }
+  .oben .breit { display: flex; align-items: center; gap: 12px; padding-top: 24px; font: 700 21px/1 Bricolage, sans-serif; letter-spacing: -.02em; }
+  .oben svg { width: 34px; height: 34px; }
+  .oben nav { margin-left: auto; display: flex; gap: 6px; font: 500 16px/1 Roboto, sans-serif; letter-spacing: 0; }
+  .oben nav a { color: var(--text); text-decoration: none; padding: 14px 14px; border-radius: 22px; }
+  .oben nav a:hover { background: rgba(255,255,255,.12); }
+
+  .anfang { min-height: 92svh; display: flex; align-items: flex-start; padding: clamp(116px, 19svh, 210px) 0 40svh; }
+  .anfang .breit { width: 100%; }
+  h1 { font-size: clamp(50px, 8.3vw, 122px); line-height: .94; max-width: 8.6em; letter-spacing: -.035em; }
+  .anfang p { font-size: clamp(18px, 1.7vw, 22px); line-height: 1.5; max-width: 27em; margin-top: 26px; color: #fdf3ea; }
+  .wahl { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 32px; }
+
+  .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; padding: 0 28px; border-radius: 28px; border: 0; color: #fff; background: rgba(30,24,52,.66);
+    font: 600 17px/1 Roboto, sans-serif; text-decoration: none; cursor: pointer; transition: background-color .16s, transform .16s; }
+  .knopf svg { width: 24px; height: 24px; fill: currentColor; margin-left: -6px; flex: none; }
+  .knopf:hover { background: rgba(30,24,52,.85); }
   .knopf:active { transform: scale(.97); }
-  .knopf.voll { background: var(--akzent); }
-  .knopf.voll:hover { background: #c66340; }
-  :focus-visible { outline: 3px solid var(--akzent-hell); outline-offset: 3px; }
+  .knopf.voll { background: var(--akzent); } .knopf.voll:hover { background: #a74a28; }
 
-  .handy { width: 290px; border-radius: 44px; padding: 9px; background: #08090b; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 40px 80px rgba(0,0,0,.5); }
-  .handy img { display: block; width: 100%; height: auto; border-radius: 35px; }
-  .kopf .handy { margin-bottom: -90px; }
+  .geraete { position: relative; margin-top: -26svh; }
+  .schirm { border-radius: 14px; overflow: hidden; background: #0a0a10; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 50px 120px rgba(4,4,14,.65); }
+  .schirm img { width: 100%; height: auto; }
+  .handy { border-radius: 40px; padding: 8px; background: #07070c; box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 40px 90px rgba(4,4,14,.7); }
+  .handy img { width: 100%; height: auto; border-radius: 32px; }
+  .geraete .schirm { margin-right: 9%; }
+  .geraete .handy { position: absolute; right: var(--rand); bottom: -56px; width: 21.5%; min-width: 190px; }
 
-  section { padding: 104px 0 0; }
-  .paar { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
-  h2 { font-size: clamp(32px, 4vw, 44px); line-height: 1.1; }
-  .unter { color: var(--leise); margin-top: 10px; }
-  ol { list-style: none; margin: 30px 0 34px; padding: 0; counter-reset: n; }
-  ol li { counter-increment: n; position: relative; padding: 0 0 18px 46px; color: var(--leise); }
-  ol li::before { content: counter(n); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 50%; background: var(--flaeche); color: var(--text); font: 600 14px/28px Roboto, sans-serif; text-align: center; }
-  ol b { display: block; color: var(--text); font-weight: 600; }
+  h2 { font-size: clamp(38px, 5.6vw, 76px); line-height: 1; }
+  .szenen { display: grid; grid-template-columns: 1fr minmax(300px, 340px); gap: clamp(48px, 9vw, 140px); margin-top: 130px; }
+  .szenen article { min-height: 92vh; display: flex; flex-direction: column; justify-content: center; }
+  .szenen p { font-size: clamp(18px, 1.6vw, 21px); color: var(--leise); margin-top: 22px; max-width: 27em; }
+  .szenen article .handy { display: none; }
+  .halter { position: sticky; top: calc(50vh - 362px); height: 724px; margin: calc(46vh - 362px) 0; }
+  .halter .handy { height: 100%; aspect-ratio: 668 / 1437; max-width: 100%; position: relative; }
+  .halter .handy img { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: cover; object-position: top; opacity: 0; transition: opacity .5s; }
+  .halter .handy img.an { opacity: 1; }
 
-  #android .handy { justify-self: center; }
-  .qr { display: flex; align-items: center; gap: 20px; margin-top: 34px; color: var(--leise); font-size: 15px; max-width: 390px; }
-  .qr span { flex: none; width: 104px; height: 104px; background: #fff; border-radius: 16px; padding: 11px; }
-  .qr img { display: block; width: 100%; height: 100%; }
+  .kino { padding-top: 120px; }
+  .kino p { font-size: clamp(18px, 1.6vw, 21px); color: var(--leise); margin-top: 20px; max-width: 32em; }
+  .kino .schirm { margin-top: 52px; }
 
-  .fenster { border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 40px 90px rgba(0,0,0,.45); margin-top: 48px; }
-  .fenster img { display: block; width: 100%; height: auto; }
-  .linux { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 56px; align-items: start; margin-top: 44px; }
-  .linux ol { margin-top: 0; margin-bottom: 14px; }
-  .befehl { background: var(--tief); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--linie); padding: 16px 18px; }
-  .befehl div { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--leise); font-size: 15px; }
-  .befehl button { background: none; border: 0; color: var(--akzent-hell); font: 600 15px/1 Roboto, sans-serif; padding: 12px; margin: -8px -8px -8px 0; cursor: pointer; border-radius: 20px; }
-  .befehl code { display: block; margin-top: 10px; font: 14px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; overflow-wrap: anywhere; color: #dfe1e7; }
-  .klein { color: var(--leise); font-size: 15px; margin-top: 16px; }
+  .holen { padding-top: 170px; scroll-margin-top: -60px; }
+  .wege { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 48px; }
+  .weg { background: var(--karte); border-radius: 30px; padding: clamp(26px, 3.4vw, 46px); box-shadow: inset 0 0 0 1px var(--linie); display: flex; flex-direction: column; align-items: flex-start; min-width: 0; scroll-margin-top: 24px; }
+  h3 { font-size: clamp(28px, 2.8vw, 38px); line-height: 1.05; }
+  .weg > p { color: var(--leise); margin-top: 8px; font-size: 16px; }
+  ol { margin: 26px 0 30px; padding: 0; list-style: none; counter-reset: n; }
+  ol li { counter-increment: n; position: relative; padding: 0 0 15px 40px; color: var(--leise); font-size: 17px; line-height: 1.5; }
+  ol li::before { content: counter(n); position: absolute; left: 0; top: 0; font: 700 20px/1.3 Bricolage, sans-serif; color: var(--licht); }
+  ol b { color: var(--text); font-weight: 600; }
+  .weg .knopf, .befehl { margin-top: auto; }
+  .qr { display: flex; align-items: center; gap: 18px; margin-top: 26px; font-size: 15px; line-height: 1.45; color: var(--leise); }
+  .qr img { width: 92px; height: 92px; padding: 9px; background: #fff; border-radius: 14px; flex: none; }
+  .befehl { width: 100%; background: #0b0b15; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--linie); padding: 20px 22px 22px; }
+  .befehl code { display: block; font: 15px/1.7 ui-monospace, "JetBrains Mono", Menlo, monospace; overflow-wrap: anywhere; color: #f1ebe4; }
+  .befehl code::before { content: "$ "; color: var(--licht); }
+  .befehl .knopf { width: 100%; margin-top: 18px; }
+  .weg .danach { margin-top: 22px; font-size: 15px; line-height: 1.5; }
+  .weg .danach code { color: var(--text); font: 14px ui-monospace, Menlo, monospace; }
 
-  .neu ul { list-style: none; margin: 30px 0 0; padding: 0; columns: 2; column-gap: 56px; }
-  .neu li { break-inside: avoid; padding: 13px 0; border-top: 1px solid var(--linie); color: #cfd2da; }
-  .neu small { color: var(--akzent-hell); font-size: 14px; font-weight: 600; margin-right: 6px; }
+  .neu { padding-top: 170px; }
+  .neu ul { list-style: none; margin: 44px 0 0; padding: 0; columns: 2; column-gap: 64px; }
+  .neu li { break-inside: avoid; padding: 16px 0; border-top: 1px solid var(--linie); color: #ddd7e2; font-size: 17px; line-height: 1.5; }
+  .neu small { color: var(--licht); font-size: 14px; font-weight: 600; margin-right: 7px; }
 
-  footer { margin-top: 104px; border-top: 1px solid var(--linie); color: var(--leise); font-size: 15px; }
-  footer .breit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; padding-top: 28px; padding-bottom: 44px; }
+  footer { min-height: 100svh; margin-top: 60px; display: flex; flex-direction: column; justify-content: space-between; padding: 20svh 0 0; }
+  footer h2 { max-width: 9em; }
+  footer .zeile { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 28px; padding-bottom: 26px; font-size: 15px; color: #cfc9d8; }
+  footer .zeile a { color: inherit; padding: 6px 0; }
 
   @media (max-width: 860px) {
-    .kopf .breit { grid-template-columns: 1fr; padding-top: 52px; }
-    .kopf::after { background: linear-gradient(to top, var(--bg) 0, rgba(22,23,27,.6) 30%, rgba(22,23,27,.42)); }
-    .kopf .handy { justify-self: center; margin: 12px 0 -150px; width: min(270px, 74vw); }
-    .paar, .linux { grid-template-columns: 1fr; gap: 44px; }
-    .linux { gap: 24px; }
-    section { padding-top: 84px; }
-    .wahl .knopf { flex: 1 1 100%; }
-    .neu ul { columns: 1; }
-    .qr { display: none; }
-    .fenster { border-radius: 10px; margin-top: 34px; }
+    body { font-size: 17px; }
+    .oben nav a:not(:last-child) { display: none; }
+    .sonne { left: 58%; top: 57%; width: 104px; }
+    .anfang { min-height: 100svh; padding: 104px 0 0; }
+    .wahl { flex-direction: column; } .wahl .knopf { width: 100%; }
+    .geraete { margin-top: 24px; } .geraete .schirm { margin: 0 calc(var(--rand) * -.5) 0; }
+    .geraete .handy { position: relative; right: auto; bottom: auto; width: 62%; margin: -8% 0 0 auto; border-radius: 34px; } .geraete .handy img { border-radius: 26px; }
+    .szenen { display: block; margin-top: 110px; } .halter { display: none; }
+    .szenen article { min-height: 0; display: block; padding-bottom: 104px; }
+    .szenen article .handy { display: block; width: min(280px, 78%); margin: 38px auto 0; }
+    .kino { padding-top: 20px; } .kino .schirm { margin-inline: calc(var(--rand) * -.5); margin-top: 36px; }
+    .holen, .neu { padding-top: 120px; }
+    .wege { grid-template-columns: 1fr; gap: 16px; margin-inline: -6px; } .weg { border-radius: 26px; } .weg > .knopf { width: 100%; }
+    .qr { display: none; } .neu ul { columns: 1; }
   }
-  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .knopf { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .knopf, .halter img { transition: none !important; } .fern { transform: none; } }
 </style>
 </head>
 <body>
-<header class="kopf">
-  <div class="breit">
-    <div>
-      <img class="marke" src="icon.svg" width="76" height="76" alt="">
-      <h1>Romeserver</h1>
-      <p class="satz">Alle Filme und Serien vom Romeserver, am Handy und am PC. Zum Anmelden brauchst du nur dein Konto.</p>
-      <div class="wahl" id="wahl">
-        <a class="knopf voll" id="k-android" data-apk href="https://github.com/Ottarus64/romeserver-android/releases/download/n-3.2/Romeserver-3.2.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.1-3.1 1.4 1.4L12 16l-5.5-5.5 1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>Für Android laden</a>
-        <a class="knopf" id="k-linux" href="#linux">Für Linux</a>
-      </div>
-      <p class="stand">Version <span data-v>3.2</span> für beide</p>
-    </div>
-    <div class="handy"><img src="bilder/handy.webp" width="640" height="1386" alt="Startseite der App am Handy"></div>
+<div class="abend" aria-hidden="true">
+  <div class="tag"></div><div class="nachthimmel"></div>
+  <svg class="sterne" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMin slice" fill="#fff"><circle cx="759" cy="325" r="0.9" opacity="0.4"/><circle cx="17" cy="156" r="0.5" opacity="0.9"/><circle cx="1105" cy="289" r="0.7" opacity="0.8"/><circle cx="232" cy="193" r="0.5" opacity="0.9"/><circle cx="94" cy="432" r="0.5" opacity="0.8"/><circle cx="539" cy="173" r="1.3" opacity="0.4"/><circle cx="97" cy="499" r="0.7" opacity="0.4"/><circle cx="1579" cy="522" r="0.5" opacity="0.6"/><circle cx="216" cy="123" r="0.8" opacity="0.5"/><circle cx="1115" cy="12" r="0.5" opacity="0.9"/><circle cx="641" cy="181" r="0.8" opacity="0.7"/><circle cx="615" cy="6" r="1.0" opacity="1.0"/><circle cx="1562" cy="329" r="0.6" opacity="0.6"/><circle cx="1104" cy="335" r="0.5" opacity="0.5"/><circle cx="581" cy="234" r="1.2" opacity="0.7"/><circle cx="45" cy="434" r="0.6" opacity="0.7"/><circle cx="355" cy="185" r="0.6" opacity="0.9"/><circle cx="164" cy="257" r="0.5" opacity="0.8"/><circle cx="59" cy="105" r="0.6" opacity="0.8"/><circle cx="83" cy="204" r="0.5" opacity="0.5"/><circle cx="762" cy="530" r="0.6" opacity="1.0"/><circle cx="268" cy="505" r="0.6" opacity="0.5"/><circle cx="1198" cy="497" r="0.5" opacity="0.5"/><circle cx="1233" cy="139" r="0.5" opacity="0.4"/><circle cx="64" cy="300" r="1.7" opacity="1.0"/><circle cx="806" cy="4" r="0.5" opacity="0.9"/><circle cx="1331" cy="313" r="0.5" opacity="0.7"/><circle cx="764" cy="305" r="0.5" opacity="1.0"/><circle cx="1431" cy="53" r="0.5" opacity="0.9"/><circle cx="445" cy="520" r="0.7" opacity="0.8"/><circle cx="1128" cy="75" r="0.5" opacity="0.5"/><circle cx="1093" cy="348" r="0.5" opacity="0.9"/><circle cx="673" cy="88" r="0.6" opacity="1.0"/><circle cx="896" cy="304" r="1.5" opacity="1.0"/><circle cx="1217" cy="180" r="0.8" opacity="0.9"/><circle cx="1263" cy="276" r="0.6" opacity="0.6"/><circle cx="1177" cy="266" r="0.5" opacity="0.8"/><circle cx="1446" cy="417" r="1.4" opacity="0.9"/><circle cx="856" cy="412" r="0.6" opacity="0.4"/><circle cx="565" cy="123" r="1.6" opacity="0.8"/><circle cx="867" cy="302" r="0.5" opacity="0.7"/><circle cx="1121" cy="167" r="0.5" opacity="0.6"/><circle cx="518" cy="343" r="0.5" opacity="0.4"/><circle cx="500" cy="349" r="1.1" opacity="0.8"/><circle cx="1496" cy="151" r="0.5" opacity="0.7"/><circle cx="710" cy="60" r="0.9" opacity="0.6"/><circle cx="381" cy="131" r="1.6" opacity="0.4"/><circle cx="576" cy="107" r="0.5" opacity="0.6"/><circle cx="353" cy="502" r="0.7" opacity="0.8"/><circle cx="260" cy="207" r="0.8" opacity="0.9"/><circle cx="400" cy="204" r="1.3" opacity="0.9"/><circle cx="364" cy="250" r="1.1" opacity="0.6"/><circle cx="1077" cy="328" r="1.7" opacity="0.7"/><circle cx="1089" cy="143" r="1.0" opacity="0.6"/><circle cx="800" cy="149" r="0.5" opacity="0.4"/><circle cx="361" cy="254" r="0.5" opacity="0.4"/><circle cx="1286" cy="110" r="1.6" opacity="0.7"/><circle cx="623" cy="469" r="1.4" opacity="0.6"/><circle cx="201" cy="314" r="1.3" opacity="0.7"/><circle cx="1255" cy="177" r="0.8" opacity="0.5"/><circle cx="651" cy="159" r="0.6" opacity="0.6"/><circle cx="1291" cy="56" r="0.5" opacity="0.5"/><circle cx="1554" cy="241" r="0.5" opacity="0.9"/><circle cx="1398" cy="433" r="0.6" opacity="0.8"/><circle cx="489" cy="42" r="1.3" opacity="0.9"/><circle cx="338" cy="474" r="0.5" opacity="0.6"/><circle cx="21" cy="56" r="0.5" opacity="0.8"/><circle cx="475" cy="65" r="0.5" opacity="0.6"/><circle cx="1379" cy="293" r="0.5" opacity="0.8"/><circle cx="858" cy="197" r="0.7" opacity="0.8"/><circle cx="1281" cy="231" r="0.8" opacity="0.7"/><circle cx="1015" cy="164" r="0.6" opacity="0.7"/><circle cx="1144" cy="106" r="1.5" opacity="0.7"/><circle cx="1369" cy="346" r="1.6" opacity="0.8"/><circle cx="683" cy="173" r="0.8" opacity="0.8"/><circle cx="1342" cy="39" r="0.5" opacity="0.4"/><circle cx="135" cy="13" r="0.5" opacity="0.5"/><circle cx="181" cy="343" r="0.8" opacity="1.0"/><circle cx="1537" cy="383" r="1.6" opacity="0.4"/><circle cx="365" cy="507" r="0.6" opacity="0.5"/><circle cx="1211" cy="183" r="0.7" opacity="0.6"/><circle cx="387" cy="23" r="0.8" opacity="1.0"/><circle cx="1579" cy="395" r="1.6" opacity="0.6"/><circle cx="477" cy="505" r="0.8" opacity="0.8"/><circle cx="20" cy="82" r="0.6" opacity="0.8"/><circle cx="1321" cy="390" r="0.6" opacity="0.6"/><circle cx="1380" cy="552" r="0.6" opacity="0.5"/><circle cx="999" cy="249" r="0.6" opacity="0.5"/><circle cx="617" cy="296" r="0.5" opacity="0.7"/><circle cx="1524" cy="382" r="0.5" opacity="0.6"/><circle cx="164" cy="377" r="0.8" opacity="0.5"/><circle cx="877" cy="286" r="0.7" opacity="0.6"/><circle cx="496" cy="146" r="1.8" opacity="0.6"/><circle cx="804" cy="204" r="0.5" opacity="0.6"/><circle cx="328" cy="129" r="0.6" opacity="0.6"/><circle cx="1501" cy="115" r="0.5" opacity="0.8"/><circle cx="636" cy="237" r="0.9" opacity="0.4"/><circle cx="1075" cy="28" r="0.5" opacity="0.9"/><circle cx="1583" cy="335" r="0.5" opacity="0.6"/><circle cx="452" cy="447" r="0.5" opacity="0.5"/><circle cx="1021" cy="312" r="0.8" opacity="0.7"/><circle cx="1535" cy="203" r="1.6" opacity="0.6"/><circle cx="745" cy="148" r="1.0" opacity="0.8"/><circle cx="383" cy="243" r="1.0" opacity="0.7"/><circle cx="1060" cy="298" r="1.0" opacity="0.6"/><circle cx="491" cy="5" r="1.4" opacity="0.9"/><circle cx="624" cy="536" r="1.5" opacity="0.4"/><circle cx="1339" cy="182" r="0.5" opacity="0.5"/><circle cx="662" cy="12" r="0.5" opacity="0.4"/><circle cx="492" cy="51" r="0.5" opacity="0.9"/><circle cx="607" cy="222" r="0.8" opacity="1.0"/><circle cx="234" cy="82" r="1.3" opacity="0.9"/><circle cx="1491" cy="244" r="0.6" opacity="0.5"/><circle cx="1457" cy="396" r="0.7" opacity="0.9"/><circle cx="417" cy="248" r="1.5" opacity="0.4"/><circle cx="988" cy="63" r="1.3" opacity="0.9"/><circle cx="1031" cy="190" r="0.5" opacity="0.7"/><circle cx="575" cy="170" r="0.5" opacity="0.9"/><circle cx="835" cy="265" r="1.3" opacity="0.9"/><circle cx="879" cy="254" r="1.3" opacity="0.6"/><circle cx="1441" cy="4" r="1.2" opacity="0.7"/><circle cx="996" cy="553" r="0.5" opacity="0.6"/><circle cx="1279" cy="383" r="0.7" opacity="0.9"/><circle cx="1084" cy="467" r="0.9" opacity="0.6"/><circle cx="459" cy="22" r="0.5" opacity="0.4"/><circle cx="1561" cy="44" r="0.8" opacity="0.4"/><circle cx="1546" cy="247" r="0.5" opacity="0.9"/><circle cx="1376" cy="544" r="0.5" opacity="0.6"/><circle cx="1057" cy="108" r="0.7" opacity="0.8"/><circle cx="1202" cy="435" r="1.1" opacity="0.5"/><circle cx="1209" cy="189" r="0.5" opacity="0.4"/><circle cx="996" cy="147" r="0.5" opacity="0.7"/><circle cx="664" cy="130" r="0.7" opacity="0.7"/><circle cx="848" cy="551" r="1.5" opacity="0.5"/><circle cx="1395" cy="125" r="1.6" opacity="0.4"/><circle cx="509" cy="511" r="0.9" opacity="0.8"/><circle cx="327" cy="36" r="1.6" opacity="0.4"/><circle cx="281" cy="187" r="1.2" opacity="0.8"/><circle cx="1597" cy="405" r="0.6" opacity="0.9"/><circle cx="507" cy="12" r="1.6" opacity="0.9"/><circle cx="1056" cy="216" r="0.5" opacity="0.5"/><circle cx="108" cy="26" r="0.6" opacity="0.9"/><circle cx="1492" cy="236" r="0.9" opacity="0.7"/><circle cx="1242" cy="356" r="1.7" opacity="0.9"/><circle cx="1085" cy="282" r="0.5" opacity="0.7"/><circle cx="716" cy="49" r="0.5" opacity="0.6"/><circle cx="281" cy="303" r="0.5" opacity="1.0"/><circle cx="1095" cy="237" r="0.6" opacity="0.6"/><circle cx="321" cy="533" r="1.5" opacity="0.8"/><circle cx="1040" cy="45" r="0.7" opacity="0.5"/><circle cx="519" cy="280" r="0.5" opacity="0.5"/><circle cx="1169" cy="218" r="1.4" opacity="0.5"/><circle cx="142" cy="516" r="0.8" opacity="0.8"/><circle cx="890" cy="47" r="1.7" opacity="0.7"/><circle cx="1455" cy="46" r="0.5" opacity="0.7"/><circle cx="396" cy="460" r="0.5" opacity="0.4"/><circle cx="261" cy="103" r="1.6" opacity="0.9"/><circle cx="1071" cy="185" r="0.5" opacity="0.9"/><circle cx="202" cy="69" r="0.6" opacity="0.9"/><circle cx="293" cy="15" r="1.5" opacity="0.4"/><circle cx="1175" cy="44" r="0.5" opacity="0.5"/><circle cx="702" cy="504" r="1.3" opacity="0.7"/><circle cx="140" cy="58" r="0.5" opacity="0.9"/><circle cx="1465" cy="5" r="0.5" opacity="1.0"/><circle cx="241" cy="21" r="0.5" opacity="0.9"/><circle cx="421" cy="366" r="0.5" opacity="0.8"/><circle cx="271" cy="285" r="1.0" opacity="0.9"/><circle cx="698" cy="549" r="0.6" opacity="1.0"/><circle cx="1462" cy="559" r="0.5" opacity="0.5"/><circle cx="1114" cy="478" r="0.5" opacity="0.8"/><circle cx="763" cy="0" r="0.5" opacity="0.4"/><circle cx="366" cy="512" r="0.9" opacity="0.9"/><circle cx="1466" cy="166" r="0.9" opacity="0.8"/><circle cx="1107" cy="25" r="1.4" opacity="0.5"/><circle cx="713" cy="344" r="1.0" opacity="0.9"/><circle cx="500" cy="116" r="1.0" opacity="0.4"/><circle cx="1398" cy="125" r="0.6" opacity="0.6"/><circle cx="1142" cy="58" r="0.5" opacity="0.4"/><circle cx="209" cy="303" r="1.8" opacity="0.4"/><circle cx="740" cy="146" r="0.5" opacity="0.6"/><circle cx="173" cy="183" r="0.5" opacity="0.4"/><circle cx="216" cy="508" r="1.0" opacity="1.0"/><circle cx="1302" cy="378" r="0.5" opacity="0.4"/><circle cx="1575" cy="342" r="1.0" opacity="0.4"/><circle cx="1267" cy="249" r="0.5" opacity="0.5"/><circle cx="1548" cy="303" r="0.5" opacity="0.4"/><circle cx="1201" cy="144" r="0.6" opacity="0.4"/><circle cx="285" cy="226" r="0.6" opacity="0.5"/><circle cx="241" cy="195" r="0.5" opacity="0.4"/><circle cx="758" cy="12" r="1.0" opacity="0.8"/><circle cx="1129" cy="525" r="0.5" opacity="0.6"/><circle cx="664" cy="18" r="1.3" opacity="0.4"/><circle cx="1573" cy="336" r="1.7" opacity="0.4"/><circle cx="1430" cy="534" r="1.1" opacity="0.7"/><circle cx="1037" cy="217" r="1.3" opacity="0.7"/><circle cx="876" cy="173" r="0.8" opacity="0.7"/><circle cx="1504" cy="401" r="0.5" opacity="0.8"/><circle cx="374" cy="217" r="0.7" opacity="0.8"/><circle cx="116" cy="46" r="0.5" opacity="0.8"/><circle cx="273" cy="263" r="1.4" opacity="0.6"/><circle cx="358" cy="286" r="0.6" opacity="0.6"/><circle cx="285" cy="341" r="0.6" opacity="1.0"/><circle cx="794" cy="341" r="1.5" opacity="1.0"/><circle cx="34" cy="508" r="0.5" opacity="1.0"/><circle cx="1262" cy="95" r="1.0" opacity="0.7"/><circle cx="724" cy="305" r="0.6" opacity="0.8"/><circle cx="1112" cy="1" r="0.8" opacity="0.8"/><circle cx="1387" cy="249" r="0.7" opacity="0.4"/><circle cx="313" cy="485" r="0.5" opacity="0.9"/><circle cx="198" cy="161" r="0.8" opacity="0.4"/></svg>
+  <div class="sonne"></div>
+  <svg class="berge fern" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><path fill="#a7647a" d="M0,900L0,583 12,581 25,580 38,583 50,583 62,582 75,582 88,579 100,576 112,575 125,576 138,574 150,573 162,573 175,572 188,572 200,573 212,571 225,571 238,572 250,571 262,572 275,573 288,571 300,571 312,572 325,574 338,578 350,582 362,581 375,580 388,580 400,582 412,584 425,585 438,586 450,586 462,589 475,593 488,596 500,597 512,599 525,604 538,609 550,613 562,614 575,617 588,618 600,619 612,618 625,619 638,619 650,621 662,623 675,626 688,630 700,631 712,635 725,637 738,641 750,642 762,649 775,654 788,657 800,660 812,663 825,663 838,663 850,662 862,660 875,659 888,659 900,657 912,655 925,652 938,652 950,651 962,650 975,651 988,651 1000,650 1012,647 1025,646 1038,646 1050,646 1062,645 1075,646 1088,647 1100,647 1112,645 1125,643 1138,641 1150,642 1162,637 1175,634 1188,630 1200,628 1212,630 1225,628 1238,627 1250,626 1262,626 1275,628 1288,627 1300,627 1312,627 1325,627 1338,624 1350,622 1362,621 1375,618 1388,613 1400,609 1412,605 1425,603 1438,604 1450,602 1462,601 1475,601 1488,603 1500,605 1512,605 1525,604 1538,604 1550,606 1562,607 1575,611 1588,610 1600,611L1600,900Z"/><path fill="#7d4a72" d="M0,900L0,661 12,662 25,662 38,664 50,665 62,665 75,666 88,665 100,663 112,664 125,666 138,664 150,664 162,664 175,661 188,663 200,663 212,662 225,659 238,657 250,655 262,655 275,657 288,657 300,655 312,652 325,651 338,652 350,652 362,651 375,648 388,646 400,645 412,646 425,645 438,647 450,647 462,644 475,641 488,641 500,640 512,640 525,641 538,640 550,639 562,638 575,637 588,635 600,633 612,634 625,634 638,637 650,638 662,645 675,648 688,652 700,654 712,655 725,657 738,660 750,663 762,663 775,665 788,663 800,662 812,660 825,658 838,656 850,657 862,657 875,655 888,656 900,655 912,656 925,655 938,658 950,660 962,659 975,659 988,660 1000,662 1012,662 1025,660 1038,658 1050,659 1062,661 1075,661 1088,659 1100,659 1112,659 1125,657 1138,653 1150,651 1162,649 1175,644 1188,640 1200,639 1212,635 1225,633 1238,628 1250,627 1262,626 1275,626 1288,623 1300,619 1312,613 1325,609 1338,607 1350,604 1362,602 1375,596 1388,592 1400,589 1412,587 1425,585 1438,584 1450,583 1462,584 1475,583 1488,583 1500,580 1512,576 1525,572 1538,566 1550,561 1562,561 1575,559 1588,555 1600,551L1600,900Z"/><path fill="#573760" d="M0,900L0,635 12,633 25,633 38,635 50,634 62,635 75,635 88,638 100,638 112,637 125,639 138,639 150,639 162,638 175,638 188,637 200,638 212,640 225,643 238,644 250,645 262,644 275,645 288,643 300,643 312,642 325,641 338,638 350,637 362,636 375,635 388,637 400,637 412,637 425,634 438,632 450,629 462,629 475,628 488,625 500,623 512,621 525,621 538,618 550,614 562,615 575,614 588,611 600,608 612,609 625,608 638,606 650,605 662,604 675,604 688,605 700,604 712,600 725,595 738,591 750,589 762,588 775,586 788,585 800,582 812,584 825,588 838,590 850,593 862,594 875,598 888,599 900,601 912,601 925,602 938,600 950,600 962,600 975,601 988,602 1000,604 1012,605 1025,603 1038,604 1050,603 1062,603 1075,602 1088,600 1100,599 1112,600 1125,601 1138,600 1150,599 1162,598 1175,598 1188,601 1200,601 1212,601 1225,603 1238,605 1250,606 1262,608 1275,609 1288,611 1300,615 1312,619 1325,620 1338,621 1350,623 1362,625 1375,625 1388,626 1400,627 1412,627 1425,627 1438,630 1450,632 1462,631 1475,630 1488,630 1500,629 1512,629 1525,628 1538,629 1550,631 1562,633 1575,633 1588,633 1600,632L1600,900Z"/></svg>
+  <svg class="berge fern dunkel" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><path fill="#25274a" d="M0,900L0,583 12,581 25,580 38,583 50,583 62,582 75,582 88,579 100,576 112,575 125,576 138,574 150,573 162,573 175,572 188,572 200,573 212,571 225,571 238,572 250,571 262,572 275,573 288,571 300,571 312,572 325,574 338,578 350,582 362,581 375,580 388,580 400,582 412,584 425,585 438,586 450,586 462,589 475,593 488,596 500,597 512,599 525,604 538,609 550,613 562,614 575,617 588,618 600,619 612,618 625,619 638,619 650,621 662,623 675,626 688,630 700,631 712,635 725,637 738,641 750,642 762,649 775,654 788,657 800,660 812,663 825,663 838,663 850,662 862,660 875,659 888,659 900,657 912,655 925,652 938,652 950,651 962,650 975,651 988,651 1000,650 1012,647 1025,646 1038,646 1050,646 1062,645 1075,646 1088,647 1100,647 1112,645 1125,643 1138,641 1150,642 1162,637 1175,634 1188,630 1200,628 1212,630 1225,628 1238,627 1250,626 1262,626 1275,628 1288,627 1300,627 1312,627 1325,627 1338,624 1350,622 1362,621 1375,618 1388,613 1400,609 1412,605 1425,603 1438,604 1450,602 1462,601 1475,601 1488,603 1500,605 1512,605 1525,604 1538,604 1550,606 1562,607 1575,611 1588,610 1600,611L1600,900Z"/><path fill="#1e2040" d="M0,900L0,661 12,662 25,662 38,664 50,665 62,665 75,666 88,665 100,663 112,664 125,666 138,664 150,664 162,664 175,661 188,663 200,663 212,662 225,659 238,657 250,655 262,655 275,657 288,657 300,655 312,652 325,651 338,652 350,652 362,651 375,648 388,646 400,645 412,646 425,645 438,647 450,647 462,644 475,641 488,641 500,640 512,640 525,641 538,640 550,639 562,638 575,637 588,635 600,633 612,634 625,634 638,637 650,638 662,645 675,648 688,652 700,654 712,655 725,657 738,660 750,663 762,663 775,665 788,663 800,662 812,660 825,658 838,656 850,657 862,657 875,655 888,656 900,655 912,656 925,655 938,658 950,660 962,659 975,659 988,660 1000,662 1012,662 1025,660 1038,658 1050,659 1062,661 1075,661 1088,659 1100,659 1112,659 1125,657 1138,653 1150,651 1162,649 1175,644 1188,640 1200,639 1212,635 1225,633 1238,628 1250,627 1262,626 1275,626 1288,623 1300,619 1312,613 1325,609 1338,607 1350,604 1362,602 1375,596 1388,592 1400,589 1412,587 1425,585 1438,584 1450,583 1462,584 1475,583 1488,583 1500,580 1512,576 1525,572 1538,566 1550,561 1562,561 1575,559 1588,555 1600,551L1600,900Z"/><path fill="#171935" d="M0,900L0,635 12,633 25,633 38,635 50,634 62,635 75,635 88,638 100,638 112,637 125,639 138,639 150,639 162,638 175,638 188,637 200,638 212,640 225,643 238,644 250,645 262,644 275,645 288,643 300,643 312,642 325,641 338,638 350,637 362,636 375,635 388,637 400,637 412,637 425,634 438,632 450,629 462,629 475,628 488,625 500,623 512,621 525,621 538,618 550,614 562,615 575,614 588,611 600,608 612,609 625,608 638,606 650,605 662,604 675,604 688,605 700,604 712,600 725,595 738,591 750,589 762,588 775,586 788,585 800,582 812,584 825,588 838,590 850,593 862,594 875,598 888,599 900,601 912,601 925,602 938,600 950,600 962,600 975,601 988,602 1000,604 1012,605 1025,603 1038,604 1050,603 1062,603 1075,602 1088,600 1100,599 1112,600 1125,601 1138,600 1150,599 1162,598 1175,598 1188,601 1200,601 1212,601 1225,603 1238,605 1250,606 1262,608 1275,609 1288,611 1300,615 1312,619 1325,620 1338,621 1350,623 1362,625 1375,625 1388,626 1400,627 1412,627 1425,627 1438,630 1450,632 1462,631 1475,630 1488,630 1500,629 1512,629 1525,628 1538,629 1550,631 1562,633 1575,633 1588,633 1600,632L1600,900Z"/></svg>
+  <svg class="berge " viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><path fill="#34254a" d="M0,900L0,796 12,796 25,796 38,797 50,799 62,799 75,799 88,797 100,796 112,796 125,796 138,796 150,796 162,797 175,798 188,800 200,802 212,800 225,800 238,799 250,799 262,798 275,797 288,796 300,794 312,793 325,793 338,794 350,794 362,793 375,791 388,791 400,790 412,792 425,794 438,795 450,796 462,797 475,798 488,799 500,800 512,800 525,802 538,802 550,802 562,802 575,803 588,802 600,802 612,801 625,801 638,800 650,799 662,800 675,800 688,801 700,801 712,801 725,802 738,802 750,796 762,787 775,778 788,770 800,762 812,754 825,745 838,742 850,742 862,742 875,742 888,742 900,742 912,742 925,742 938,742 950,742 962,742 975,742 988,742 1000,742 1012,742 1025,742 1038,742 1050,749 1062,757 1075,766 1088,776 1100,785 1112,794 1125,803 1138,807 1150,806 1162,807 1175,808 1188,808 1200,810 1212,809 1225,807 1238,806 1250,805 1262,804 1275,803 1288,803 1300,803 1312,804 1325,805 1338,805 1350,805 1362,806 1375,807 1388,807 1400,806 1412,805 1425,805 1438,805 1450,806 1462,804 1475,803 1488,802 1500,801 1512,799 1525,796 1538,795 1550,792 1562,791 1575,791 1588,788 1600,787L1600,900Z"/><path fill="#1c1732" d="M0,900L0,829 12,828 25,828 38,827 50,828 62,827 75,828 88,829 100,829 112,830 125,830 138,831 150,832 162,834 175,833 188,833 200,832 212,833 225,833 238,833 250,834 262,834 275,835 288,834 300,833 312,833 325,834 338,835 350,836 362,836 375,835 388,835 400,835 412,835 425,836 438,835 450,835 462,836 475,837 488,838 500,838 512,839 525,840 538,841 550,843 562,845 575,845 588,847 600,848 612,851 625,853 638,854 650,856 662,857 675,857 688,859 700,861 712,862 725,863 738,864 750,864 762,864 775,863 788,864 800,864 812,863 825,863 838,864 850,865 862,864 875,863 888,862 900,862 912,862 925,863 938,864 950,866 962,867 975,867 988,868 1000,868 1012,870 1025,871 1038,871 1050,872 1062,873 1075,874 1088,875 1100,876 1112,876 1125,876 1138,877 1150,877 1162,877 1175,876 1188,877 1200,877 1212,876 1225,876 1238,876 1250,874 1262,874 1275,873 1288,874 1300,874 1312,876 1325,877 1338,876 1350,877 1362,877 1375,877 1388,876 1400,876 1412,875 1425,875 1438,873 1450,871 1462,870 1475,870 1488,870 1500,869 1512,867 1525,865 1538,864 1550,863 1562,863 1575,864 1588,863 1600,862L1600,900Z"/><g transform="translate(918 744) scale(1.7) translate(-918 -744)"><path fill="#34254a" d="M905,743v-21l17,-13 17,13v21zM928,714v-9h5v13zM901,723l21,-17 21,17 -2,2.5 -19,-15 -19,15z"/><path fill="#34254a" d="M876,711l3.9,11.7h-1.5l3.7,11.3h-1.5l3.9,12.7h-17.3l3.9,-12.7h-1.5l3.7,-11.3h-1.5zM885,707l4.4,12.9h-1.6l4.1,12.5h-1.6l4.4,14.1h-19.2l4.4,-14.1h-1.6l4.1,-12.5h-1.6zM882,707l4.3,12.8h-1.6l4.1,12.4h-1.6l4.3,13.9h-19.0l4.3,-13.9h-1.6l4.1,-12.4h-1.6zM844,716l3.4,9.9h-1.3l3.1,9.6h-1.3l3.4,10.8h-14.7l3.4,-10.8h-1.3l3.1,-9.6h-1.3zM893,712l3.7,11.1h-1.4l3.5,10.7h-1.4l3.7,12.0h-16.4l3.7,-12.0h-1.4l3.5,-10.7h-1.4zM891,722l2.6,7.7h-1.0l2.4,7.4h-1.0l2.6,8.3h-11.3l2.6,-8.3h-1.0l2.4,-7.4h-1.0zM867,720l2.9,8.5h-1.1l2.7,8.3h-1.1l2.9,9.3h-12.6l2.9,-9.3h-1.1l2.7,-8.3h-1.1zM871,714l3.6,10.6h-1.3l3.4,10.3h-1.3l3.6,11.5h-15.7l3.6,-11.5h-1.3l3.4,-10.3h-1.3zM843,721l2.8,8.3h-1.1l2.6,8.1h-1.1l2.8,9.0h-12.3l2.8,-9.0h-1.1l2.6,-8.1h-1.1zM981,714l3.5,10.4h-1.3l3.3,10.1h-1.3l3.5,11.3h-15.4l3.5,-11.3h-1.3l3.3,-10.1h-1.3zM959,704l4.7,13.9h-1.8l4.4,13.5h-1.8l4.7,15.1h-20.6l4.7,-15.1h-1.8l4.4,-13.5h-1.8zM950,712l3.8,11.3h-1.4l3.6,11.0h-1.4l3.8,12.3h-16.8l3.8,-12.3h-1.4l3.6,-11.0h-1.4zM1009,721l2.8,8.3h-1.1l2.6,8.1h-1.1l2.8,9.1h-12.3l2.8,-9.1h-1.1l2.6,-8.1h-1.1zM987,709l4.1,12.1h-1.5l3.9,11.8h-1.5l4.1,13.2h-18.0l4.1,-13.2h-1.5l3.9,-11.8h-1.5zM953,714l3.5,10.4h-1.3l3.3,10.1h-1.3l3.5,11.4h-15.5l3.5,-11.4h-1.3l3.3,-10.1h-1.3zM996,713l3.7,11.0h-1.4l3.5,10.6h-1.4l3.7,11.9h-16.3l3.7,-11.9h-1.4l3.5,-10.6h-1.4zM998,719l3.0,8.9h-1.1l2.8,8.6h-1.1l3.0,9.7h-13.1l3.0,-9.7h-1.1l2.8,-8.6h-1.1zM966,720l2.9,8.5h-1.1l2.7,8.3h-1.1l2.9,9.3h-12.7l2.9,-9.3h-1.1l2.7,-8.3h-1.1zM983,703l4.9,14.3h-1.8l4.5,13.9h-1.8l4.9,15.6h-21.2l4.9,-15.6h-1.8l4.5,-13.9h-1.8zM989,706l4.5,13.3h-1.7l4.2,12.9h-1.7l4.5,14.4h-19.6l4.5,-14.4h-1.7l4.2,-12.9h-1.7z"/></g></svg>
+  <svg class="berge dunkel" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><path fill="#10122a" d="M0,900L0,796 12,796 25,796 38,797 50,799 62,799 75,799 88,797 100,796 112,796 125,796 138,796 150,796 162,797 175,798 188,800 200,802 212,800 225,800 238,799 250,799 262,798 275,797 288,796 300,794 312,793 325,793 338,794 350,794 362,793 375,791 388,791 400,790 412,792 425,794 438,795 450,796 462,797 475,798 488,799 500,800 512,800 525,802 538,802 550,802 562,802 575,803 588,802 600,802 612,801 625,801 638,800 650,799 662,800 675,800 688,801 700,801 712,801 725,802 738,802 750,796 762,787 775,778 788,770 800,762 812,754 825,745 838,742 850,742 862,742 875,742 888,742 900,742 912,742 925,742 938,742 950,742 962,742 975,742 988,742 1000,742 1012,742 1025,742 1038,742 1050,749 1062,757 1075,766 1088,776 1100,785 1112,794 1125,803 1138,807 1150,806 1162,807 1175,808 1188,808 1200,810 1212,809 1225,807 1238,806 1250,805 1262,804 1275,803 1288,803 1300,803 1312,804 1325,805 1338,805 1350,805 1362,806 1375,807 1388,807 1400,806 1412,805 1425,805 1438,805 1450,806 1462,804 1475,803 1488,802 1500,801 1512,799 1525,796 1538,795 1550,792 1562,791 1575,791 1588,788 1600,787L1600,900Z"/><path fill="#0a0b1a" d="M0,900L0,829 12,828 25,828 38,827 50,828 62,827 75,828 88,829 100,829 112,830 125,830 138,831 150,832 162,834 175,833 188,833 200,832 212,833 225,833 238,833 250,834 262,834 275,835 288,834 300,833 312,833 325,834 338,835 350,836 362,836 375,835 388,835 400,835 412,835 425,836 438,835 450,835 462,836 475,837 488,838 500,838 512,839 525,840 538,841 550,843 562,845 575,845 588,847 600,848 612,851 625,853 638,854 650,856 662,857 675,857 688,859 700,861 712,862 725,863 738,864 750,864 762,864 775,863 788,864 800,864 812,863 825,863 838,864 850,865 862,864 875,863 888,862 900,862 912,862 925,863 938,864 950,866 962,867 975,867 988,868 1000,868 1012,870 1025,871 1038,871 1050,872 1062,873 1075,874 1088,875 1100,876 1112,876 1125,876 1138,877 1150,877 1162,877 1175,876 1188,877 1200,877 1212,876 1225,876 1238,876 1250,874 1262,874 1275,873 1288,874 1300,874 1312,876 1325,877 1338,876 1350,877 1362,877 1375,877 1388,876 1400,876 1412,875 1425,875 1438,873 1450,871 1462,870 1475,870 1488,870 1500,869 1512,867 1525,865 1538,864 1550,863 1562,863 1575,864 1588,863 1600,862L1600,900Z"/><g transform="translate(918 744) scale(1.7) translate(-918 -744)"><path fill="#0c0d20" d="M905,743v-21l17,-13 17,13v21zM928,714v-9h5v13zM901,723l21,-17 21,17 -2,2.5 -19,-15 -19,15z"/><path fill="#0c0d20" d="M876,711l3.9,11.7h-1.5l3.7,11.3h-1.5l3.9,12.7h-17.3l3.9,-12.7h-1.5l3.7,-11.3h-1.5zM885,707l4.4,12.9h-1.6l4.1,12.5h-1.6l4.4,14.1h-19.2l4.4,-14.1h-1.6l4.1,-12.5h-1.6zM882,707l4.3,12.8h-1.6l4.1,12.4h-1.6l4.3,13.9h-19.0l4.3,-13.9h-1.6l4.1,-12.4h-1.6zM844,716l3.4,9.9h-1.3l3.1,9.6h-1.3l3.4,10.8h-14.7l3.4,-10.8h-1.3l3.1,-9.6h-1.3zM893,712l3.7,11.1h-1.4l3.5,10.7h-1.4l3.7,12.0h-16.4l3.7,-12.0h-1.4l3.5,-10.7h-1.4zM891,722l2.6,7.7h-1.0l2.4,7.4h-1.0l2.6,8.3h-11.3l2.6,-8.3h-1.0l2.4,-7.4h-1.0zM867,720l2.9,8.5h-1.1l2.7,8.3h-1.1l2.9,9.3h-12.6l2.9,-9.3h-1.1l2.7,-8.3h-1.1zM871,714l3.6,10.6h-1.3l3.4,10.3h-1.3l3.6,11.5h-15.7l3.6,-11.5h-1.3l3.4,-10.3h-1.3zM843,721l2.8,8.3h-1.1l2.6,8.1h-1.1l2.8,9.0h-12.3l2.8,-9.0h-1.1l2.6,-8.1h-1.1zM981,714l3.5,10.4h-1.3l3.3,10.1h-1.3l3.5,11.3h-15.4l3.5,-11.3h-1.3l3.3,-10.1h-1.3zM959,704l4.7,13.9h-1.8l4.4,13.5h-1.8l4.7,15.1h-20.6l4.7,-15.1h-1.8l4.4,-13.5h-1.8zM950,712l3.8,11.3h-1.4l3.6,11.0h-1.4l3.8,12.3h-16.8l3.8,-12.3h-1.4l3.6,-11.0h-1.4zM1009,721l2.8,8.3h-1.1l2.6,8.1h-1.1l2.8,9.1h-12.3l2.8,-9.1h-1.1l2.6,-8.1h-1.1zM987,709l4.1,12.1h-1.5l3.9,11.8h-1.5l4.1,13.2h-18.0l4.1,-13.2h-1.5l3.9,-11.8h-1.5zM953,714l3.5,10.4h-1.3l3.3,10.1h-1.3l3.5,11.4h-15.5l3.5,-11.4h-1.3l3.3,-10.1h-1.3zM996,713l3.7,11.0h-1.4l3.5,10.6h-1.4l3.7,11.9h-16.3l3.7,-11.9h-1.4l3.5,-10.6h-1.4zM998,719l3.0,8.9h-1.1l2.8,8.6h-1.1l3.0,9.7h-13.1l3.0,-9.7h-1.1l2.8,-8.6h-1.1zM966,720l2.9,8.5h-1.1l2.7,8.3h-1.1l2.9,9.3h-12.7l2.9,-9.3h-1.1l2.7,-8.3h-1.1zM983,703l4.9,14.3h-1.8l4.5,13.9h-1.8l4.9,15.6h-21.2l4.9,-15.6h-1.8l4.5,-13.9h-1.8zM989,706l4.5,13.3h-1.7l4.2,12.9h-1.7l4.5,14.4h-19.6l4.5,-14.4h-1.7l4.2,-12.9h-1.7z"/></g></svg>
+  <svg class="berge" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice"><g transform="translate(918 744) scale(1.7) translate(-918 -744)"><g class="fenster-licht"><circle cx="918" cy="731" r="60" fill="url(#schein)"/><path fill="#ffd08a" d="M912,725h6v7h-6zM920,725h6v7h-6z"/></g><defs><radialGradient id="schein"><stop offset="0" stop-color="#ffc070" stop-opacity=".5"/><stop offset=".35" stop-color="#ffb060" stop-opacity=".14"/><stop offset="1" stop-color="#ffb060" stop-opacity="0"/></radialGradient></defs></g></svg>
+  <div class="schleier"></div>
+</div>
+
+<div class="oben"><div class="breit">
+  <svg viewBox="0 0 512 512" aria-hidden="true"><path fill="#eb8a63" d="M256,201.62c-20.44,0-86.23,119.29-76.2,139.43s142.48,19.92,152.4,0S276.47,201.63,256,201.62Z"/><path fill="#fff" d="M256,23.3C194.44,23.3-3.82,382.73,26.41,443.43s429.34,60,459.24,0S317.62,23.3,256,23.3ZM406.51,390.76c-19.59,39.33-281.08,39.77-300.89,0S215.71,115.48,256.06,115.48,426.1,351.42,406.51,390.76Z"/></svg>
+  Romeserver
+  <nav><a href="#kann">Was sie kann</a><a href="#neu">Neu</a><a href="#holen">Herunterladen</a></nav>
+</div></div>
+
+<header class="anfang"><div class="breit">
+  <h1>Heute Abend läuft, was du willst.</h1>
+  <p>Romeserver ist unsere eigene Mediathek: alle Filme und Serien von daheim, in einer App für Handy und Linux-PC.</p>
+  <div class="wahl" id="wahl">
+    <a class="knopf voll" id="k-android" data-apk href="https://github.com/Ottarus64/romeserver-android/releases/download/n-3.2/Romeserver-3.2.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.1-3.1 1.4 1.4L12 16l-5.5-5.5 1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>Für Android laden</a>
+    <a class="knopf" id="k-linux" href="#linux">Für Linux holen</a>
   </div>
-</header>
+</div></header>
 
 <main>
-<section id="android">
-  <div class="breit paar">
-    <div>
-      <h2>Am Handy</h2>
-      <p class="unter">Ab Android 12<span id="mb"></span></p>
+<div class="breit geraete">
+  <div class="schirm"><img src="bilder/pc.webp" width="2200" height="1238" alt="Startseite der App am PC"></div>
+  <div class="handy"><img src="bilder/handy.webp" width="660" height="1429" alt="Startseite der App am Handy"></div>
+</div>
+
+<section class="breit szenen" id="kann">
+  <div>
+    <article>
+      <h2>Einfach dort weiterschauen.</h2>
+      <p>Am Handy angefangen, am PC fertig geschaut. Romeserver merkt sich bei jedem Film und jeder Folge, wo du warst.</p>
+      <div class="handy"><img src="bilder/film.webp" width="660" height="1429" loading="lazy" alt="Film, der bei der letzten Stelle fortgesetzt werden kann"></div>
+    </article>
+    <article>
+      <h2>Fehlt etwas? Wünsch es dir.</h2>
+      <p>Unter „Anfragen“ suchst du den Film oder die Serie und tippst auf das Plus. Danach siehst du, wie weit es ist, bis „Ist da“ dabeisteht.</p>
+      <div class="handy"><img src="bilder/anfragen.webp" width="660" height="1429" loading="lazy" alt="Seite Anfragen mit einem Vorschlag und laufenden Wünschen"></div>
+    </article>
+    <article>
+      <h2>Keine Idee? Dann würfeln.</h2>
+      <p>Bevor ihr eine halbe Stunde sucht: Der Würfel zieht etwas aus der Sammlung, das du noch nicht gesehen hast. Gefällt es dir nicht, würfelst du noch einmal.</p>
+      <div class="handy"><img src="bilder/zufall.webp" width="660" height="1429" loading="lazy" alt="Zufallsauswahl mit einem gezogenen Film"></div>
+    </article>
+    <article>
+      <h2>Im Zug geht es auch ohne Netz.</h2>
+      <p>Lade daheim ein paar Folgen aufs Handy. Unterwegs laufen sie ganz ohne Internet, und was du gesehen hast, wird später nachgetragen.</p>
+      <div class="handy"><img src="bilder/downloads.webp" width="660" height="1429" loading="lazy" alt="Heruntergeladene Filme und Folgen am Handy"></div>
+    </article>
+  </div>
+  <div class="halter"><div class="handy" id="stapel" aria-hidden="true"></div></div>
+</section>
+
+<section class="kino"><div class="breit">
+  <h2>Und jetzt in groß.</h2>
+  <p>Am Linux-PC ist Romeserver ein eigenes Programm und kein Browserfenster. Es nutzt den ganzen Bildschirm und spielt auch 4K.</p>
+  <div class="schirm"><img src="bilder/serie.webp" width="2200" height="1238" loading="lazy" alt="Seite einer Serie am PC"></div>
+</div></section>
+
+<section class="holen" id="holen"><div class="breit">
+  <h2>Komm rein.</h2>
+  <div class="wege">
+    <div class="weg" id="android">
+      <h3>Android</h3>
+      <p>Ab Android 12, Version 3.2<span id="mb"></span></p>
       <ol>
-        <li><b>App laden</b>Der Knopf lädt eine APK-Datei herunter.</li>
-        <li><b>Datei öffnen und erlauben</b>Beim ersten Mal fragt Android, ob dein Browser Apps installieren darf. Einmal erlauben, dann auf „Installieren“.</li>
-        <li><b>Anmelden</b>Mit deinem Benutzernamen und Passwort vom Romeserver.</li>
+        <li><b>Lade die App</b> mit dem Knopf herunter.</li>
+        <li><b>Öffne die Datei.</b> Beim ersten Mal fragt Android, ob dein Browser Apps installieren darf. Das erlaubst du einmal.</li>
+        <li><b>Melde dich an</b> mit deinem Konto vom Romeserver.</li>
       </ol>
       <a class="knopf voll" data-apk href="https://github.com/Ottarus64/romeserver-android/releases/download/n-3.2/Romeserver-3.2.apk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.1-3.1 1.4 1.4L12 16l-5.5-5.5 1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>Für Android laden</a>
-      <p class="klein">Neue Versionen meldet die App selbst.</p>
-      <div class="qr"><span><img src="bilder/qr.svg" alt="QR-Code zu dieser Seite"></span>Du sitzt am PC? Scanne den Code mit dem Handy, dann öffnet sich diese Seite dort.</div>
+      <div class="qr"><img src="bilder/qr.svg" width="92" height="92" alt="QR-Code zu dieser Seite"><span>Gerade am PC? Scanne den Code mit dem Handy, dann bist du dort auf dieser Seite.</span></div>
     </div>
-    <div class="handy"><img src="bilder/film.webp" width="640" height="1386" loading="lazy" alt="Seite eines Films am Handy"></div>
-  </div>
-</section>
-
-<section id="linux">
-  <div class="breit">
-    <h2>Am Linux-PC</h2>
-    <p class="unter">Läuft überall, wo es Flatpak gibt: Nobara, Zorin OS, Fedora, Ubuntu und andere.</p>
-    <div class="fenster"><img src="bilder/pc.webp" width="1920" height="1080" loading="lazy" alt="Startseite der App am PC"></div>
-    <div class="linux">
-      <!--sig-->
-      <div>
-        <ol>
-          <li><b>Datei laden und öffnen</b>Deine Softwareverwaltung übernimmt den Rest, zum Beispiel Bazaar, GNOME Software oder Discover.</li>
-          <li><b>Anmelden</b>Mit demselben Konto wie am Handy. Updates kommen danach von selbst.</li>
-        </ol>
-        <a class="knopf voll" href="romeserver.flatpakref"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.1-3.1 1.4 1.4L12 16l-5.5-5.5 1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>Für Linux installieren</a>
+    <div class="weg" id="linux">
+      <h3>Linux</h3>
+      <p>Für jedes Linux mit Flatpak, Version 3.2</p>
+      <ol>
+        <li><b>Öffne das Terminal</b> und füge den Befehl ein.</li>
+        <li><b>Bestätige mit Enter</b>, wenn Flatpak nachfragt.</li>
+        <li><b>Starte Romeserver</b> aus dem Menü und melde dich mit demselben Konto an.</li>
+      </ol>
+      <div class="befehl">
+        <code id="befehl">flatpak install --user https://ottarus64.github.io/romeserver-android/romeserver.flatpakref</code>
+        <button class="knopf voll" type="button" id="kopie">Befehl kopieren</button>
       </div>
-      <!--/sig-->
-      <div>
-        <div class="befehl">
-          <div>Oder im Terminal<button type="button" id="kopie">Kopieren</button></div>
-          <code id="befehl">flatpak install --user https://ottarus64.github.io/romeserver-android/romeserver.flatpakref</code>
-        </div>
-        <p class="klein">Ohne Softwareverwaltung geht auch die <a href="https://github.com/Ottarus64/romeserver-android/releases/download/linux/romeserver.flatpak">einzelne Flatpak-Datei</a>, dann aber ohne automatische Updates.</p>
-      </div>
+      <p class="danach">Bei Nobara, Fedora und Zorin OS ist Flatpak schon dabei. Bei Ubuntu brauchst du vorher einmal <code>sudo apt install flatpak</code>.</p>
     </div>
   </div>
-</section>
+</div></section>
 
-<section class="neu">
-  <div class="breit">
-    <h2>Neu in 3.2</h2>
-    <ul>
+<section class="neu" id="neu"><div class="breit">
+  <h2>Neu in 3.2</h2>
+  <ul>
       <li>Anfragen neu gestaltet: ruhiger, übersichtlicher, mit „Unterwegs“, „Gerade angesagt“ und „Stöbern“</li>
       <li>Bessere Empfehlungen: Dein ganzer Verlauf zählt, ein einzelner Film bestimmt nicht mehr alles</li>
       <li>„Nicht interessiert“: Poster gedrückt halten (am PC Rechtsklick), dann kommt der Titel nicht mehr und Ähnliches seltener</li>
@@ -175,34 +245,54 @@
       <li>Bestbewertet, Genres, Studios und Sender haben eigene Seiten</li>
       <li>Zufall: Bis zum Würfeln steht dort ein Fragezeichen</li>
       <li><small>Linux</small>Einstellungen nutzen den Platz in zwei Spalten, Downloads öffnen im Seitenfenster</li>
-    </ul>
-  </div>
-</section>
+  </ul>
+</div></section>
 </main>
 
-<footer><div class="breit"><span>Romeserver 3.2</span><a href="https://github.com/Ottarus64/romeserver-android/releases">Alle Versionen auf GitHub</a></div></footer>
+<footer>
+  <div class="breit" style="width:100%"><h2>Der Server steht daheim. Das Licht ist an.</h2></div>
+  <div class="breit zeile" style="width:100%"><span>Romeserver 3.2</span><a href="https://github.com/Ottarus64/romeserver-android/releases">Alle Versionen</a><a href="https://github.com/Ottarus64/romeserver-android">Quellcode</a></div>
+</footer>
 
 <script>
-  // passender Knopf zuerst; ohne Skript bleibt Android vorne und alles funktioniert trotzdem
-  const ua = navigator.userAgent, linux = document.getElementById('linux').querySelector('a[href$=".flatpakref"]');
-  if (/Linux/.test(ua) && !/Android/.test(ua)) {
+  // Sonnenuntergang: --n folgt dem Scrollen; --m dämpft die Landschaft, solange Text davorsteht, und gibt sie am Ende wieder frei
+  const w = document.documentElement, ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const klemme = x => Math.min(1, Math.max(0, x)), weich = x => x * x * (3 - 2 * x);
+  let wartet = false;
+  const abend = () => {
+    wartet = false;
+    const h = innerHeight, y = scrollY, rest = w.scrollHeight - h - y;
+    const n = klemme(y / (h * .95)), m = Math.min(klemme((y - h * .45) / (h * .7)), klemme((rest - h * .12) / (h * .75)));
+    w.style.setProperty('--n', ruhig ? (y > h * .5 ? 1 : 0) : weich(n).toFixed(3));
+    w.style.setProperty('--m', (weich(m) * .86).toFixed(3));
+  };
+  addEventListener('scroll', () => { if (!wartet) { wartet = true; requestAnimationFrame(abend); } }, { passive: true });
+  addEventListener('resize', abend); abend();
+
+  // breiter Bildschirm: ein Handy bleibt stehen und wechselt zum Text das Bild
+  const teile = [...document.querySelectorAll('.szenen article')], stapel = document.getElementById('stapel');
+  teile.forEach((t, i) => { const b = t.querySelector('img').cloneNode(); b.alt = ''; b.loading = 'lazy'; if (!i) b.className = 'an'; stapel.append(b); });
+  const blick = new IntersectionObserver(l => l.forEach(e => { if (e.isIntersecting) [...stapel.children].forEach((b, i) => b.classList.toggle('an', teile[i] === e.target)); }), { rootMargin: '-50% 0px -50% 0px' });
+  teile.forEach(t => blick.observe(t));
+
+  // am Linux-PC steht der Weg für Linux vorne
+  if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) {
     const l = document.getElementById('k-linux'), a = document.getElementById('k-android');
-    l.textContent = 'Für Linux installieren'; if (linux) l.href = linux.href;
     l.classList.add('voll'); a.classList.remove('voll'); document.getElementById('wahl').prepend(l);
   }
   document.getElementById('kopie').onclick = async e => {
-    const b = e.currentTarget;
-    try { await navigator.clipboard.writeText(document.getElementById('befehl').textContent); b.textContent = 'Kopiert'; }
-    catch { getSelection().selectAllChildren(document.getElementById('befehl')); b.textContent = 'Markiert'; }
-    setTimeout(() => b.textContent = 'Kopieren', 1800);
+    const b = e.currentTarget, c = document.getElementById('befehl');
+    try { await navigator.clipboard.writeText(c.textContent); b.textContent = 'Kopiert, jetzt ins Terminal einfügen'; }
+    catch { getSelection().selectAllChildren(c); b.textContent = 'Markiert, mit Strg+C kopieren'; }
+    setTimeout(() => b.textContent = 'Befehl kopieren', 3500);
   };
-  // die neueste wirklich vorhandene APK: Die Linux-Fassung (und damit diese Seite) ist oft ein paar Minuten früher fertig
-  const teile = t => t.slice(2).split('.').map(Number), mehr = (a, b) => { a = teile(a); b = teile(b); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (b[i] || 0) - (a[i] || 0); return 0; };
+  // die neueste wirklich vorhandene APK: Diese Seite ist nach einer neuen Version oft ein paar Minuten früher fertig als die App
+  const zahl = t => t.slice(2).split('.').map(Number), neuer = (a, b) => { a = zahl(a); b = zahl(b); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (b[i] || 0) - (a[i] || 0); return 0; };
   fetch('https://api.github.com/repos/Ottarus64/romeserver-android/releases?per_page=30').then(r => r.ok ? r.json() : []).then(l => {
-    const n = l.filter(r => /^n-\d/.test(r.tag_name)).map(r => ({ t: r.tag_name, a: r.assets.find(x => x.name.endsWith('.apk')) })).filter(x => x.a).sort((x, y) => mehr(x.t, y.t))[0];
+    const n = l.filter(r => /^n-\d/.test(r.tag_name)).map(r => ({ t: r.tag_name, a: r.assets.find(x => x.name.endsWith('.apk')) })).filter(x => x.a).sort((x, y) => neuer(x.t, y.t))[0];
     if (!n) return;
     document.querySelectorAll('[data-apk]').forEach(k => k.href = n.a.browser_download_url);
-    document.getElementById('mb').textContent = ' · ' + Math.round(n.a.size / 1e6) + ' MB';
+    document.getElementById('mb').textContent = ', ' + Math.round(n.a.size / 1e6) + ' MB';
   }).catch(() => {});
 </script>
 </body>
