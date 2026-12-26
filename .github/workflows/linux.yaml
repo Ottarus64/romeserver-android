@@ -80,7 +80,8 @@ jobs:
           # Neuerungen für die Softwareverwaltung (dieselben wie in latest.json)
           python3 - <<'PY'
           import html, re
-          l = [re.sub(r'^\s*[-•]\s*', '', x).strip() for x in open('VERSION', encoding='utf-8') if re.match(r'^\s*[-•]', x)][:12]
+          l = [re.sub(r'^\s*[-•]\s*', '', x).strip() for x in open('VERSION', encoding='utf-8') if re.match(r'^\s*[-•](?!\s*Android: )', x)][:12]
+          l = [re.sub(r'^Linux: ', '', x) for x in l]
           p = 'linux/at.romeserver.Romeserver.metainfo.xml'
           t = open(p, encoding='utf-8').read().replace('@NOTES@', '<ul>' + ''.join('<li>' + html.escape(x, quote=False) + '</li>' for x in l) + '</ul>')
           open(p, 'w', encoding='utf-8').write(t)
@@ -124,7 +125,7 @@ jobs:
             sed -i '/<!--sig-->/,/<!--\/sig-->/d' site/index.html
           fi
           # was die App für „Neue Version“ liest (Nummer, Größe, die letzten Änderungen)
-          NOTES=$(grep -E '^\s*[-•]' VERSION | sed 's/^\s*[-•]\s*//' | head -12 | jq -R . | jq -s .)
+          NOTES=$(grep -E '^\s*[-•]' VERSION | grep -vE '^\s*[-•]\s*Android: ' | sed -E 's/^\s*[-•]\s*(Linux: )?//' | head -12 | jq -R . | jq -s .)
           jq -n --arg v "$RS_VERSION" --arg d "$RS_DATE" --argjson s "$(stat -c %s romeserver.flatpak)" --argjson n "$NOTES" \
             '{version: $v, date: $d, size: $s, notes: $n}' > site/latest.json
           touch site/.nojekyll

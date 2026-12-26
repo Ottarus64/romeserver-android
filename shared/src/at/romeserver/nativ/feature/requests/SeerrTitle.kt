@@ -524,7 +524,6 @@ fun SeerrPageContent(
                 val links = buildList {
                     d.imdb?.let { add(ExtLink("IMDb", "https://www.imdb.com/title/$it/")) }
                     add(ExtLink("TMDB", "https://www.themoviedb.org/${if (serie) "tv" else "movie"}/${d.tmdb}"))
-                    d.tvdb?.let { if (serie) add(ExtLink("TVDB", "https://www.thetvdb.com/?tab=series&id=$it")) }
                 }
                 LinkChips(links, onLink, Modifier.padding(top = 20.dp))
             }

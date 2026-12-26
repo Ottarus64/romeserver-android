@@ -212,6 +212,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     var win by remember { mutableStateOf(if (platform.isDesktop) WindowUi(winPrefs.getString("start", null) ?: "zuletzt", graph.prefs.getBoolean("rs-player-full", false)) else null) }
     SettingsContent(
         window = win,
+        onWhatsNew = { graph.whatsNew.value = true },
         onWindow = { w -> win = w; winPrefs.edit().putString("start", w.start).apply(); graph.prefs.edit().putBoolean("rs-player-full", w.filmFull).apply() },
         page = page,
         onPage = { if (it == null && start != null) back() else page = it },
@@ -376,6 +377,7 @@ fun SettingsContent(
     /** Fenster (nur Rechner; null = gibt es hier nicht) */
     window: WindowUi? = null,
     onWindow: (WindowUi) -> Unit = {},
+    onWhatsNew: () -> Unit = {},
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -392,6 +394,17 @@ fun SettingsContent(
             else -> {
                 Spacer(Modifier.height(22.dp))
                 UpdateCard(update, onUpdateCheck, onUpdateStart, onUpdateCancel)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).clickable(onClick = onWhatsNew).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        RsText("Was ist neu", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+                        RsText("Alle Neuerungen in ${at.romeserver.nativ.update.WhatsNew.ID} auf einen Blick", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
+                }
                 if (notes == null) Spacer(Modifier.height(12.dp))
                 if (notes != null) NotesPart(notes, onNotes, onNotesAllow, updateNotify, onUpdateNotify)
                 else Card(pad = 16.dp) { ToggleRow("Hinweis bei neuer Version", "Beim Öffnen der App melden", updateNotify) { onUpdateNotify(!updateNotify) } }

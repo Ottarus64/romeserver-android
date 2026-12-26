@@ -1,13 +1,9 @@
-3.0
-- Einheitliche Versionen: Android und Linux haben ab jetzt dieselbe Nummer, und Updates kommen seltener
-- Einstellungen gelten auf allen deinen Geräten (Aussehen, Startseite, Sprache, Untertitel, Überspringen)
-- Spotlight: Du bestimmst, was darin erscheint
-- Bald da: Ladestand in Prozent auf dem Bild; ist ein Titel fertig, verschwindet er von selbst
-- Fertig Geschautes heißt „Neu starten“, angefangene Filme zeigen ein Bild aus dem Film
-- Metadaten bearbeiten: auch das Vorschaubild; neue Bilder sind sofort überall zu sehen
-- Untertitel weicher statt grellweiß (einstellbar); nach dem Herunterladen bleibt die Tonspur gleich
-- Linux: Die Bedienung im Player blendet sich aus, beim Verlassen springt nichts mehr
-- Suche neu: Treffer in Reihen mit großen Postern, alles erscheint ruhig und bleibt an seinem Platz
-- Anfragen: Seiten öffnen sich sofort fertig, und die Empfehlungen oben wechseln erst beim nächsten Öffnen
-- Linux: Einstellungen für den PC gebaut, Bibliotheken mit mehr Postern, ruhigere Detailseiten
-- Linux: Das Fenster passt sich beim Verkleinern an; Startgröße und Filme im Vollbild sind einstellbar
+3.1
+- Suche komplett neu: Reihen mit großen Postern, alles erscheint ruhig und bleibt an seinem Platz
+- Seiten zum Anfragen öffnen sich sofort beim Antippen
+- Ein Profil, überall gleich: Einstellungen gelten auf allen deinen Geräten
+- Android: Romeserver gibt es jetzt auch als App für Linux, mit derselben Versionsnummer
+- Linux: Für den PC gebaut: neue Einstellungen, Fenster und Vollbild passen sich an
+- „Was ist neu“: eine Übersicht aller Neuerungen beim ersten Öffnen
+- Von der Filmseite zu Seerr bleiben Bild und Poster ruhig stehen
+- Echte Logos bei Seerr, IMDb und TMDB, dazu viele kleine Fehlerbehebungen

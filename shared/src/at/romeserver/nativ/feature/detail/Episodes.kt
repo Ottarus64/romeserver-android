@@ -467,10 +467,12 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
     }
 }
 
-/** Links zu IMDb, TMDB, TVDB …: runde Knöpfe mit dem Logo des Dienstes vor dem Namen */
+/** Links zu Seerr, IMDb und TMDB: runde Knöpfe mit dem Logo des Dienstes vor dem Namen */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LinkChips(all: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    // nur diese drei, je mit ihrem Logo – weitere Datenbanken machten die Zeile bloß voll
+    val links = all.filter { at.romeserver.nativ.design.Brands.of(it.name) != null }
     if (links.isEmpty()) return
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         links.forEach { l ->
@@ -480,20 +482,12 @@ fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier
                     .padding(start = 12.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BrandMark(l.name)
+                at.romeserver.nativ.design.Brands.of(l.name)?.let { at.romeserver.nativ.design.BrandLogo(it) }
                 Spacer(Modifier.width(8.dp))
                 BasicText(l.name, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFD9DBE0)))
             }
         }
     }
-}
-
-/** Logo des Dienstes; gibt es keines, ein ruhiger Punkt */
-@Composable
-private fun BrandMark(name: String) {
-    val logo = at.romeserver.nativ.design.Brands.of(name)
-    if (logo != null) at.romeserver.nativ.design.BrandLogo(logo)
-    else Box(Modifier.size(8.dp).clip(CircleShape).background(if (name == "TVmaze") Color(0xFF3C948B) else Color.White.copy(alpha = 0.45f)))
 }
 
 /** Besetzung wie bisher: große Hochformat-Bilder (160 × 240), Name und „als Rolle“ mittig darunter */

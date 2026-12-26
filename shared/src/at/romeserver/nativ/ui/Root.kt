@@ -1,5 +1,6 @@
 package at.romeserver.nativ.ui
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import androidx.lifecycle.repeatOnLifecycle
@@ -207,10 +208,12 @@ private fun UserScope(key: String, content: @Composable () -> Unit) {
 /** Leiste unten fährt beim Hinunterscrollen weg und kommt beim Hinaufscrollen wieder (Schwelle gegen Zittern) */
 class BarScroll : NestedScrollConnection {
     var visible by mutableStateOf(true)
+    /** ein Fenster liegt darüber: sein Scrollen geht die Leiste nichts an */
+    var held = false
     private var acc = 0f
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         val dy = consumed.y
-        if (dy == 0f) return Offset.Zero
+        if (held || dy == 0f) return Offset.Zero
         acc = if ((acc < 0) == (dy < 0)) acc + dy else dy
         if (acc < -24f && visible) visible = false
         if (acc > 24f && !visible) visible = true
@@ -620,8 +623,20 @@ fun MainScaffold(graph: AppGraph) {
         // nach einem Update einmal kurz: „Aktualisiert auf 2.0.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
+        // nach dem Update einmal die Übersicht der Neuerungen, sobald die Startseite steht – statt des kleinen Hinweises
+        val news by graph.whatsNew.collectAsState()
+        androidx.compose.runtime.SideEffect { bar.held = news }
+        val newsDue = remember { graph.prefs.getString("neu-gesehen", null) != at.romeserver.nativ.update.WhatsNew.ID }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            if (!newsDue) return@LaunchedEffect
+            kotlinx.coroutines.delay(1_200)
+            // aus einer Benachrichtigung gleich in einen Film: erst danach
+            androidx.compose.runtime.snapshotFlow { nav.top is Route.Player }.first { !it }
+            graph.whatsNew.value = true
+        }
+        val closeNews = { graph.whatsNew.value = false; graph.prefs.edit().putString("neu-gesehen", at.romeserver.nativ.update.WhatsNew.ID).apply() }
         androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }
-        if (nav.top !is Route.Player) ConnectionPill(done?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
+        if (nav.top !is Route.Player) ConnectionPill(done?.takeIf { !newsDue }?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
         // neue Version: einmal je Start und Version gleich beim Öffnen melden (abschaltbar unter App & Updates)
         val notifyOn by graph.updater.notify.collectAsStateWithLifecycle()
         var promptFor by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -638,6 +653,18 @@ fun MainScaffold(graph: AppGraph) {
             enter = androidx.compose.animation.fadeIn(tween(220)), exit = androidx.compose.animation.fadeOut(tween(180)),
         ) {
             at.romeserver.nativ.update.UpdatePromptContent(upd, onStart = graph.updater::start, onCancel = graph.updater::cancel, onClose = { promptClosed = true })
+        }
+        androidx.compose.animation.AnimatedVisibility(news, enter = androidx.compose.animation.fadeIn(tween(240)), exit = androidx.compose.animation.fadeOut(tween(200))) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f)))
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            news,
+            enter = if (Rs.layout.wide) androidx.compose.animation.fadeIn(tween(240)) + scaleIn(tween(300, easing = RsMotion.enter), initialScale = 0.96f) else slideInVertically(tween(380, easing = RsMotion.sheet)) { it },
+            exit = if (Rs.layout.wide) androidx.compose.animation.fadeOut(tween(180)) else slideOutVertically(tween(240, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it },
+        ) {
+            // erst hier drin: der zuletzt angemeldete gewinnt, sonst ginge „Zurück“ an die Seite dahinter
+            BackHandler(enabled = news) { closeNews() }
+            at.romeserver.nativ.update.WhatsNewContent(graph.platform.isDesktop, onClose = closeNews)
         }
     }
     }

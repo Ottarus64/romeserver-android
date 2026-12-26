@@ -411,6 +411,9 @@ class ScreensTest {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
     }
 
+    // Übersicht der Neuerungen, einmal nach dem Update
+    @Test fun whatsNew() = shot("87-was-ist-neu") { at.romeserver.nativ.update.WhatsNewContent(false) {} }
+
     // Hinweis beim Öffnen: neue Version
     @Test fun updatePrompt() = shot("86-update-hinweis") {
         at.romeserver.nativ.update.UpdatePromptContent(

@@ -31,6 +31,8 @@ class AppGraph(
     val tasteChanged = kotlinx.coroutines.flow.MutableStateFlow(0L)
     /** Bereich „Anfragen“ verlassen (Zähler): dort oben darf jetzt neu ausgewählt werden */
     val requestsLeft = kotlinx.coroutines.flow.MutableStateFlow(0)
+    /** Übersicht „Was ist neu“ offen (von selbst nach dem Update oder aus den Einstellungen) */
+    val whatsNew = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Leitung unterwegs (Qualität „Automatisch“) – nach scope/conn/sessions anlegen */
     val bandwidth by lazy { at.romeserver.nativ.player.Bandwidth(this) }
     val prefs: at.romeserver.nativ.platform.Prefs = platform.prefs("rs-app")
