@@ -302,8 +302,10 @@ fun PageHead(title: String, caption: String?, back: (() -> Unit)?, modifier: Mod
             Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
-            RsText(title, Rs.type.pageTitle, c.text)
-            if (caption != null) RsText(caption, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 1.dp))
+            // im Seitenfenster der Einstellungen so groß wie die Titel der übrigen Bereiche
+            val pane = at.romeserver.nativ.design.LocalPane.current != null
+            RsText(title, if (pane) Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp) else Rs.type.pageTitle, c.text, if (pane && back == null) Modifier.padding(start = 6.dp) else Modifier)
+            if (caption != null && !(pane && back == null)) RsText(caption, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 1.dp))
         }
         end()
     }

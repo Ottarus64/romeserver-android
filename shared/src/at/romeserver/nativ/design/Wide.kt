@@ -99,8 +99,12 @@ fun cardDp(phone: Dp): Dp = phone * Rs.layout.cards
  * Lese-Seiten (Einstellungen, Listen) breit in einer ruhigen Spalte: Rand so, dass der Inhalt höchstens
  * [RsLayout.column] breit ist – die ganze Fläche scrollt trotzdem (Mausrad überall). Handy: 0.
  */
+/** Breite des Bereichs, in dem eine Lese-Seite steckt (Downloads in den Einstellungen); null = das ganze Fenster */
+val LocalPane = androidx.compose.runtime.compositionLocalOf<Dp?> { null }
+
 @Composable
 fun readSide(): Dp {
+    LocalPane.current?.let { return max(0.dp, (it - 1760.dp) / 2) + 7.dp }
     val l = Rs.layout
     if (!l.wide) return 0.dp
     val w = at.romeserver.nativ.platform.screenDp().width - l.rail
@@ -165,6 +169,13 @@ fun rowListState(): LazyListState = LocalRowList.current()
 /** Spalten der Poster-Raster am Rechner bei [width] nutzbarer Breite – gleich viele wie in der Bibliothek */
 @Composable
 fun gridCols(width: Dp): Int = ((width + gridGap(12.dp)) / (gridCell(108.dp) + gridGap(12.dp))).toInt().coerceAtLeast(3)
+
+/**
+ * Breite einer Karte, wenn [cols] nebeneinander passen sollen: auf ganze Bildpunkte abgerundet. Mit gebrochenen Breiten
+ * rundet jede Karte für sich auf, und die letzte der Reihe bekam den zu kleinen Rest.
+ */
+@Composable
+fun colDp(total: Dp, gap: Dp, cols: Int): Dp = with(androidx.compose.ui.platform.LocalDensity.current) { ((total.toPx().toInt() - gap.roundToPx() * (cols - 1)) / cols).toDp() }
 
 /** Griff der Blätter: am Rechner zieht niemand daran – dort unsichtbar */
 @Composable

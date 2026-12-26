@@ -93,6 +93,7 @@ import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsButton
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsText
+import androidx.compose.ui.layout.layoutId
 import at.romeserver.nativ.design.rsPressable
 
 /** Verbindung (Heimnetz/Tailscale) für die Anzeige – zustandslos, damit sie ohne Server fotografiert werden kann */
@@ -131,11 +132,13 @@ object SettingsPage {
     const val APP = "app"
     const val USERS = "konto"
     const val QUICK = "quick"
-    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; QUICK -> "Quick Connect"; else -> "App & Updates" }
+    /** Downloads auf dem Gerät – nur am Rechner ein Bereich, am Handy eine eigene Seite */
+    const val DEVICE = "downloads"
+    fun title(p: String) = when (p) { PLAY -> "Wiedergabe"; LANG -> "Sprache & Untertitel"; LOOK -> "Aussehen"; CONN -> "Verbindung"; USERS -> "Konto & Benutzer"; QUICK -> "Quick Connect"; DEVICE -> "Downloads"; else -> "App & Updates" }
 }
 
 @Composable
-fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}, onDevice: () -> Unit = {}, onAdmin: () -> Unit = {}) {
+fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRights: () -> Unit = {}, onDevice: () -> Unit = {}, onAdmin: () -> Unit = {}, open: (at.romeserver.nativ.ui.Route) -> Unit = {}) {
     val offAll by graph.offline.all.collectAsStateWithLifecycle()
     val offMine = remember(offAll) { graph.offline.mine(offAll) }
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
@@ -210,8 +213,18 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
     val notesOk by produceState(platform.notesAllowed(), page) { while (page == SettingsPage.APP) { value = platform.notesAllowed(); kotlinx.coroutines.delay(700) } }
     val winPrefs = remember { platform.prefs("rs-window") }
     var win by remember { mutableStateOf(if (platform.isDesktop) WindowUi(winPrefs.getString("start", null) ?: "zuletzt", graph.prefs.getBoolean("rs-player-full", false)) else null) }
+    // Rechner: Downloads samt ihren Einstellungen rechts neben der Liste, die Bereiche bleiben dabei stehen
+    val devicePane: @Composable () -> Unit = {
+        var setup by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        at.romeserver.nativ.platform.BackHandler(enabled = setup) { setup = false }
+        androidx.compose.animation.AnimatedContent(setup, label = "downloads", transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) }) { s ->
+            if (s) at.romeserver.nativ.feature.offline.DownloadSettingsRoute(graph, back = { setup = false })
+            else at.romeserver.nativ.feature.offline.DownloadsRoute(graph, { r -> if (r == at.romeserver.nativ.ui.Route.OfflineSettings) setup = true else open(r) }, back = null)
+        }
+    }
     SettingsContent(
         window = win,
+        devicePane = devicePane,
         onWhatsNew = { graph.whatsNew.value = true },
         onWindow = { w -> win = w; winPrefs.edit().putString("start", w.start).apply(); graph.prefs.edit().putBoolean("rs-player-full", w.filmFull).apply() },
         page = page,
@@ -378,6 +391,8 @@ fun SettingsContent(
     window: WindowUi? = null,
     onWindow: (WindowUi) -> Unit = {},
     onWhatsNew: () -> Unit = {},
+    /** Rechner: Downloads als Bereich rechts (sonst öffnet [onDevice] die eigene Seite) */
+    devicePane: (@Composable () -> Unit)? = null,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -432,18 +447,24 @@ fun SettingsContent(
                 val left = rememberScrollState()
                 Column(Modifier.width(290.dp).fillMaxHeight().wheel(left).verticalScroll(left).padding(start = 26.dp, end = 10.dp, top = 26.dp, bottom = 32.dp)) {
                     RsText("Einstellungen", Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 12.dp, bottom = 16.dp))
-                    SideList(accounts, avatarUrl, conn, update, shown, onPage, onDevice, onAdmin)
+                    SideList(accounts, avatarUrl, conn, update, shown, onPage, if (devicePane != null) ({ onPage(SettingsPage.DEVICE) }) else onDevice, onAdmin)
                 }
                 Box(Modifier.fillMaxHeight().width(1.dp).background(c.border))
                 androidx.compose.animation.AnimatedContent(
                     shown, Modifier.weight(1f).fillMaxHeight(), label = "bereich",
                     transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
                 ) { p ->
-                    val right = rememberScrollState()
-                    Box(Modifier.fillMaxSize().wheel(right).verticalScroll(right), contentAlignment = Alignment.TopCenter) {
-                        Column(Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 40.dp)) {
-                            RsText(SettingsPage.title(p), Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 14.dp))
-                            area(p)
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        val room = maxWidth
+                        if (p == SettingsPage.DEVICE && devicePane != null) {
+                            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPane provides room, content = devicePane)
+                            return@BoxWithConstraints
+                        }
+                        val right = rememberScrollState()
+                        val cols = colsFor(room)
+                        Column(Modifier.fillMaxSize().wheel(right).verticalScroll(right).padding(start = 8.dp, end = 8.dp, top = 26.dp, bottom = 40.dp)) {
+                            RsText(SettingsPage.title(p), Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 28.dp))
+                            androidx.compose.runtime.CompositionLocalProvider(LocalTight provides (cols > 1 && room / cols < 700.dp)) { Columns(cols) { area(p) } }
                         }
                     }
                 }
@@ -510,7 +531,7 @@ private fun SideList(
     page(SettingsPage.LANG, Icons.Rounded.Translate, 235)
     Spacer(Modifier.height(14.dp))
     page(SettingsPage.CONN, Icons.Rounded.Wifi, 272, when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null })
-    line(false, onDevice, { SideMark(Icons.Rounded.DownloadForOffline, 135) }, "Downloads")
+    line(sel == SettingsPage.DEVICE, onDevice, { SideMark(Icons.Rounded.DownloadForOffline, 135) }, "Downloads")
     page(SettingsPage.QUICK, Icons.Rounded.QrCode2, 195)
     page(SettingsPage.APP, Icons.Rounded.SystemUpdate, 320, if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null)
     if (onAdmin != null) {
@@ -901,7 +922,8 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     Card(pad = 10.dp) {
         // drei je Reihe, jede mit Namen – so weiß man vor dem Antippen, was man wählt
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Palette.accents.chunked(if (Rs.layout.wide) 5 else 3).forEach { row ->
+            val per = if (Rs.layout.wide && !LocalTight.current) 5 else 3
+            Palette.accents.chunked(per).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { a ->
                         val sel = a.name == look.accent
@@ -919,7 +941,7 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
                         }
                     }
                     // letzte Reihe auffüllen, damit alle Felder gleich breit sind
-                    if (Rs.layout.wide) repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+                    if (Rs.layout.wide) repeat(per - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -1104,7 +1126,8 @@ private fun RowName(name: String, sub: String?, color: Color, modifier: Modifier
 @Composable
 private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (String) -> Unit, onApi: (String) -> Unit, onCheck: () -> Unit) {
     val c = Rs.colors
-    Spacer(Modifier.height(22.dp))
+    val fields = @Composable { ConnFields(conn, onLocal, onTailscale, onApi, onCheck) }
+    if (Rs.layout.wide) Section("Gerade verbunden") else Spacer(Modifier.height(22.dp))
     Card {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val dot by animateColorAsState(
@@ -1119,6 +1142,14 @@ private fun ConnPage(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (Stri
             "Zu Hause über das Heimnetz, unterwegs über Tailscale. Der Wechsel passiert automatisch.",
             Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 4,
         )
+        if (!Rs.layout.wide) fields()
+    }
+    if (Rs.layout.wide) { Section("Adressen"); Card { fields() } }
+}
+
+@Composable
+private fun ConnFields(conn: ConnUi, onLocal: (String) -> Unit, onTailscale: (String) -> Unit, onApi: (String) -> Unit, onCheck: () -> Unit) {
+    Column {
         ConnField("Heimnetz", conn.local, "z. B. 192.168.68.50:8096", conn.testLocal, onLocal)
         ConnField("Tailscale", conn.tailscale, "z. B. 100.101.102.103:8096 oder server.tail1234.ts.net", conn.testTailscale, onTailscale)
         // Vermittler für Anfragen und Downloads: meist automatisch (gleicher Rechner, Port 8099)
@@ -1330,9 +1361,64 @@ private fun UpdateCard(u: UpdateState, onCheck: () -> Unit, onStart: () -> Unit,
     }
 }
 
+/** Spalten der Einstellungen am Rechner: zwei, sobald es bequem geht; drei erst auf sehr breiten Bildschirmen (sonst bliebe unten alles leer) */
+private fun colsFor(room: androidx.compose.ui.unit.Dp) = when { room < 1130.dp -> 1; room < 2100.dp -> 2; else -> 3 }
+
+/** schmale Spalten: Farbfelder brauchen mehr Platz je Feld */
+private val LocalTight = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Kennung, an der [Columns] den Anfang eines Abschnitts erkennt */
+private const val SECTION = "abschnitt"
+
+/**
+ * Einstellungen am Rechner: die Abschnitte einer Seite auf [cols] Spalten verteilt, der Reihe nach und möglichst gleich
+ * hoch. Die Aufteilung bleibt dann stehen – klappt etwas auf, springt kein Abschnitt in die andere Spalte.
+ */
+@Composable
+private fun Columns(cols: Int, content: @Composable () -> Unit) {
+    val kept = remember(cols) { arrayOf<IntArray?>(null) }
+    androidx.compose.ui.layout.Layout(content, Modifier.fillMaxWidth()) { ms, cs ->
+        val groups = ArrayList<MutableList<androidx.compose.ui.layout.Placeable>>()
+        val n = cols.coerceAtMost(1 + ms.withIndex().count { (i, m) -> i > 0 && m.layoutId == SECTION })
+        // ein einzelner Abschnitt wird nicht breiter, als man bequem liest
+        val w = if (n == 1) minOf(cs.maxWidth, 1000.dp.roundToPx()) else cs.maxWidth / n
+        ms.forEachIndexed { i, m ->
+            if (i == 0 || m.layoutId == SECTION) groups.add(ArrayList())
+            groups.last() += m.measure(androidx.compose.ui.unit.Constraints(maxWidth = w))
+        }
+        val h = groups.map { g -> g.sumOf { it.height } }
+        // Anfang jeder Spalte: die Aufteilung, bei der die höchste Spalte am niedrigsten ist
+        val starts = kept[0]?.takeIf { it.last() == h.size && it.size == n + 1 } ?: splitEven(h, n).also { kept[0] = it }
+        val height = (0 until n).maxOfOrNull { c -> (starts[c] until starts[c + 1]).sumOf { h[it] } } ?: 0
+        layout(cs.maxWidth, height) {
+            for (c in 0 until n) {
+                var y = 0
+                for (g in starts[c] until starts[c + 1]) groups[g].forEach { it.place(c * w, y); y += it.height }
+            }
+        }
+    }
+}
+
+/** [h] der Reihe nach auf [n] Spalten: Anfänge der Spalten und am Ende die Anzahl */
+internal fun splitEven(h: List<Int>, n: Int): IntArray {
+    fun fit(max: Int): IntArray? {
+        val out = IntArray(n + 1); var c = 0; var sum = 0
+        h.forEachIndexed { i, v ->
+            if (v > max) return null
+            if (sum + v > max) { c++; if (c >= n) return null; out[c] = i; sum = 0 }
+            sum += v
+        }
+        for (k in c + 1..n) out[k] = h.size
+        return out
+    }
+    var lo = 0; var hi = h.sum()
+    while (lo < hi) { val m = (lo + hi) / 2; if (fit(m) != null) hi = m else lo = m + 1 }
+    return fit(lo) ?: IntArray(n + 1) { if (it == 0) 0 else h.size }
+}
+
 @Composable
 private fun Section(title: String) {
-    RsText(title, Rs.type.cardSub.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
+    RsText(title, Rs.type.cardSub.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, Modifier.layoutId(SECTION).padding(start = 20.dp, top = 28.dp, bottom = 10.dp))
 }
 
 @Composable

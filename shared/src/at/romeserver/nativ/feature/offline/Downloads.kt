@@ -237,7 +237,7 @@ private fun Option(name: String, sub: String, size: String, on: Boolean, onClick
 // Seite „Downloads“
 
 @Composable
-fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
+fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: (() -> Unit)?) {
     LaunchedEffect(Unit) { graph.offline.pullServer() }
     val all by graph.offline.all.collectAsStateWithLifecycle()
     val session by graph.sessions.session.collectAsStateWithLifecycle()
@@ -262,7 +262,7 @@ fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
 @Composable
 fun DownloadsContent(
     list: List<OfflineEntry>, used: Long, free: Long, wifiOnly: Boolean,
-    onWifi: () -> Unit, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit, back: () -> Unit,
+    onWifi: () -> Unit, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit, back: (() -> Unit)?,
     onSettings: () -> Unit = {},
 ) {
     val c = Rs.colors

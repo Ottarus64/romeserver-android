@@ -548,7 +548,7 @@ fun SeerrPageContent(
         }
         DetailHero(
             // aus der Bibliothek gekommen: deren Bild behalten – ein anderes Motiv, das sich nachträglich darüberlegt, wirkt wie ein Ruckler
-            backdrop = (if (ownImage(r.hinter)) r.hinter else d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
+            backdrop = (if (ownImage(r.hinter) || fromSpot(r.hinter, d?.hinterGross ?: d?.hinter)) r.hinter else d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
             hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = r.poster ?: d?.poster, logo = r.logo,
             // Bild und Titel der angetippten Karte bleiben stehen – dieselben Angaben unter anderer Adresse blitzten sonst
             title = r.titel.ifBlank { d?.titel.orEmpty() }, label = label, meta = meta, posterTop = posterTop,
@@ -638,6 +638,9 @@ fun SeerrPageContent(
 /** Bild vom eigenen Server (nicht von TMDB) */
 private fun ownImage(u: String?): Boolean = u != null && "/Items/" in u
 
+/** aus dem Startbild gekommen und dasselbe Motiv: dessen großes Bild behalten, statt es in anderer Größe noch einmal zu laden */
+private fun fromSpot(u: String?, d: String?): Boolean = u != null && u == at.romeserver.nativ.design.heroUrl(u) && "/w1920" in u && (d == null || d.substringAfterLast('/') == u.substringAfterLast('/'))
+
 /** Platz von Knopf und Beschreibung, solange die Angaben unterwegs sind */
 @Composable
 private fun InfoWaits(modifier: Modifier) {
@@ -673,7 +676,7 @@ private fun SeasonGrid(all: List<at.romeserver.nativ.data.SeerrSeason>, fallback
     val gap = 20.dp
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cols = at.romeserver.nativ.design.gridCols(maxWidth)
-        val one = (maxWidth - gap * (cols - 1)) / cols
+        val one = at.romeserver.nativ.design.colDp(maxWidth, gap, cols)
         Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
             all.chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {

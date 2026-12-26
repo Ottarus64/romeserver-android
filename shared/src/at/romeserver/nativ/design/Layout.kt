@@ -18,7 +18,7 @@ data class RsLayout(
     val pad: Dp = 15.dp,
     /** Faktor für Kartengrößen (Poster, Querkarten) */
     val cards: Float = 1f,
-    /** größte Breite von Lese-Seiten (Einstellungen, Listen); auf dem Handy egal */
+    /** größte Breite von Lese-Seiten (Listen, Verwaltung): wächst mit dem Fenster; auf dem Handy egal */
     val column: Dp = 860.dp,
     /** Breite der Leiste links (nur breit) */
     val rail: Dp = 0.dp,
@@ -55,7 +55,7 @@ data class RsLayout(
                 return (inner.value - n * GAP.value) / (n + (v - n).coerceIn(0.3f, 0.85f))
             }
             val poster = fit(if (railWide) POSTER else POSTER_SMALL, 3).coerceIn(140f, 260f)
-            return RsLayout(wide = true, pad = pad, cards = poster / POSTER_W, column = 1120.dp, rail = rail, railWide = railWide, inner = inner, tile = fit(TILE, 2).coerceIn(240f, 420f).dp, lib = fit(LIB, 3).coerceIn(200f, 340f).dp)
+            return RsLayout(wide = true, pad = pad, cards = poster / POSTER_W, column = (inner.value * 0.84f).coerceIn(1120f, 1480f).dp, rail = rail, railWide = railWide, inner = inner, tile = fit(TILE, 2).coerceIn(240f, 420f).dp, lib = fit(LIB, 3).coerceIn(200f, 340f).dp)
         }
 
         /**

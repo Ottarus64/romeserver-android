@@ -157,8 +157,17 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
         @Volatile private var ready: Pair<String?, RequestsState>? = null
         private fun takeReady(graph: AppGraph) = ready?.takeIf { it.first == graph.sessions.session.value?.userId }?.second.also { ready = null }
 
-        /** Rechner: Gemerktes schon kurz nach dem Start entpacken – die Seite steht beim ersten Öffnen im ersten Bild */
-        fun prepare(graph: AppGraph) { ready = graph.sessions.session.value?.userId to fromCache(graph) }
+        /** kurz nach dem Start: Gemerktes entpacken und das Startbild samt Bildern bereitlegen – beim ersten Öffnen steht alles */
+        suspend fun prepare(graph: AppGraph) {
+            val st = fromCache(graph)
+            RequestsTop(graph).let { t ->
+                t.of(st)
+                // länger nicht hier gewesen: gleich neue Titel, jetzt sieht noch niemand hin
+                t.renew(st, after = 8 * 3600_000L)
+                t.warm()
+            }
+            ready = graph.sessions.session.value?.userId to st
+        }
 
     private fun fromCache(graph: AppGraph): RequestsState {
         val rs = graph.rs
@@ -188,6 +197,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     }
     }
 
+    private val top = RequestsTop(graph)
     private var last = 0L
 
     init {
@@ -212,16 +222,14 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     /** Bereich verlassen: jetzt, wo niemand hinsieht, oben neu auswählen und gleich vorbereiten */
     private suspend fun renewTop() {
-        top = null
+        if (!top.renew(_state.value)) return
         _state.value = _state.value.copy(tick = _state.value.tick + 1)
-        kotlinx.coroutines.delay(400)
-        if (graph.rs.me.value?.dienste?.seerr == true) graph.seerrWarm.ahead(chosen)
+        top.warm()
+        if (graph.rs.me.value?.dienste?.seerr == true) graph.seerrWarm.ahead(top.items)
     }
 
     /** beim Öffnen des Bereichs: still erneuern (höchstens alle 20 s) */
     fun refresh(force: Boolean = false) {
-        // neuer Besuch: oben dürfen andere Empfehlungen stehen (nie, während man gerade hinsieht)
-        if (System.currentTimeMillis() - chosenAt > 10 * 60_000L) chosen = emptyList()
         if (!force && System.currentTimeMillis() - last < 20_000) return
         last = System.currentTimeMillis()
         val rs = graph.rs
@@ -278,42 +286,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             }
             jobs.awaitAll()
             // was oben steht, schon vorbereiten – beim Antippen ist die Seite dann sofort vollständig
-            if (m.dienste.seerr) _state.value.let { s -> graph.seerrWarm.ahead(chosen + s.fy?.items.orEmpty().take(6) + s.rankFilme.orEmpty().take(3) + s.rankSerien.orEmpty().take(3)) }
+            if (m.dienste.seerr) _state.value.let { s -> graph.seerrWarm.ahead(top.items + s.fy?.items.orEmpty().take(6) + s.rankFilme.orEmpty().take(3) + s.rankSerien.orEmpty().take(3)) }
         }
-    }
-
-    /** was oben steht, samt Begründung: bleibt stehen, bis man den Bereich verlässt – auch wenn man etwas davon anfragt */
-    private class Top(val items: List<SeerrItem>, val whys: Map<String, String>)
-    @Volatile private var top: Top? = null
-    @Volatile private var chosen: List<SeerrItem> = emptyList()
-    @Volatile private var chosenAt = 0L
-
-    /**
-     * Fünf Empfehlungen für oben. Sie bleiben, solange man auf der Seite ist (siehe Top). Beim nächsten Besuch: Angefragtes
-     * ist weg und wird aufgefüllt; liegt der letzte Besuch länger zurück, sind es ganz neue. Was zuletzt
-     * oben stand, zählt deutlich weniger (je länger her, desto mehr wieder), dazu etwas Zufall.
-     */
-    private fun choose(pool: List<SeerrItem>, score: (SeerrItem) -> Double): List<SeerrItem> {
-        fun key(x: SeerrItem) = x.art + x.tmdb
-        val old = System.currentTimeMillis() - chosenAt > 10 * 60_000L
-        val keep = if (old) emptyList() else chosen.mapNotNull { c -> pool.firstOrNull { key(it) == key(c) } }
-        if (keep.size == 5) { chosen = keep; return keep }
-        val before = graph.prefs.getString("anf-oben", null)?.split(',').orEmpty()
-        val rnd = kotlin.random.Random(System.nanoTime())
-        val left = pool.filter { x -> keep.none { key(it) == key(x) } }.associateWith { x ->
-            val i = before.indexOf(key(x))
-            (0.3 + score(x).coerceAtLeast(0.0)) * (if (i < 0) 1.0 else 0.2 + 0.6 * i / 20.0) * (0.8 + 0.4 * rnd.nextDouble())
-        }.toMutableMap()
-        val out = ArrayList(keep)
-        while (out.size < 5 && left.isNotEmpty()) {
-            // Filme und Serien mischen: dreimal dieselbe Art hintereinander nur, wenn es nichts anderes gibt
-            val same = out.takeLast(2).map { it.art }.distinct().singleOrNull()?.takeIf { out.size >= 2 }
-            val x = left.maxBy { (k, v) -> if (k.art == same) v * 0.4 else v }.key
-            left.remove(x); out += x
-        }
-        chosen = out; chosenAt = System.currentTimeMillis()
-        graph.prefs.edit().putString("anf-oben", (out.map(::key) + before).distinct().take(20).joinToString(",")).apply()
-        return out
     }
 
     fun filter(f: String) { _state.value = _state.value.copy(filter = f) }
@@ -337,52 +311,11 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     /**
-     * Abgeleitetes: Empfehlungen oben und „Neu für dich da“.
-     *
-     * Empfehlungen – nicht nur aus dem, was man geschaut hat: persönlich (Platz in „Für dich“), gerade angesagt
-     * (Platz in der Rangliste) und gut bewertet zählen zusammen; wer in beidem vorkommt, bekommt einen Bonus. Dazu nur
-     * Titel mit Bild und Text, die noch nicht da oder angefragt sind. Bei jedem Besuch andere (siehe choose).
+     * Abgeleitetes: Empfehlungen oben (siehe [RequestsTop]) und „Neu für dich da“.
      */
     fun derive(st: RequestsState): RequestsState {
-        val now = java.time.LocalDate.now()
-        fun ok(x: SeerrItem) = x.hinter != null && x.poster != null && x.text.isNotBlank() && x.status.isEmpty() && x.jf == null
-        val year = now.year
-        // wie frisch: dieses/letztes Jahr voll, bis 6 Jahre halb, älter nichts
-        fun fresh(x: SeerrItem) = x.jahr?.take(4)?.toIntOrNull()?.let { y -> when { y >= year - 2 -> 1.0; y >= year - 6 -> 0.5; else -> 0.0 } } ?: 0.0
-        val personal = st.fy?.items.orEmpty().take(20).withIndex().associate { (i, x) -> x.art + x.tmdb to i }
-        val trend = (st.rankFilme.orEmpty().withIndex() + st.rankSerien.orEmpty().withIndex()).associate { (i, x) -> x.art + x.tmdb to i }
-        // Kandidaten: angesagt, neu oder ein echter Klassiker (≥ 7,8 bei vielen Stimmen) – eine alte Sitcom, die nur zur
-        // Watch-History passt, ist keine „Empfehlung der Woche“ (dafür gibt es „Für dich“)
-        // Kandidaten: vor allem „Für dich“ (eigene Vorlieben, beste zuerst); Trends nur, wenn sie auch persönlich passen –
-        // oder als Ersatz, solange es noch nichts Persönliches gibt. Uralt (älter als 25 Jahre) kommt nicht nach oben.
-        fun recentEnough(x: SeerrItem) = (x.jahr?.take(4)?.toIntOrNull() ?: year) >= year - 25
-        // ganz oben nur, was wirklich taugt: bekannt, gut bewertet (bereinigt um die Stimmen), kein Anime/Fernes, deutscher Text
-        val mine = st.fy?.items.orEmpty().take(20).filter { ok(it) && recentEnough(it) && ForYou.heroWorthy(it) }
-        val hot = (st.rankFilme.orEmpty() + st.rankSerien.orEmpty()).filter { ok(it) && ForYou.heroWorthy(it) }
-        val pool = (if (mine.size >= 5) mine + hot.filter { x -> personal.containsKey(x.art + x.tmdb) } else mine + hot).distinctBy { it.art + it.tmdb }
-        fun score(x: SeerrItem): Double {
-            val k = x.art + x.tmdb
-            val p = personal[k]?.let { 1.0 - it / 20.0 } ?: 0.0
-            val t = trend[k]?.let { 1.0 - it / 10.0 } ?: 0.0
-            val q = if (x.stimmen >= 100) (((x.bewertung ?: 0.0) - 6.0) / 3.0).coerceIn(0.0, 1.0) else 0.0
-            // englischer Inhaltstext = keine deutsche Fassung bei TMDB → eher nicht ganz oben zeigen
-            val de = if (looksEnglish(x.text)) -0.15 else 0.0
-            return 0.6 * p + 0.12 * t + 0.1 * q + 0.18 * fresh(x) + de
-        }
-        fun why(x: SeerrItem): String {
-            val k = x.art + x.tmdb
-            val w = st.fy?.wegen?.get(k)
-            return when {
-                k in personal && k in trend && w != null -> "Gerade angesagt – und passt zu „$w“"
-                k in personal && w != null -> "Weil du „$w“ geschaut hast"
-                k in trend -> "Diese Woche überall gefragt"
-                else -> "Hervorragend bewertet"
-            }
-        }
         var out = st
-        // gewählt wird erst, wenn die Trends da sind (sonst gewönne, was zufällig zuerst geladen war)
-        if ((top?.items?.size ?: 0) < 3 && pool.isNotEmpty() && st.rankFilme != null) top = choose(pool, ::score).let { l -> Top(l, l.associate { it.spotId() to why(it) }) }
-        top?.let { t -> out = out.copy(pick = t.items.firstOrNull(), picks = t.items, pickWhy = t.items.firstOrNull()?.let { t.whys[it.spotId()] }, whys = t.whys) }
+        top.of(st)?.let { t -> out = out.copy(pick = t.items.firstOrNull(), picks = t.items, pickWhy = t.items.firstOrNull()?.let { t.whys[it.spotId()] }, whys = t.whys) }
         // „Neu für dich da“: eigene Anfragen, die angekommen sind. Beim allerersten Mal gilt alles schon Vorhandene als gesehen.
         val rq = st.req
         if (rq != null) {

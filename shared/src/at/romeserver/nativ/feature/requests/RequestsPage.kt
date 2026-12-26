@@ -148,9 +148,9 @@ internal fun RequestsPage(
                     val warm = LocalSeerrWarm.current
                     if (l.isEmpty()) Box(Modifier.fillMaxWidth().height(spotH).background(Brush.verticalGradient(listOf(Rs.colors.surface, Rs.colors.bg))))
                     else Spotlight(
-                        l, spotH, onOpen = { byId[it.id]?.let(onItem) }, onPlay = { byId[it.id]?.let(onAdd) },
+                        l, spotH, onOpen = { byId[it.id]?.let { x -> onItem(x.big()) } }, onPlay = { byId[it.id]?.let { x -> onAdd(x.big()) } },
                         action = Icons.Rounded.Add, actionLabel = "Anfragen", warm = false,
-                        onSettle = { s -> byId[s.id]?.let { warm(it.art, it.tmdb, it.hinter, it.poster) } },
+                        onSettle = { s -> byId[s.id]?.let { warm(it.art, it.tmdb, at.romeserver.nativ.design.heroUrl(it.hinter), it.poster) } },
                         label = { s -> st.whys[s.id] ?: st.pickWhy?.takeIf { s.id == st.pick?.spotId() } ?: "Empfehlung für dich" },
                     )
                 }
@@ -264,6 +264,9 @@ private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top:
         }
     }
 }
+
+/** mit dem großen Bild: die Seite dahinter beginnt so mit genau dem Bild, das im Startbild zu sehen war */
+private fun SeerrItem.big() = copy(hinter = at.romeserver.nativ.design.heroUrl(hinter))
 
 /** Kennung wie im Startbild („film:123“) */
 internal fun SeerrItem.spotId() = "$art:$tmdb"
@@ -494,7 +497,7 @@ internal fun Browse(st: RequestsState, onList: (String, String) -> Unit) {
     val gap = if (wide) 14.dp else 12.dp
     val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
     val cols = if (wide) ((inner + gap) / (212.dp + gap)).toInt().coerceAtLeast(3) else (inner / 180.dp).toInt().coerceAtLeast(2)
-    val w = (inner - gap * (cols - 1)) / cols
+    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
     // Handy: erst vier Zeilen, der Rest auf Wunsch (sonst ist das Ende der Seite weit weg)
     var all by rememberSaveable { mutableStateOf(false) }
     val most = if (wide || all) Int.MAX_VALUE else cols * 4

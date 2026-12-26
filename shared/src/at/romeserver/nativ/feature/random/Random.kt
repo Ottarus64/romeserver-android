@@ -303,7 +303,7 @@ fun RandomContent(
     }
     val pick = ui.pick
     val done = pick != null && landed && !ui.busy
-    // Würfel über der Mitte, solange nichts gezogen ist – beim Start der Walze geht er weg
+    // Fragezeichen über der Mitte, solange nichts gezogen ist – beim Start der Walze geht er weg
     val veil by animateFloatAsState(if (pick == null) 1f else 0f, tween(260), label = "schleier")
 
     Box(Modifier.fillMaxSize(), contentAlignment = if (wide) Alignment.Center else Alignment.BottomCenter) {
@@ -448,12 +448,15 @@ private fun Stage(
                     }
                 }
             }
-            // noch nichts gezogen: die Mitte ist verdeckt, der Würfel lädt zum Antippen ein
+            // noch nichts gezogen: die Mitte ist ganz verdeckt – was dort liegt, ist oft schon der Treffer
             if (ui.count != 0 && (ui.pick == null || !landed)) Box(
                 Modifier.zIndex(1f).offset(x = center - tw / 2, y = 18.dp).width(tw).height(h).graphicsLayer { alpha = veil() }.clip(RoundedCornerShape(14.dp))
-                    .background(c.surface.copy(alpha = 0.86f)).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).rsPressable { if (ui.pick == null) onRoll() },
+                    .background(Brush.verticalGradient(listOf(c.surface2, c.surface))).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp)).rsPressable { if (ui.pick == null) onRoll() },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Rounded.Casino, "Würfeln", tint = c.accentText, modifier = Modifier.size(64.dp)) }
+            ) {
+                val size = with(LocalDensity.current) { (tw * 0.62f).toSp() }
+                RsText("?", Rs.type.pageTitle.copy(fontSize = size, lineHeight = size, fontWeight = FontWeight.ExtraBold), c.accentText)
+            }
             if (ui.count == 0) Icon(Icons.Rounded.SearchOff, null, tint = c.textDim, modifier = Modifier.align(Alignment.Center).size(56.dp))
         }
     }

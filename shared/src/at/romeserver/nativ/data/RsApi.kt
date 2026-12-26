@@ -444,11 +444,28 @@ class SeerrWarm(private val graph: AppGraph) {
         return graph.scope.async { runCatching { graph.rs.get<SeerrCollection>(p) }.getOrNull() }
     }
 
+    /**
+     * Startbild der Anfragen: genau die Größe, die es zeigt (sonst lädt es beim Öffnen doch noch einmal). Die ersten zwei
+     * entpackt im Speicher, die übrigen nur auf dem Gerät – fünf so große Bilder wären am Handy zu viel.
+     */
+    suspend fun hero(l: List<SeerrItem>) = kotlinx.coroutines.coroutineScope {
+        l.forEachIndexed { i, x ->
+            graph.look.prime("sq:${x.art}:${x.tmdb}", x.hinter, x.poster)
+            val u = at.romeserver.nativ.design.heroUrl(x.hinter)?.let { if (graph.platform.isDesktop) at.romeserver.nativ.design.sharpUrl(it) else it } ?: return@forEachIndexed
+            image(u, keep = i < 2).await()
+        }
+    }
+
     private fun sharp(u: String?) = if (graph.platform.isDesktop) at.romeserver.nativ.design.sharpUrl(u) else u
     private fun big(u: String?) = if (graph.platform.isDesktop) at.romeserver.nativ.design.sharpUrl(at.romeserver.nativ.design.heroUrl(u)) else u
 
-    private fun image(u: String) = graph.scope.async {
-        runCatching { coil3.SingletonImageLoader.get(graph.platform.coil).execute(coil3.request.ImageRequest.Builder(graph.platform.coil).data(u).build()) }
+    private fun image(u: String, keep: Boolean = true) = graph.scope.async {
+        runCatching {
+            val r = coil3.request.ImageRequest.Builder(graph.platform.coil).data(u)
+            // nur aufs Gerät holen: winzig entpacken und nicht im Speicher behalten
+            if (!keep) r.size(32).memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+            coil3.SingletonImageLoader.get(graph.platform.coil).execute(r.build())
+        }
         Unit
     }
 

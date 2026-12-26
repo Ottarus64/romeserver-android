@@ -569,7 +569,7 @@ private fun Results(st: SearchState, bottom: Dp, onScroll: () -> Unit, onFilter:
                 val cols = if (first.k == "e") (across / 2).coerceAtLeast(if (wide) 2 else 1) else across
                 itemsIndexed(rows.chunked(cols), key = { _, l -> "g/" + l.first().key }) { y, l ->
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = pad, end = pad, bottom = if (wide) 24.dp else 18.dp)) {
-                        val one = (maxWidth - gap * (cols - 1)) / cols
+                        val one = at.romeserver.nativ.design.colDp(maxWidth, gap, cols)
                         Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                             l.forEachIndexed { x, r ->
                                 val m = Modifier.popIn("g/" + r.key, (y * cols + x).coerceAtMost(9), seen)

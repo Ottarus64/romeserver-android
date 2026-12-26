@@ -247,7 +247,10 @@ fun MainScaffold(graph: AppGraph) {
     // ein zweites Antippen währenddessen wird ignoriert. Der Bereich lebt außerhalb der Seiten (überdauert den Wechsel).
     val rootScope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
+    val desk = Rs.layout.wide
     val openPrepared: (Route) -> Unit = open@{ r ->
+        // Rechner: Downloads gibt es nur an einer Stelle – als Bereich in den Einstellungen, die Liste bleibt daneben stehen
+        if (desk && r == Route.OnDevice) { nav.push(Route.SettingsAt(at.romeserver.nativ.feature.settings.SettingsPage.DEVICE)); return@open }
         // Seerr: sofort auf. Bild und Titel bringt die Karte mit, das Übrige ist durch das Vorladen (Finger drauf, Maus darüber)
         // meist schon da – sonst blendet es an seinem Platz ein. Warten vor dem Öffnen fühlte sich an, als hätte man danebengetippt
         if (r is Route.Seerr) { graph.seerrWarm.page(r.art, r.tmdb, r.hinter, r.poster); if (!pending) nav.push(r); return@open }
@@ -270,8 +273,8 @@ fun MainScaffold(graph: AppGraph) {
     // Zufall: Blatt von unten über allem (Auswahl bleibt für die ganze Sitzung gemerkt)
     val random = remember { at.romeserver.nativ.feature.random.RandomState(graph) }
     var randomOpen by remember { mutableStateOf(false) }
-    // Rechner: Gemerktes der Anfragen-Seite vorbereiten, sobald die Startseite steht und zur Ruhe gekommen ist
-    if (graph.platform.isDesktop) androidx.compose.runtime.LaunchedEffect(Unit) {
+    // Anfragen-Seite vorbereiten, sobald die Startseite steht und zur Ruhe gekommen ist (samt Startbild)
+    androidx.compose.runtime.LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(3_000)
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { at.romeserver.nativ.feature.requests.RequestsViewModel.prepare(graph) } }
     }
@@ -379,8 +382,8 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Player -> platformUi.Player(graph, r, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
-                    Route.Settings -> SettingsRoute(graph, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
-                    is Route.SettingsAt -> SettingsRoute(graph, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
+                    Route.Settings -> SettingsRoute(graph, open = open, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
+                    is Route.SettingsAt -> SettingsRoute(graph, open = open, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.MyRequests -> at.romeserver.nativ.feature.requests.MyRequestsRoute(graph, open, openSeerr, back = { nav.back() })
                     Route.Taste -> at.romeserver.nativ.feature.requests.TasteRoute(graph, back = { nav.back() })
@@ -619,7 +622,7 @@ fun MainScaffold(graph: AppGraph) {
                 drawRect(accent, topLeft = androidx.compose.ui.geometry.Offset(size.width * x, 0f), size = androidx.compose.ui.geometry.Size(size.width * 0.35f, size.height))
             }
         }
-        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = (screen.depth == 1 && nav.tab == Tab.START && sheet == null) || nav.top is Route.OnDevice)
+        if (nav.top !is Route.Player) ConnectionNotice(graph, Modifier.align(Alignment.TopCenter), homeShown = (screen.depth == 1 && nav.tab == Tab.START && sheet == null) || nav.top is Route.OnDevice || (nav.top as? Route.SettingsAt)?.page == at.romeserver.nativ.feature.settings.SettingsPage.DEVICE)
         // nach einem Update einmal kurz: „Aktualisiert auf 2.0.x“
         val upd by graph.updater.state.collectAsStateWithLifecycle()
         val done = upd as? at.romeserver.nativ.update.UpdateState.Updated
