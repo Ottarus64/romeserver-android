@@ -131,10 +131,10 @@ import kotlin.math.abs
  */
 
 @Immutable
-data class SeerrRef(val art: String, val tmdb: Int, val titel: String, val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false)
+data class SeerrRef(val art: String, val tmdb: Int, val titel: String, val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false, /** Schriftzug, wenn man von der Bibliotheksseite kommt */ val logo: String? = null)
 
 fun SeerrItem.ref() = SeerrRef(art, tmdb, titel, poster, hinter, status)
-fun SeerrRef.route() = Route.Seerr(art, tmdb, titel, poster, hinter, status, request)
+fun SeerrRef.route() = Route.Seerr(art, tmdb, titel, poster, hinter, status, request, logo)
 
 @Immutable
 data class AdvUi(
@@ -375,7 +375,7 @@ fun canRequest(d: SeerrTitle, k4: Boolean): Boolean {
 
 @Composable
 fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back: () -> Unit, home: () -> Unit) {
-    val ref = SeerrRef(route.art, route.tmdb, route.titel, route.poster, route.hinter, route.status, route.request)
+    val ref = SeerrRef(route.art, route.tmdb, route.titel, route.poster, route.hinter, route.status, route.request, route.logo)
     val vm: SeerrViewModel = viewModel(key = route.key, factory = viewModelFactory { initializer { SeerrViewModel(graph, ref) } })
     val ui by vm.ui.collectAsStateWithLifecycle()
     val platform = at.romeserver.nativ.platform.LocalPlatform.current
@@ -406,7 +406,11 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
             onBack = back, onHome = home, avatarUrl = avatar, userInitial = graph.sessions.session.value?.userName?.take(1)?.uppercase().orEmpty(),
             onAvatar = { open(Route.Settings) },
             onRequest = vm::openSheet,
-            onLibrary = { jf -> open(Route.Detail(dashed(jf), ui.d?.titel ?: route.titel, ui.d?.poster ?: route.poster, ui.d?.hinterGross ?: route.hinter)) },
+            onLibrary = { jf ->
+                val id = dashed(jf)
+                if (graph.look.cached(id) == null) graph.look.adopt(id, moodKey)
+                open(Route.Detail(id, ui.d?.titel ?: route.titel, route.poster ?: ui.d?.poster, if (ownImage(route.hinter)) route.hinter else ui.d?.hinterGross ?: route.hinter, route.logo))
+            },
             onLink = link,
             onMenu = { what ->
                 when (what) {
@@ -488,11 +492,17 @@ fun SeerrPageContent(
     val wide = Rs.layout.wide
     val fit = remember { at.romeserver.nativ.feature.detail.FitState() }
     val long = if (wide) false else at.romeserver.nativ.feature.detail.rememberLong(d?.text)
+    // Angaben unterwegs: Platzhalter an derselben Stelle, die weich in die echten übergehen
+    val shown = remember { androidx.compose.animation.core.Animatable(if (d != null) 1f else 0f) }
+    LaunchedEffect(d != null) { if (d != null) shown.animateTo(1f, androidx.compose.animation.core.tween(260, easing = at.romeserver.nativ.design.RsMotion.standard)) }
+    val waits by remember { androidx.compose.runtime.derivedStateOf { shown.value < 1f } }
     // Knöpfe, Spruch, Beschreibung, Fakten
     val info: @Composable () -> Unit = {
+      Box {
+        if (waits && (ui.err == null || d != null)) InfoWaits(Modifier.graphicsLayer { alpha = 1f - shown.value })
         // breit: gehört zum Kopf (wie die Detailseite), dort ohne eigenen Rand
         val ip = if (wide) 0.dp else Rs.layout.pad
-        if (d != null) Column(Modifier.widthIn(max = if (wide) 1400.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
+        if (d != null) Column(Modifier.graphicsLayer { alpha = shown.value }.widthIn(max = if (wide) 1400.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth()) {
             SeerrActions(d, onRequest, onLibrary, onLink, onMenu, Modifier.padding(start = ip, end = ip, top = if (wide) 26.dp else 17.dp))
             val words: @Composable (Modifier) -> Unit = { m ->
             Column(m) {
@@ -527,6 +537,7 @@ fun SeerrPageContent(
             } else words(Modifier.padding(horizontal = ip + 7.dp))
             if (!wide) Spacer(Modifier.height(30.dp))
         }
+      }
     }
     val head: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { posterTop ->
         val meta = seerrMeta(d, serie)
@@ -537,24 +548,21 @@ fun SeerrPageContent(
             else -> seerrStatusText(st)
         }
         DetailHero(
-            backdrop = (d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
-            hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = r.poster ?: d?.poster, logo = null,
+            // aus der Bibliothek gekommen: deren Bild behalten – ein anderes Motiv, das sich nachträglich darüberlegt, wirkt wie ein Ruckler
+            backdrop = (if (ownImage(r.hinter)) r.hinter else d?.hinterGross ?: d?.hinter ?: r.hinter).let { if (wide) at.romeserver.nativ.design.heroUrl(it) else it },
+            hintBackdrop = if (wide) at.romeserver.nativ.design.heroUrl(r.hinter) else r.hinter, poster = r.poster ?: d?.poster, logo = r.logo,
             // Bild und Titel der angetippten Karte bleiben stehen – dieselben Angaben unter anderer Adresse blitzten sonst
             title = r.titel.ifBlank { d?.titel.orEmpty() }, label = label, meta = meta, posterTop = posterTop,
-            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info, settled = d != null,
+            labelColor = if (st.isEmpty()) c.textDim else stateColor(st, c.accentText), side = info, settled = d != null, fades = false,
         )
     }
     Box(Modifier.fillMaxSize().background(c.bg)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = bottom + 28.dp)) {
             if (wide) item(key = "hero") { head(posterTop) }
-            else item(key = "hero") { at.romeserver.nativ.feature.detail.FitHero(fit, d?.tmdb?.toString(), info, frozen = ui.msg != null, hero = head) }
+            else item(key = "hero") { at.romeserver.nativ.feature.detail.FitHero(fit, d?.tmdb?.toString(), info, frozen = ui.msg != null, fades = false, hero = head) }
             if (d == null) {
                 item(key = "wait") {
                     if (ui.err != null) RsText(ui.err, Rs.type.body, c.textDim, Modifier.padding(horizontal = 22.dp, vertical = 24.dp), maxLines = 4)
-                    else if (!wide) Column(Modifier.padding(horizontal = 15.dp, vertical = 17.dp)) {
-                        // Platz der Knöpfe – nichts springt, wenn die Angaben kommen
-                        Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(c.surface))
-                    }
                 }
                 return@LazyColumn
             }
@@ -625,6 +633,24 @@ fun SeerrPageContent(
 }
         }
         DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar)
+    }
+}
+
+/** Bild vom eigenen Server (nicht von TMDB) */
+private fun ownImage(u: String?): Boolean = u != null && "/Items/" in u
+
+/** Platz von Knopf und Beschreibung, solange die Angaben unterwegs sind */
+@Composable
+private fun InfoWaits(modifier: Modifier) {
+    val c = Rs.colors
+    val wide = Rs.layout.wide
+    val pad = if (wide) 0.dp else Rs.layout.pad
+    Column(modifier.widthIn(max = if (wide) 900.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().padding(horizontal = pad).padding(top = if (wide) 26.dp else 17.dp)) {
+        Box(Modifier.width(170.dp).height(52.dp).clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = 0.07f)))
+        Spacer(Modifier.height(34.dp))
+        listOf(0.96f, 0.9f, 0.62f).forEach { w ->
+            Box(Modifier.padding(start = if (wide) 0.dp else 7.dp, bottom = 13.dp).fillMaxWidth(w).height(14.dp).clip(RoundedCornerShape(7.dp)).background(Color.White.copy(alpha = 0.055f)))
+        }
     }
 }
 

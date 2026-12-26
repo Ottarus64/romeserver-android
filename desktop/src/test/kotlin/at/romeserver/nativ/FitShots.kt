@@ -64,6 +64,13 @@ class FitShots : DesktopShots() {
     @Test fun menueRund() = shot("p66-menue", w = 1366, h = 768) {
         withRail(at.romeserver.nativ.ui.Tab.START) { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(200.dp)) { at.romeserver.nativ.feature.detail.ShuffleMenu(true, true, {}, {}) } }
     }
+    private val unterwegs = at.romeserver.nativ.feature.requests.SeerrUi(ref = filmUi.ref!!.copy(titel = "Dune: Part Two"))
+    @Test fun seerrWartet() = shot("p70-seerr-wartet") { withRail(at.romeserver.nativ.ui.Tab.ANFRAGEN) { seerrPage(unterwegs) } }
+    @Test fun seerrWartetKlein() = phone("p71-seerr-wartet") { seerrPage(unterwegs) }
+    @Test fun seerrFertig() = shot("p72-seerr") { withRail(at.romeserver.nativ.ui.Tab.ANFRAGEN) { seerrPage(filmUi) } }
+    @Test fun logos() = shot("p73-logos", w = 1366, h = 300, scale = 2f) {
+        at.romeserver.nativ.feature.detail.LinkChips(listOf("Seerr", "IMDb", "TMDB", "TVDB", "Trakt", "TVmaze").map { at.romeserver.nativ.data.ExtLink(it, "") }, {}, androidx.compose.ui.Modifier.padding(30.dp))
+    }
     /** kleines Fenster (Viertel eines 1440p-Bildschirms) */
     @Test fun fensterKlein() = shot("p50-fenster-klein", w = 1024, h = 576) { withRail(at.romeserver.nativ.ui.Tab.START) { at.romeserver.nativ.feature.home.HomeContent(at.romeserver.nativ.feature.home.HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {}) } }
     @Test fun trefferKleinesFenster() = shot("p51-treffer-kleines-fenster", w = 1024, h = 576) { treffer(searchHits) }

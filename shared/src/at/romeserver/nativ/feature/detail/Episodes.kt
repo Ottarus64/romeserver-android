@@ -467,7 +467,7 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
     }
 }
 
-/** Links zu IMDb, TMDB, TVDB …: runde Knöpfe mit kleinem Markenzeichen vor dem Namen */
+/** Links zu IMDb, TMDB, TVDB …: runde Knöpfe mit dem Logo des Dienstes vor dem Namen */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
@@ -475,8 +475,8 @@ fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         links.forEach { l ->
             Row(
-                Modifier.height(34.dp).clip(RoundedCornerShape(17.dp)).background(Color.White.copy(alpha = 0.055f))
-                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(17.dp)).rsPressable { onOpen(l.url) }
+                Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.055f))
+                    .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp)).rsPressable { onOpen(l.url) }
                     .padding(start = 12.dp, end = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -488,25 +488,12 @@ fun LinkChips(links: List<ExtLink>, onOpen: (String) -> Unit, modifier: Modifier
     }
 }
 
-/** kleines Zeichen des Dienstes: IMDb gelbes Schild, TVDB grünes Kästchen, TMDB türkise Kapsel, sonst ein Punkt in seiner Farbe */
+/** Logo des Dienstes; gibt es keines, ein ruhiger Punkt */
 @Composable
 private fun BrandMark(name: String) {
-    val small = TextStyle(fontFamily = RsFont.family, fontSize = 8.sp, lineHeight = 9.sp, fontWeight = FontWeight.Black, color = Color.Black, textAlign = TextAlign.Center)
-    when (name) {
-        "IMDb" -> Box(Modifier.width(18.dp).height(9.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFF5C518)), contentAlignment = Alignment.Center) {
-            BasicText("IMDb", style = small.copy(fontSize = 6.sp, lineHeight = 7.sp))
-        }
-        "TVDB" -> Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF4B4D53)), contentAlignment = Alignment.Center) {
-            BasicText("tv", style = small.copy(fontSize = 9.sp, color = Color(0xFF6CD491)))
-        }
-        "TMDB" -> Box(Modifier.width(18.dp).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Brush.horizontalGradient(listOf(Color(0xFF90CEA1), Color(0xFF01B4E4)))))
-        // Seerr: violetter Verlauf wie das Seerr-Zeichen
-        "Seerr" -> Box(Modifier.size(12.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF6366F1), Color(0xFFA855F7)))))
-        else -> {
-            val col = when (name) { "Trakt" -> Color(0xFFED2224); "TVmaze" -> Color(0xFF3C948B); else -> Color.White.copy(alpha = 0.45f) }
-            Box(Modifier.size(8.dp).clip(CircleShape).background(col))
-        }
-    }
+    val logo = at.romeserver.nativ.design.Brands.of(name)
+    if (logo != null) at.romeserver.nativ.design.BrandLogo(logo)
+    else Box(Modifier.size(8.dp).clip(CircleShape).background(if (name == "TVmaze") Color(0xFF3C948B) else Color.White.copy(alpha = 0.45f)))
 }
 
 /** Besetzung wie bisher: große Hochformat-Bilder (160 × 240), Name und „als Rolle“ mittig darunter */

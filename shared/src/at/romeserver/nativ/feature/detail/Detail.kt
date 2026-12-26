@@ -500,6 +500,13 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
         graph.playWarm.warm(d.id)
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // bleibt man auf der Seite, die Seerr-Angaben zum Titel schon holen: der Link „Seerr“ öffnet dann fertig
+    val sqLink = st.detail?.links?.firstOrNull { it.url.startsWith("seerr:") }?.url
+    androidx.compose.runtime.LaunchedEffect(sqLink) {
+        val sq = sqLink?.split(':') ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1_500)
+        sq.getOrNull(2)?.toIntOrNull()?.let { graph.seerrWarm.start(sq[1], it) }
+    }
     val colors = animated(if (look.mood == MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
     // langes Drücken auf eine Folge: gesehen/ungesehen und „Bis hierher gesehen“ (Menü als Blatt von unten)
     val cardMenu = at.romeserver.nativ.design.LocalCardMenu.current
@@ -556,7 +563,10 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
             val sq = url.removePrefix("seerr:").split(':')
             if (url.startsWith("seerr:") && sq.size == 2) {
                 val d = st.detail
-                open(Route.Seerr(sq[0], sq[1].toIntOrNull() ?: 0, d?.title.orEmpty(), d?.posterUrl, d?.backdropUrl, "verfuegbar"))
+                // alles vom Kopf mitgeben: die Seerr-Seite zeigt dieselben Bilder, dieselbe Farbe – es wechselt nur, was darunter steht
+                val n = sq[1].toIntOrNull() ?: 0
+                graph.look.adopt("sq:${sq[0]}:$n", d?.id ?: route.id)
+                open(Route.Seerr(sq[0], n, d?.title.orEmpty(), d?.posterUrl ?: route.imageUrl, d?.backdropUrl ?: route.backdrop, "verfuegbar", logo = d?.logoUrl))
             } else platform.openUrl(url)
         },
         onSeasonShuffle = { eps ->
@@ -766,14 +776,16 @@ private fun Modifier.standOnFold(start: Dp, screenH: Dp, settled: Boolean): Modi
     return this.layout { m, k ->
         val p = m.measure(k.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
         val h = screenH.roundToPx(); val low = FOLD_GAP.roundToPx()
-        if (settled && (spot.top < 0 || spot.w != k.maxWidth || spot.h != h)) { spot.top = (h - low - p.height).coerceAtLeast(FOLD_MIN.roundToPx()); spot.w = k.maxWidth; spot.h = h }
-        val from = start.roundToPx(); val to = if (spot.top < 0) from else spot.top
+        if (settled && (spot.top < 0 || spot.w != k.maxWidth || spot.h != h)) { spot.top = (h - low - p.height).coerceAtLeast(FOLD_MIN.roundToPx()); spot.w = k.maxWidth; spot.h = h; FoldTop.last = spot.top; FoldTop.lastH = h }
+        // noch ohne Angaben: dort anfangen, wo der Kopf der vorigen Seite stand – meist ist es fast dieselbe Stelle
+        if (spot.from < 0) spot.from = if (FoldTop.last >= 0 && FoldTop.lastH == h) FoldTop.last else start.roundToPx()
+        val from = spot.from; val to = if (spot.top < 0) from else spot.top
         layout(p.width, maxOf(h, to + p.height + low)) { p.place(0, from + ((to - from) * slide.value).roundToInt()) }
     }
 }
 
 /** gemerkter Platz des Kopfes samt den Fenstermaßen, für die er gilt */
-private class FoldTop { var top = -1; var w = 0; var h = 0 }
+private class FoldTop { var top = -1; var from = -1; var w = 0; var h = 0; companion object { var last = -1; var lastH = 0 } }
 private val FOLD_GAP = 36.dp
 private val FOLD_MIN = 88.dp
 
@@ -824,7 +836,7 @@ fun rememberLong(text: String?): Boolean {
 }
 
 /** gemerkte Lage je Titel – beim Aufklappen des Textes bleibt das Bild, wie es war */
-class FitState { internal var id: String? = null; internal var top = -1 }
+class FitState { internal var id: String? = null; internal var top = -1; internal var from = -1; internal companion object { var last = -1 } }
 
 /**
  * Kopf und Angaben am Handy als eins: Das Bild ist gerade so hoch, dass die Beschreibung mit „Mehr anzeigen“ am unteren
@@ -833,7 +845,7 @@ class FitState { internal var id: String? = null; internal var top = -1 }
  * nichts rückt nach.
  */
 @Composable
-fun FitHero(state: FitState, id: String?, meta: @Composable () -> Unit, frozen: Boolean = false, hero: @Composable (Dp) -> Unit) {
+fun FitHero(state: FitState, id: String?, meta: @Composable () -> Unit, frozen: Boolean = false, /** Angaben hier einblenden (sonst macht es die Seite selbst) */ fades: Boolean = true, hero: @Composable (Dp) -> Unit) {
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val normal = detailPosterTop(screenH)
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -844,7 +856,7 @@ fun FitHero(state: FitState, id: String?, meta: @Composable () -> Unit, frozen: 
     androidx.compose.runtime.LaunchedEffect(id != null) { if (id != null) f.animateTo(1f, tween(280, easing = at.romeserver.nativ.design.RsMotion.standard)) }
     androidx.compose.ui.layout.SubcomposeLayout(Modifier.fillMaxWidth()) { k ->
         val loose = k.copy(minHeight = 0)
-        val body = subcompose("meta") { Box(Modifier.graphicsLayer { alpha = f.value }) { meta() } }.map { it.measure(loose) }
+        val body = subcompose("meta") { Box(Modifier.graphicsLayer { alpha = if (fades) f.value else 1f }) { meta() } }.map { it.measure(loose) }
         val def = normal.roundToPx()
         val least = def - (normal + 150.dp).roundToPx() / 8
         if (state.id != id) { state.id = id; state.top = -1 }
@@ -852,8 +864,11 @@ fun FitHero(state: FitState, id: String?, meta: @Composable () -> Unit, frozen: 
         if (line != androidx.compose.ui.layout.AlignmentLine.Unspecified && !(frozen && state.top >= 0)) {
             state.top = ((screenH - margin).roundToPx() - line - POSTER_H.roundToPx()).coerceIn(least, def)
         }
-        val want = if (state.top >= 0) state.top else def
-        val top = def + ((want - def) * f.value).toInt()
+        // Angaben noch unterwegs: dort anfangen, wo der Kopf zuletzt stand – meist ist es fast dieselbe Stelle, nichts wandert
+        if (state.from < 0) state.from = if (id == null && FitState.last in least..def) FitState.last else def
+        if (state.top >= 0) FitState.last = state.top
+        val want = if (state.top >= 0) state.top else if (id == null) state.from else def
+        val top = state.from + ((want - state.from) * f.value).toInt()
         val head = subcompose("hero") { hero(top.toDp()) }.map { it.measure(loose) }
         val hh = head.maxOfOrNull { it.height } ?: 0
         layout(k.maxWidth, hh + (body.maxOfOrNull { it.height } ?: 0)) {
@@ -930,8 +945,10 @@ fun DetailHero(
     full: Boolean = true,
     /** Angaben sind da (vorher kennt man die Höhe des Kopfes nicht) */
     settled: Boolean = true,
+    /** Angaben hier einblenden (sonst macht es die Seite selbst, mit Platzhaltern) */
+    fades: Boolean = true,
 ) {
-    if (Rs.layout.wide) { WideHero(backdrop, hintBackdrop, poster, logo, title, label, meta, posterTop, labelColor, full, side, settled = settled); return }
+    if (Rs.layout.wide) { WideHero(backdrop, hintBackdrop, poster, logo, title, label, meta, posterTop, labelColor, full, side, settled = settled, fades = fades); return }
     val c = Rs.colors
     val bd = backdrop
     // etwas größer als bisher (134 × 201)
@@ -939,6 +956,9 @@ fun DetailHero(
     val posterW = 146.dp
     val posterH = POSTER_H
     val imgH = posterTop + 150.dp
+    // Infozeile kam erst nach dem Öffnen: weich einblenden
+    val metaIn = remember { androidx.compose.animation.core.Animatable(if (settled) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(settled) { if (settled) metaIn.animateTo(1f, tween(260, easing = at.romeserver.nativ.design.RsMotion.standard)) }
     Box(Modifier.fillMaxWidth().height(posterTop + posterH)) {
         Box(Modifier.fillMaxWidth().height(imgH)) {
             Box(Modifier.fillMaxSize().background(c.surface))
@@ -960,13 +980,13 @@ fun DetailHero(
                     .shadow(14.dp, RoundedCornerShape(12.dp), ambientColor = Color.Black, spotColor = Color.Black)
                     .clip(RoundedCornerShape(12.dp)).background(c.surface2),
             ) {
-                RsImage(poster, Modifier.fillMaxSize())
+                StayImage(poster)
             }
             Spacer(Modifier.width(if (wide) 32.dp else 22.dp))
             Column(Modifier.weight(1f).fillMaxHeight().then(if (wide) Modifier.widthIn(max = 760.dp) else Modifier)) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     Column {
-                        label?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 4.dp)) }
+                        label?.let { RsText(it, Rs.type.body.copy(fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.above(4.dp)) }
                         if (logo != null) {
                             AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
                                 model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
@@ -984,13 +1004,31 @@ fun DetailHero(
                 }
                 if (metaSlot != null) metaSlot()
                 else if (meta.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 2.dp).graphicsLayer { alpha = metaIn.value }) {
                         meta.forEach { m -> DetailMetaItem(m) }
                     }
-                }
+                } else if (!settled) MetaPlace(2.dp)
             }
         }
     }
+}
+
+/** kleine Zeile über dem Titel, ohne ihn zu verschieben: Er steht auf Bibliotheks- und Seerr-Seite an derselben Stelle */
+private fun Modifier.above(gap: Dp): Modifier = this.layout { m, k ->
+    val p = m.measure(k)
+    layout(p.width, 0) { p.place(0, -p.height - gap.roundToPx()) }
+}
+
+/** Platz der Infozeile, solange sie unterwegs ist – sonst rückte der Titel, sobald sie kommt */
+@Composable
+private fun MetaPlace(bottom: Dp) = Box(Modifier.padding(bottom = bottom).graphicsLayer { alpha = 0f }) { DetailMetaItem(Meta.Text("2025")) }
+
+/** Poster im Kopf: Kommt nach dem Öffnen ein anderes (Bibliothek statt TMDB), blendet es über das erste – ohne leere Fläche dazwischen */
+@Composable
+private fun StayImage(url: String?, soft: Boolean = false) {
+    val first = remember { url }
+    if (first != null && first != url) RsImage(first, Modifier.fillMaxSize(), soft = soft)
+    RsImage(url, Modifier.fillMaxSize(), ground = first == null || first == url, soft = soft)
 }
 
 /** Höhe des Posters im Kopf am Rechner */
@@ -1010,6 +1048,7 @@ fun WideHero(
     ratio: Float = 2f / 3f, imageH: Dp? = null, onImage: (() -> Unit)? = null, over: (@Composable androidx.compose.foundation.layout.BoxScope.() -> Unit)? = null,
     /** Angaben sind da: erst dann steht fest, wie hoch der Kopf wird */
     settled: Boolean = true,
+    fades: Boolean = true,
 ) {
     val c = Rs.colors
     val screenH = at.romeserver.nativ.platform.screenDp().height
@@ -1034,14 +1073,14 @@ fun WideHero(
                     Modifier.fillMaxHeight().aspectRatio(ratio).then(if (onImage != null) Modifier.rsPressable(onImage) else Modifier).shadow(18.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
                         .clip(RoundedCornerShape(14.dp)).background(c.surface2),
                 ) {
-                    RsImage(poster, Modifier.fillMaxSize(), soft = imageH != null)
+                    StayImage(poster, soft = imageH != null)
                     over?.invoke(this)
                 }
                 Spacer(Modifier.width(38.dp))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                         Column {
-                            label?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.padding(bottom = 6.dp)) }
+                            label?.let { RsText(it, Rs.type.body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold), if (labelColor == Color.Unspecified) c.textDim else labelColor, Modifier.above(6.dp)) }
                             if (logo != null) AsyncImage(
                                 filterQuality = at.romeserver.nativ.design.imageQuality(), model = logo, contentDescription = title, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart,
                                 modifier = Modifier.widthIn(max = 540.dp).fillMaxWidth().height(150.dp),
@@ -1053,10 +1092,10 @@ fun WideHero(
                     }
                     if (meta.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(bottom = 4.dp).graphicsLayer { alpha = f.value }) {
                         meta.forEach { m -> DetailMetaItem(m) }
-                    }
+                    } else if (!settled) MetaPlace(4.dp)
                 }
             }
-            Box(Modifier.graphicsLayer { alpha = f.value }) { Column { side?.invoke() } }
+            Box(Modifier.graphicsLayer { alpha = if (fades) f.value else 1f }) { Column { side?.invoke() } }
         }
     }
 }

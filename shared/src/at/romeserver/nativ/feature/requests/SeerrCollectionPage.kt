@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -132,6 +133,9 @@ fun SeerrCollectionContent(
     val parts = d?.teile.orEmpty()
     val have = parts.count { it.status == "verfuegbar" }
     val free = parts.filter { it.status.isEmpty() }
+    // Teile kommen nach dem Öffnen: weich einblenden
+    val shown = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (d != null) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(d != null) { if (d != null) shown.animateTo(1f, androidx.compose.animation.core.tween(260)) }
     BoxWithConstraints(Modifier.fillMaxSize().background(c.bg)) {
         val pad = Rs.layout.pad
         val cols = at.romeserver.nativ.design.setCols(maxWidth - pad * 2)
@@ -179,7 +183,7 @@ fun SeerrCollectionContent(
             }
             parts.chunked(cols).forEachIndexed { i, row ->
                 item(key = "r$i") {
-                    Row(Modifier.padding(start = pad, end = pad, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp))) {
+                    Row(Modifier.graphicsLayer { alpha = shown.value }.padding(start = pad, end = pad, top = 16.dp), horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp))) {
                         row.forEach { x -> BoxWithConstraints(Modifier.weight(1f)) { SeerrCard(x, maxWidth, showKind = false) { onItem(x) } } }
                         repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }

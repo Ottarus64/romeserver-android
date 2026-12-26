@@ -67,6 +67,9 @@ class Look(private val platform: Platform) {
         prefs.edit { if (m == null) remove("global-v6") else putString("global-v6", m.pack()) }
     }
 
+    /** derselbe Titel auf einer anderen Seite (Bibliothek ↔ Seerr): gleich dieselbe Farbe, statt dass sie beim Öffnen wechselt */
+    fun adopt(id: String, from: String) { cached(from)?.let { mem[id] = it } }
+
     fun cached(id: String): MoodColors? = mem[id] ?: MoodColors.unpack(moods.getString(id, null))
 
     /**

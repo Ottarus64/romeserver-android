@@ -65,7 +65,7 @@ sealed interface Route {
      * Seerr-Titel als eigene Seite (wie die Detailseite der Bibliothek, statt „Abspielen“ steht „Anfragen“).
      * request: gleich das Anfrage-Blatt öffnen (+ in der Suche).
      */
-    data class Seerr(val art: String, val tmdb: Int, val titel: String = "", val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false) : Route {
+    data class Seerr(val art: String, val tmdb: Int, val titel: String = "", val poster: String? = null, val hinter: String? = null, val status: String = "", val request: Boolean = false, val logo: String? = null) : Route {
         override val key = "sq:$art:$tmdb"
     }
 

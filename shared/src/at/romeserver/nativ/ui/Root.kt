@@ -245,28 +245,10 @@ fun MainScaffold(graph: AppGraph) {
     val rootScope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(false) }
     val openPrepared: (Route) -> Unit = open@{ r ->
-        // Seerr-Titel: kurz auf die (meist schon beim Antippen gestartete) Antwort warten – die Seite erscheint dann fertig
-        if (r is Route.Seerr) {
-            val d = graph.seerrWarm.page(r.art, r.tmdb, r.hinter, r.poster)
-            if (d.isCompleted) { nav.push(r); return@open }
-            if (pending) return@open
-            pending = true
-            rootScope.launch {
-                // die Seite soll fertig aufgehen: Angaben und Kopfbild sind durch das Vorladen meist längst da, sonst kurz warten
-                kotlinx.coroutines.withTimeoutOrNull(420) { d.await() }
-                pending = false
-                nav.push(r)
-            }
-            return@open
-        }
-        if (r is Route.SeerrCollection) {
-            val d = graph.seerrWarm.collection(r.id)
-            if (d.isCompleted) { nav.push(r); return@open }
-            if (pending) return@open
-            pending = true
-            rootScope.launch { kotlinx.coroutines.withTimeoutOrNull(420) { d.await() }; pending = false; nav.push(r) }
-            return@open
-        }
+        // Seerr: sofort auf. Bild und Titel bringt die Karte mit, das Übrige ist durch das Vorladen (Finger drauf, Maus darüber)
+        // meist schon da – sonst blendet es an seinem Platz ein. Warten vor dem Öffnen fühlte sich an, als hätte man danebengetippt
+        if (r is Route.Seerr) { graph.seerrWarm.page(r.art, r.tmdb, r.hinter, r.poster); if (!pending) nav.push(r); return@open }
+        if (r is Route.SeerrCollection) { graph.seerrWarm.collection(r.id); if (!pending) nav.push(r); return@open }
         val id = when (r) { is Route.Detail -> r.id; is Route.Episode -> r.id; else -> null }
         if (r is Route.Player) graph.preload.forget(r.id)
         if (id == null || graph.preload.ready(id) != null) { nav.push(r); return@open }
@@ -292,7 +274,7 @@ fun MainScaffold(graph: AppGraph) {
     }
     val openRandom: () -> Unit = remember { { random.opened(); randomOpen = true } }
     // Seerr-Titel (aus Anfragen, Suche, Kalender): eigene Seite wie die Detailseiten
-    val openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = { r -> openPrepared(Route.Seerr(r.art, r.tmdb, r.titel, r.poster, r.hinter, r.status, r.request)) }
+    val openSeerr: (at.romeserver.nativ.feature.requests.SeerrRef) -> Unit = { r -> openPrepared(Route.Seerr(r.art, r.tmdb, r.titel, r.poster, r.hinter, r.status, r.request, r.logo)) }
     BackHandler(enabled = randomOpen) { randomOpen = false }
     // Finger setzt auf einer Karte auf → Detailseite schon vorbereiten (bis zum Loslassen ist oft schon alles da)
     val prefetch: (at.romeserver.nativ.data.MediaCard) -> Unit = remember {
@@ -771,6 +753,11 @@ private fun androidx.compose.animation.AnimatedContentTransitionScope<Screen>.tr
     from.route is Route.Episode && to.depth < from.depth ->
         fadeIn(tween(250), initialAlpha = 0.5f) togetherWith
             slideOutVertically(tween(250, easing = CubicBezierEasing(0.3f, 0.1f, 0.45f, 1f))) { it }
+    // derselbe Titel in Bibliothek und Seerr: Bild, Poster und Schriftzug bleiben stehen, nur die Angaben wechseln – mit dem
+    // üblichen Heranzoomen lägen beide Köpfe kurz verschoben übereinander
+    from.route is Route.Detail && to.route is Route.Seerr || from.route is Route.Seerr && to.route is Route.Detail ->
+        if (to.depth > from.depth) fadeIn(tween(260, easing = RsMotion.standard)) togetherWith ExitTransition.KeepUntilTransitionsFinished
+        else EnterTransition.None togetherWith fadeOut(tween(220, easing = RsMotion.standard))
     // Die untere Seite bleibt dabei voll sichtbar stehen: blenden beide gleichzeitig, scheint für einen Moment der
     // dunkle Grund durch – das wirkte wie ein kurzes Aufblitzen.
     to.depth > from.depth -> (fadeIn(tween(240, easing = RsMotion.enter)) + scaleIn(tween(300, easing = RsMotion.enter), initialScale = 0.96f)) togetherWith
