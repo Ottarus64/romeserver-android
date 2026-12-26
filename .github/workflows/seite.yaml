@@ -1,0 +1,29 @@
+name: Seite
+
+# Nur die Website geändert (linux/site)? Dann hier veröffentlichen, ohne die Apps neu zu bauen. Steht zugleich eine neue
+# Nummer in VERSION, macht das der Ablauf „Linux“ mit – sonst zeigte die Seite eine Version, die es noch nicht gibt.
+on:
+  push:
+    branches: [main]
+    paths: ['linux/site/**', '.github/workflows/seite.yaml']
+  workflow_dispatch:
+
+concurrency: { group: seite }
+permissions: { contents: write }
+
+jobs:
+  seite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { ref: gh-pages, path: pages }
+      - name: Seite veröffentlichen
+        run: |
+          V=$(head -1 VERSION | tr -d ' \r'); DA=$(jq -r .version pages/latest.json)
+          if [ "$V" != "$DA" ]; then echo "VERSION $V ist noch nicht veröffentlicht ($DA) – der Ablauf „Linux“ übernimmt das"; exit 0; fi
+          grep -q '^GPGKey=' pages/romeserver.flatpakref && SIG=1 || SIG=0
+          python3 linux/site/bauen.py pages "$SIG"
+          cd pages
+          git config user.name romeserver-ci && git config user.email ci@romeserver.invalid
+          git add -A && { git diff --cached --quiet && echo "nichts geändert" || { git commit -qm "Website $V" && git push -q; }; }

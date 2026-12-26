@@ -114,16 +114,14 @@ jobs:
         run: |
           mkdir -p site
           cp -r repo site/repo
-          cp linux/at.romeserver.Romeserver.svg site/icon.svg
           cp linux/site/romeserver.flatpakref linux/site/romeserver.flatpakrepo site/
-          sed "s/@VERSION@/$RS_VERSION/g" linux/site/index.html > site/index.html
+          SIG=0
           if [ -f "$RUNNER_TEMP/pub.b64" ]; then
+            SIG=1
             echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakref
             echo "GPGKey=$(cat "$RUNNER_TEMP/pub.b64")" >> site/romeserver.flatpakrepo
-          else
-            # ohne Signatur lehnt Flatpak die systemweite Installation ab (Bazaar, GNOME Software) – Knopf weglassen, der Befehl geht
-            sed -i '/<!--sig-->/,/<!--\/sig-->/d' site/index.html
           fi
+          python3 linux/site/bauen.py site "$SIG"
           # was die App für „Neue Version“ liest (Nummer, Größe, die letzten Änderungen)
           NOTES=$(grep -E '^\s*[-•]' VERSION | grep -vE '^\s*[-•]\s*Android: ' | sed -E 's/^\s*[-•]\s*(Linux: )?//' | head -12 | jq -R . | jq -s .)
           jq -n --arg v "$RS_VERSION" --arg d "$RS_DATE" --argjson s "$(stat -c %s romeserver.flatpak)" --argjson n "$NOTES" \

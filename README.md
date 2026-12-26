@@ -12,6 +12,7 @@ Design und Bedienung folgen der bisherigen Romeserver-App (WebView + romeserver-
 | `…/ui` | App-Rahmen: Leiste unten (schwebende Kapsel), Bereiche, Zurück-Verhalten |
 | `…/feature/*` | Bildschirme (Start, Anmeldung, …) – jeweils zustandslose `…Content`-Funktion plus `…Route` mit ViewModel |
 | `app/src/test` | Bildschirmfotos ohne Gerät (Robolectric) |
+| `linux/site` | Website zum Herunterladen (Android und Linux); `bauen.py` setzt sie zusammen, der Ablauf „Seite“ veröffentlicht sie ohne neue App-Version |
 
 ## Bauen
 
