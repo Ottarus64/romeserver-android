@@ -66,7 +66,7 @@ class SiteShots : DesktopShots() {
     }
     @Test fun zufall() = phone("web-zufall") {
         HomeContent(HomeState(spotlight = spots("img://28"), sections = listOf(rows[0], libs) + rows.drop(1), loading = false), "Romeo", {}, {}, {}, {})
-        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick.copy(title = "Zwölf Briefe", year = 2024, posterUrl = "img://24", backdropUrl = "img://24", overview = "Zwölf Briefe kommen am selben Tag in zwölf Dörfern an, alle in derselben Handschrift. Eine Postbotin will wissen, wer sie geschrieben hat."), strip = listOf("img://3", "img://4", "img://24", "img://7", "img://8")), {}, {}, {}, {}, {})
+        at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick.copy(title = "Zwölf Briefe", year = 2016, posterUrl = "img://24", backdropUrl = "img://24", overview = "Zwölf Briefe kommen am selben Tag in zwölf Dörfern an, alle in derselben Handschrift. Eine Postbotin will wissen, wer sie geschrieben hat."), strip = listOf("img://3", "img://4", "img://24", "img://7", "img://8")), {}, {}, {}, {}, {})
     }
     @Test fun anfragenBreit() = shot("web-anfragen-breit", warm, 2560, 1440, 1.35f) { withRail(Tab.ANFRAGEN) { requestsPage(reqState) } }
     @Test fun serie() = shot("web-serie-breit", warm, 2560, 1440, 1.35f) { withRail { DetailContent(DetailState(detail = series.copy(backdropUrl = "img://h4", posterUrl = "img://6",
