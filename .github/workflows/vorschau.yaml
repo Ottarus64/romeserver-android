@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version-file: .tools-versions }
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew --no-daemon :desktop:test --tests '*SiteShots*' > lauf.txt 2>&1 || true
+      - run: ./gradlew --no-daemon :desktop:test --tests '*SiteShots*' --tests '*LinuxPlayerShots.controls' > lauf.txt 2>&1 || true
       - run: |
           mkdir -p out && cp build/shots/linux/*.png out/ || true
           tail -c 20000 lauf.txt > out/lauf.txt

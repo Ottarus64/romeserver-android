@@ -60,15 +60,10 @@ class SiteShots : DesktopShots() {
             overview = "Jeden Sommer färbt sich die Bucht für eine Nacht. Diesmal bleibt sie so, und mit ihr kehrt jemand zurück, den im Dorf keiner mehr erwartet hat."), similar = rows[1].cards), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
-    @Test fun anfragen() = phone("web-anfragen") {
-        requestsPage(reqState)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.ANFRAGEN, true, {}) }
-    }
     @Test fun zufall() = phone("web-zufall") {
         HomeContent(HomeState(spotlight = spots("img://28"), sections = listOf(rows[0], libs) + rows.drop(1), loading = false), "Romeo", {}, {}, {}, {})
         at.romeserver.nativ.feature.random.RandomContent(rndIdle.copy(pick = rndPick.copy(title = "Zwölf Briefe", year = 2016, posterUrl = "img://24", backdropUrl = "img://24", overview = "Zwölf Briefe kommen am selben Tag in zwölf Dörfern an, alle in derselben Handschrift. Eine Postbotin will wissen, wer sie geschrieben hat."), strip = listOf("img://3", "img://4", "img://24", "img://7", "img://8")), {}, {}, {}, {}, {})
     }
-    @Test fun anfragenBreit() = shot("web-anfragen-breit", warm, 2560, 1440, 1.35f) { withRail(Tab.ANFRAGEN) { requestsPage(reqState) } }
     @Test fun serie() = shot("web-serie-breit", warm, 2560, 1440, 1.35f) { withRail { DetailContent(DetailState(detail = series.copy(backdropUrl = "img://h4", posterUrl = "img://6",
         overview = "Auf einer Forschungsstation fällt im Winter der Strom aus. Das Licht am Himmel bleibt, und es bewegt sich."), season = 1, episodes = mapOf("se2" to listOf(
         eps[0].copy(title = "Stromausfall", overview = "Um 16 Uhr wird es dunkel, um 17 Uhr auch drinnen."), eps[1].copy(title = "Funkstille", overview = "Der letzte Spruch aus dem Tal klingt anders als sonst."), eps[2].copy(title = "Die lange Nacht"))), similar = rows[1].cards), "", null, {}, {}, {}, {}, {}, {}, {}) } }
@@ -82,4 +77,16 @@ class SiteShots : DesktopShots() {
             dl("6", "folge", "Die lange Nacht", "fertig", "klein", 1, 3, "Nordlicht").copy(poster = f(20)),
         ), 5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, {})
     }
+
+    private val alle = listOf("Hinter den Hügeln", "Der heiße Weg", "Letzte Fähre", "Stadt ohne Schlaf", "Rosa Wald", "Ringe", "Polarkreis", "Glutberg", "Mondsand", "Rosa Meer", "Lichter der Stadt", "Goldwald", "Roter Riese", "Eisfeuer", "Abendrot", "Violette Dünen", "Ebbe", "Hochhaus 9", "Tannengrund", "Kalter Riese", "Winterlicht", "Wüstenlied", "Zweiter Sommer", "Bucht", "Zwölf Briefe", "Funkenwald", "Saturn", "Nordlicht")
+        .mapIndexed { i, t -> c(i, t, "${2026 - i % 9}", seen = i % 5 == 2) }
+    @Test fun bibliothek() = shot("web-bibliothek-breit", warm, 2560, 1440, 1.35f) { withRail { at.romeserver.nativ.feature.library.LibraryContent("Filme", at.romeserver.nativ.feature.library.LibraryState(items = alle, loading = false), {}, {}, {}) } }
+    @Test fun merkliste() = phone("web-bibliothek") { at.romeserver.nativ.feature.library.LibraryContent("Filme", at.romeserver.nativ.feature.library.LibraryState(items = alle, loading = false), {}, {}, {}) }
+    @Test fun suche() = phone("web-suche") {
+        val g = listOf("Drama", "Thriller", "Action", "Abenteuer", "Krimi", "Science-Fiction", "Komödie", "Animation", "Familie", "Horror", "Fantasy", "Mystery")
+        searchPage(at.romeserver.nativ.feature.search.SearchState(recent = listOf("nordlicht", "wüste"), browse = at.romeserver.nativ.data.genreColors(g).mapIndexed { i, x -> at.romeserver.nativ.feature.search.Browse("g$i", g[i], x, "img://${i * 3 % 28}") }))
+    }
+    @Test fun folgen() = phone("web-serie") { DetailContent(DetailState(detail = series.copy(backdropUrl = "img://20", posterUrl = "img://6",
+        overview = "Auf einer Forschungsstation fällt im Winter der Strom aus. Das Licht am Himmel bleibt, und es bewegt sich."), season = 1, episodes = mapOf("se2" to listOf(
+        eps[0].copy(title = "Stromausfall"), eps[1].copy(title = "Funkstille"), eps[2].copy(title = "Die lange Nacht"))), similar = rows[1].cards), "", null, {}, {}, {}, {}, {}, {}, {}) }
 }

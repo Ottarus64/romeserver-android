@@ -89,7 +89,7 @@ fun BottomBar(selected: Tab, visible: Boolean, onSelect: (Tab) -> Unit, modifier
                 .padding(horizontal = 4.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Tab.entries.forEach { t ->
+            Tab.entries.filter { it != Tab.ANFRAGEN }.forEach { t ->
                 BarItem(t, t == selected, Modifier.weight(1f)) {
                     if (t != selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelect(t)

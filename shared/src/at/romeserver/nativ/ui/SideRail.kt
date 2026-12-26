@@ -75,7 +75,7 @@ fun SideRail(
             }
             Spacer(Modifier.height(22.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Tab.entries.forEach { t ->
+                Tab.entries.filter { it != Tab.ANFRAGEN }.forEach { t ->
                     val on = t == selected && !settingsActive
                     RailRow(t.label, if (on) t.on else t.off, on) { onSelect(t) }
                 }
@@ -98,7 +98,7 @@ fun SideRail(
             }
             Spacer(Modifier.height(26.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Tab.entries.forEach { t ->
+                Tab.entries.filter { it != Tab.ANFRAGEN }.forEach { t ->
                     val on = t == selected && !settingsActive
                     RailItem(t.label, if (on) t.on else t.off, on, onClick = { onSelect(t) })
                 }

@@ -22,8 +22,8 @@ class LinuxPlayerShots : DesktopShots() {
         override val positionMs: Long = 1_234_000,
         val zufall: Int = 0,
     ) : PlayerModel {
-        override val title = "Severance"
-        override val subtitle = "S2:E3 · Who Is Alive?"
+        override val title = "Nordlicht"
+        override val subtitle = "S1:E3 · Die lange Nacht"
         override val error: String? = null
         override val isPlaying = true
         override val buffering = false
@@ -76,13 +76,7 @@ class LinuxPlayerShots : DesktopShots() {
 
         /** ruhiger Verlauf statt eines echten Videobilds */
         private fun frame(): org.jetbrains.skia.Image {
-            val w = 480; val h = 270
-            val px = ByteArray(w * h * 4)
-            for (y in 0 until h) for (x in 0 until w) {
-                val o = (y * w + x) * 4
-                px[o] = (40 + 60 * x / w).toByte(); px[o + 1] = (60 + 40 * y / h).toByte(); px[o + 2] = (70 + 50 * (x + y) / (w + h)).toByte(); px[o + 3] = -1
-            }
-            return org.jetbrains.skia.Image.makeRaster(org.jetbrains.skia.ImageInfo(w, h, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE), px, w * 4)
+            return org.jetbrains.skia.Image.makeFromEncoded(LinuxPlayerShots::class.java.getResourceAsStream("/kunst/film.jpg")!!.readBytes())
         }
     }
 
@@ -140,7 +134,7 @@ class LinuxPlayerShots : DesktopShots() {
         } finally { scene.close() }
     }
 
-    @Test fun controls() = shot("l07-player") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "BEDIENUNG") }
+    @Test fun controls() = shot("web-player-breit", at.romeserver.nativ.design.RsColors.of(at.romeserver.nativ.design.Palette.accent("Terrakotta"), at.romeserver.nativ.design.Palette.ground("grau")), 2560, 1440, 1.35f) { PlayerScreen(null, Fake(episodes = eps), {}, shot = "BEDIENUNG") }
     @Test fun shuffle() = shot("l13-player-zufall") { PlayerScreen(null, Fake(episodes = eps, zufall = 1), {}, shot = "BEDIENUNG") }
     @Test fun episodes() = shot("l08-player-folgen") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "EPISODES") }
     @Test fun subtitles() = shot("l09-player-untertitel") { PlayerScreen(null, Fake(episodes = eps), {}, shot = "SUBTITLES") }
