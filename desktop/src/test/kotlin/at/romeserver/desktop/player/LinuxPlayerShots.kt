@@ -22,8 +22,8 @@ class LinuxPlayerShots : DesktopShots() {
         override val positionMs: Long = 1_234_000,
         val zufall: Int = 0,
     ) : PlayerModel {
-        override val title = "Nordlicht"
-        override val subtitle = "S1:E3 · Die lange Nacht"
+        override val title = "Orbit"
+        override val subtitle = "S1:E3 · Nachtseite"
         override val error: String? = null
         override val isPlaying = true
         override val buffering = false
