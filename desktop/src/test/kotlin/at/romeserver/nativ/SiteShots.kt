@@ -56,7 +56,7 @@ class SiteShots : DesktopShots() {
     @Test fun film() = phone("web-film", blau) {
         DetailContent(DetailState(detail = movie.copy(title = "Tiefsee", backdropUrl = "img://w-tiefsee", posterUrl = "img://p-tiefsee", logoUrl = "img://l-tiefsee", tagline = "Unten ist es nicht dunkel.",
             meta = listOf(Meta.Text("2026"), Meta.Text("1 h 38 min"), Meta.Stars(8.6f)), genres = "Dokumentarfilm", remainMin = 44, people = emptyList(),
-            overview = "Vier Wochen in einem Boot, das kaum größer ist als ein Kleinwagen. Eine Biologin sucht in tausend Metern Tiefe nach dem, was dort leuchtet."), similar = filme.cards), "Romeo", null, {}, {}, {}, {}, {}, {}, {})
+            overview = "Vier Wochen in einem Boot, das kaum größer ist als ein Kleinwagen. Eine Biologin sucht in tausend Metern Tiefe nach dem, was dort leuchtet."), similar = filme.cards), "", null, {}, {}, {}, {}, {}, {}, {}, userInitial = "R")
     }
     @Test fun zufall() = phone("web-zufall") {
         HomeContent(home, "Romeo", {}, {}, {}, {})
