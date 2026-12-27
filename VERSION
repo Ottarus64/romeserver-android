@@ -1,9 +1,8 @@
-3.2
-- Anfragen neu gestaltet: ruhiger, übersichtlicher, mit „Unterwegs“, „Gerade angesagt“ und „Stöbern“
-- Bessere Empfehlungen: Dein ganzer Verlauf zählt, ein einzelner Film bestimmt nicht mehr alles
-- „Nicht interessiert“: Poster gedrückt halten (am PC Rechtsklick), dann kommt der Titel nicht mehr und Ähnliches seltener
-- Spotlight bei Anfragen einstellbar: gemischt, nur für dich, nur neu und beliebt oder erst das Beliebteste der Woche (Aussehen)
-- Das Spotlight bei Anfragen steht sofort da und ändert sich nicht mehr beim Hinsehen
-- Bestbewertet, Genres, Studios und Sender haben eigene Seiten
-- Zufall: Bis zum Würfeln steht dort ein Fragezeichen
-- Linux: Einstellungen nutzen den Platz in zwei Spalten, Downloads öffnen im Seitenfenster
+3.3
+- Meine Anfragen: Anfragen und Downloads auf einer Seite, jeder Titel nur einmal, Seltenes im Menü mit den drei Punkten
+- Kalender mit viel mehr Inhalt: Kino und neue Serien als Poster nach Monaten, bis zu ein Jahr voraus
+- „Bald im Kino“ steckt jetzt im Kalender, den gibt es nur noch einmal oben rechts
+- Keine Neuerscheinungen mit fremder Schrift im Titel und keine Anime mehr im Kalender
+- Stöbern: neue Kacheln mit Postern, Genre-Bildern und Logos
+- Genres, Studios und Sender sind eigene Seiten, es bleibt nichts mehr von der vorigen stehen
+- Linux: Einstellungen als Kacheln statt einer zweiten Seitenleiste

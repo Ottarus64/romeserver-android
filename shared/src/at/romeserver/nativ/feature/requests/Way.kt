@@ -101,7 +101,7 @@ import kotlinx.coroutines.launch
  */
 
 /** Name der gemeinsamen Seite – steht nur hier */
-const val WAY = "Unterwegs"
+const val WAY = "Meine Anfragen"
 
 enum class WayPart(val label: String) { NEED("Braucht dich"), LOAD("Lädt gerade"), SOON("Kommt noch"), DONE("Fertig") }
 enum class WayTone { PLAIN, WARN, BAD }

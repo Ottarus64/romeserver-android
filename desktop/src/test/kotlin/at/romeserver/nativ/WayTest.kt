@@ -16,7 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** „Unterwegs“: Anfragen und Downloads zusammen, jeder Titel nur einmal; Kalender: was hineingehört */
+/** „Meine Anfragen“: Anfragen und Downloads zusammen, jeder Titel nur einmal; Kalender: was hineingehört */
 class WayTest {
     private fun rq(id: Int, st: String, tmdb: Int = id, art: String = "film", s: List<Int>? = null) = RsRequest(id, art, "T$tmdb", status = st, tmdb = tmdb, staffeln = s, wann = 1000L * id)
     private fun dl(id: String, z: String, tmdb: Int? = null, art: String = "film", size: Long = 100, rest: Long = 50) = DlEntry(id, "sab", "T$tmdb", art = art, tmdb = tmdb, zustand = z, groesse = size, rest = rest)

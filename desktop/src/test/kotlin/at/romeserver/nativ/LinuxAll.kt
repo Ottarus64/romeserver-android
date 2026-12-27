@@ -311,14 +311,14 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun way() = shot("m45-unterwegs", h = 1500) { at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {}) }
+    @Test fun way() = shot("m45-meine-anfragen", h = 1500) { at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {}) }
 
     /** ohne Rechte auf Downloads, eigene Anfragen */
-    @Test fun wayPlain() = shot("m45b-unterwegs-einfach") {
+    @Test fun wayPlain() = shot("m45b-meine-anfragen-einfach") {
         at.romeserver.nativ.feature.requests.WayContent(at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe.copy(admin = false, rechte = at.romeserver.nativ.data.RsRechte("aus"))), wayR.copy(manage = false, doneOpen = false), {})
     }
 
-    @Test fun wayEmpty() = shot("m45c-unterwegs-nichts") { at.romeserver.nativ.feature.requests.WayContent(wayD.copy(d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0)), at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}) }
+    @Test fun wayEmpty() = shot("m45c-meine-anfragen-nichts") { at.romeserver.nativ.feature.requests.WayContent(wayD.copy(d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0)), at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}) }
 
     @Test fun seerrFilmPage() = shot("m46-anfragen-film") { seerrPage(filmUi) }
 
@@ -346,12 +346,12 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun wayMenu() = shot("m48-unterwegs-menue") {
+    @Test fun wayMenu() = shot("m48-meine-anfragen-menue") {
         at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {})
         at.romeserver.nativ.design.CardMenuSheet(at.romeserver.nativ.feature.requests.wayMenu(at.romeserver.nativ.feature.requests.way(wayR.open, wayR.done, wayD.d, true, true).first { it.title == "Sinners" }, true, true, {}, {}, { _, _ -> }, { _, _ -> }, {})) {}
     }
 
-    @Test fun wayAdd() = shot("m49-unterwegs-nzb") {
+    @Test fun wayAdd() = shot("m49-meine-anfragen-nzb") {
         val st = at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0), addOpen = true, kat = "filme",
             uploads = listOf(at.romeserver.nativ.feature.requests.Upload(1, "Sinners.2025.2160p.nzb", "ok"), at.romeserver.nativ.feature.requests.Upload(2, "kaputt.nzb", "fehler", "Das ist keine NZB-Datei")))
         at.romeserver.nativ.feature.requests.WayContent(st, at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}, add = { at.romeserver.nativ.feature.requests.AddPanel(st, listOf("filme", "serien"), {}, {}, {}, {}, {}) })

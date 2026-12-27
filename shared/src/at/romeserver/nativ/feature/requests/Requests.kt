@@ -204,7 +204,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     /** seit der letzten Rechnung etwas abgewählt */
     private var again = false
-    /** beim Öffnen schon angefragt – diese Titel stehen nur unter „Unterwegs“ */
+    /** beim Öffnen schon angefragt – diese Titel stehen nur unter „Meine Anfragen“ */
     @Volatile private var gone: Set<String>? = null
 
     /** Bereich verlassen: jetzt, wo niemand hinsieht, „Für dich“ übernehmen, oben neu auswählen und gleich vorbereiten */
@@ -289,7 +289,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
     fun derive(st: RequestsState): RequestsState {
         var out = st
         top.of(st)?.let { t -> out = out.copy(pick = t.items.firstOrNull(), picks = t.items, pickWhy = t.items.firstOrNull()?.let { t.whys[it.spotId()] }, whys = t.whys) }
-        // Angefragtes: vorher schon Angefragtes steht nur unter „Unterwegs“; was gerade eben angefragt wurde, bleibt an seinem Platz
+        // Angefragtes: vorher schon Angefragtes steht nur unter „Meine Anfragen“; was gerade eben angefragt wurde, bleibt an seinem Platz
         // und bekommt seine Marke – sonst rückte die Reihe unter dem Finger nach
         val asked = st.req?.eintraege.orEmpty().filter { it.tmdb != null }.associate { it.art + it.tmdb to it.status }
         val old = gone ?: asked.keys.toSet().also { if (st.req != null) gone = it }

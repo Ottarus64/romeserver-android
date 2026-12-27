@@ -230,6 +230,7 @@ fun MainScaffold(graph: AppGraph) {
     val nav = remember { Navigator().also { n -> graph.landing?.let { n.push(it); graph.landing = null } } }
     val bar = remember { BarScroll() }
     val holder = rememberSaveableStateHolder()
+    var settingsHome by remember { mutableStateOf(0) }
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
     // Anfragen verlassen (nicht nur einen Titel geöffnet): erst nach dem Übergang Bescheid geben, sonst wechselte das große
     // Bild noch beim Hinausgehen; kommt man gleich zurück, bleibt alles, wie es war
@@ -383,7 +384,7 @@ fun MainScaffold(graph: AppGraph) {
                     is Route.Player -> platformUi.Player(graph, r, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
-                    Route.Settings -> SettingsRoute(graph, open = open, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
+                    Route.Settings -> SettingsRoute(graph, home = settingsHome, open = open, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
                     is Route.SettingsAt -> SettingsRoute(graph, open = open, back = { nav.back() }, start = r.page, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })
                     is Route.SeerrList -> at.romeserver.nativ.feature.requests.SeerrListRoute(graph, r, openSeerr, back = { nav.back() })
                     Route.Underway -> at.romeserver.nativ.feature.requests.WayRoute(graph, open, openSeerr, back = { nav.back() })
@@ -443,7 +444,7 @@ fun MainScaffold(graph: AppGraph) {
                     onSelect = { nav.select(it) },
                     onHome = { nav.home() },
                     onRandom = openRandom,
-                    onSettings = { if (!inSettings) openPrepared(Route.Settings) },
+                    onSettings = { if (screen.route is Route.Settings) settingsHome++ else openPrepared(Route.Settings) },
                     settingsActive = inSettings,
                     avatarUrl = avatar,
                     userName = sess?.userName.orEmpty(),

@@ -77,7 +77,7 @@ import at.romeserver.nativ.feature.home.Spotlight
 import at.romeserver.nativ.ui.BarSpace
 
 /**
- * Anfragen: das große Bild, darunter sechs ruhige Bereiche – Unterwegs, Für dich, eine wechselnde Reihe mit Grund, Gerade
+ * Anfragen: das große Bild, darunter sechs ruhige Bereiche – Meine Anfragen, Für dich, eine wechselnde Reihe mit Grund, Gerade
  * angesagt als Liste, was der Sammlung fehlt, und Stöbern (führt auf eigene Seiten). Kein Titel steht zweimal auf der Seite.
  * Derselbe Aufbau am Rechner und am Handy; am Handy liegt der Kopf mit den runden Knöpfen darüber.
  */
@@ -219,7 +219,7 @@ private fun tileW(n: Int, least: Dp): Dp {
     return at.romeserver.nativ.design.colDp(inner, RsLayout.GAP, cols)
 }
 
-/** „Unterwegs“: kleine Zeilen – am Rechner nebeneinander, am Handy zwei untereinander; null = lädt noch */
+/** „Meine Anfragen“: kleine Zeilen – am Rechner nebeneinander, am Handy zwei untereinander; null = lädt noch */
 @Composable
 private fun Underway(l: List<RsRequest>?, st: RequestsState, onAll: () -> Unit, onOpen: (RsRequest) -> Unit, onDismiss: (RsRequest) -> Unit) {
     val wide = Rs.layout.wide
@@ -343,7 +343,7 @@ private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onAdd: () -> Unit, onCl
     if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
 }
 
-/** Kopf am Handy, wie auf der Startseite: Zeichen links, Kalender und Unterwegs rechts; beim Scrollen kommt ein Verlauf dahinter */
+/** Kopf am Handy, wie auf der Startseite: Zeichen links, Kalender und Meine Anfragen rechts; beim Scrollen kommt ein Verlauf dahinter */
 @Composable
 private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top: Dp, hero: Boolean, active: Int, onCalendar: () -> Unit, onWay: (() -> Unit)?) {
     val c = Rs.colors
