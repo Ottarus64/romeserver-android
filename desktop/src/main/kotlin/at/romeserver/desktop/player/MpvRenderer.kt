@@ -14,7 +14,6 @@ import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL30
 import org.lwjgl.system.Configuration
 import org.lwjgl.system.MemoryStack
-import org.lwjgl.system.MemoryUtil
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.LockSupport
@@ -56,6 +55,18 @@ class MpvRenderer(private val mpv: Mpv) {
             return if (a == 0L) null else Pointer(a)
         }
     }
+    /** Stufe der Bildberechnung; null = fest (nichts messen) */
+    @Volatile var level: PictureLevel? = null
+    /** neue Stufe – kommt vom Zeichenfaden, dort darf man mpv nicht ansprechen (Verklemmung) */
+    @Volatile var onLevel: ((Int) -> Unit)? = null
+    /** so lange steht ein Bild (ms), bei 24 Bildern pro Sekunde knapp 42 */
+    @Volatile var budgetMs = 1000.0 / 24
+    /** zeichnet hier nur der Prozessor? (kein Treiber) */
+    @Volatile var software = false
+        private set
+    /** zuletzt gemessene Rechenzeit je Bild (ms), für die Technik-Angaben */
+    @Volatile var frameMs = 0.0
+        private set
     @Volatile var failed: String? = null
         private set
 
@@ -99,11 +110,14 @@ class MpvRenderer(private val mpv: Mpv) {
         val dpy = gl.dpy
         val glCtx = gl.ctx
         val pbuf = gl.surface
+        software = Regex("llvmpipe|softpipe|swrast").containsMatchIn(gl.renderer.lowercase())
 
         // ---- mpv-Zeichenkontext ----
         val init = Memory(16).apply { setPointer(0, com.sun.jna.CallbackReference.getFunctionPointer(procs)); setPointer(8, null) }
         val api = Memory(16).apply { setString(0, "opengl") }
-        val params = renderParams(listOf(LibMpv.R_API_TYPE to api, LibMpv.R_GL_INIT to init))
+        // Ohne Wayland-Verbindung findet mpv die Grafikkarte zum Entschlüsseln nicht (VA-API) – dann rechnet still der Prozessor
+        val wl = Wayland.connect()
+        val params = renderParams(listOfNotNull(LibMpv.R_API_TYPE to api, LibMpv.R_GL_INIT to init, wl?.let { LibMpv.R_WL_DISPLAY to it }))
         val ref = PointerByReference()
         val r = m.mpv_render_context_create(ref, mpv.handle, params)
         check(r >= 0) { "mpv_render_context_create: ${m.mpv_error_string(r)}" }
@@ -115,15 +129,16 @@ class MpvRenderer(private val mpv: Mpv) {
         val fboParam = Memory(16)
         // glReadPixels liest von unten nach oben; ohne Umdrehen liegt die oberste Bildzeile so vorn
         val flip = Memory(4).apply { setInt(0, 0) }
-        val block = Memory(4).apply { setInt(0, 1) }
+        // mpv nicht selbst auf den Zeitpunkt warten lassen: sonst steckt das Warten in der gemessenen Rechenzeit. Gewartet wird unten.
+        val block = Memory(4).apply { setInt(0, 0) }
+        val info = Memory(16)
+        val ask = LibMpv.RenderParam.ByValue().apply { type = LibMpv.R_NEXT_FRAME_INFO; data = info }
         val renderParams = renderParams(listOf(LibMpv.R_GL_FBO to fboParam, LibMpv.R_FLIP_Y to flip, LibMpv.R_BLOCK_FOR_TARGET to block))
-        var buf: ByteBuffer? = null
-        var arr = ByteArray(0)
 
         while (running) {
             if (!dirty.getAndSet(false)) { LockSupport.parkNanos(50_000_000L); continue }
-            val tw = targetW; val th = targetH
-            if (tw <= 0 || th <= 0) continue
+            if (targetW <= 0 || targetH <= 0) continue
+            val (tw, th) = PictureLevel.size(targetW, targetH, level?.level ?: 0)
             if (tw != w || th != h) {
                 if (fbo != 0) { GL30.glDeleteFramebuffers(fbo); GL30.glDeleteTextures(tex) }
                 w = tw; h = th
@@ -134,24 +149,34 @@ class MpvRenderer(private val mpv: Mpv) {
                 fbo = GL30.glGenFramebuffers()
                 GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
                 GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL30.GL_TEXTURE_2D, tex, 0)
-                buf?.let { MemoryUtil.memFree(it) }
-                buf = MemoryUtil.memAlloc(w * h * 4)
-                arr = ByteArray(w * h * 4)
                 fboParam.setInt(0, fbo); fboParam.setInt(4, w); fboParam.setInt(8, h); fboParam.setInt(12, GL30.GL_RGBA8)
             }
             val flags = m.mpv_render_context_update(ctx!!)
             if (flags and LibMpv.UPDATE_FRAME == 0L) continue
+            info.clear()
+            val target = if (m.mpv_render_context_get_info(ctx!!, ask) >= 0) info.getLong(8) else 0L
+            val t = System.nanoTime()
             m.mpv_render_context_render(ctx!!, renderParams)
-            val b = buf!!
+            // direkt in den Speicher des Skia-Bildes lesen – früher wurde jedes Bild danach noch zweimal kopiert
+            val bmp = org.jetbrains.skia.Bitmap()
+            bmp.allocPixels(org.jetbrains.skia.ImageInfo(w, h, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE))
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
             GL30.glPixelStorei(GL30.GL_PACK_ALIGNMENT, 1)
-            b.clear()
-            GL30.glReadPixels(0, 0, w, h, GL30.GL_RGBA, GL30.GL_UNSIGNED_BYTE, b)
+            GL30.nglReadPixels(0, 0, w, h, GL30.GL_RGBA, GL30.GL_UNSIGNED_BYTE, bmp.peekPixels()!!.addr)
+            bmp.setImmutable()
+            val img = org.jetbrains.skia.Image.makeFromBitmap(bmp)
+            bmp.close()
+            // das Auslesen wartet, bis die Grafik fertig ist – die Uhr misst also den ganzen Weg (mpvs eigene Messung verträgt keine zweite daneben)
+            val ms = (System.nanoTime() - t) / 1e6
+            frameMs = if (frameMs == 0.0) ms else frameMs * 0.9 + ms * 0.1
+            level?.let { l -> if (l.frame(ms, budgetMs)) { frameMs = 0.0; dirty.set(true); onLevel?.invoke(l.level) } }
+            // erst zeigen, wenn das Bild dran ist (0 = sofort, etwa beim Neuzeichnen in der Pause)
+            if (target > 0) while (running) {
+                val left = target - m.mpv_get_time_us(mpv.handle)
+                if (left !in 200..250_000) break
+                LockSupport.parkNanos(minOf(left, 20_000L) * 1000)
+            }
             m.mpv_render_context_report_swap(ctx!!)
-            b.get(arr)
-            val img = org.jetbrains.skia.Image.makeRaster(
-                org.jetbrains.skia.ImageInfo(w, h, org.jetbrains.skia.ColorType.RGBA_8888, org.jetbrains.skia.ColorAlphaType.OPAQUE), arr, w * 4,
-            )
             pending.getAndSet(img)?.close()
             frames.trySend(Unit)
         }
@@ -160,8 +185,8 @@ class MpvRenderer(private val mpv: Mpv) {
         m.mpv_render_context_set_update_callback(ctx!!, null, null)
         m.mpv_render_context_free(ctx!!)
         ctx = null
+        wl?.let(Wayland::close)
         if (fbo != 0) { GL30.glDeleteFramebuffers(fbo); GL30.glDeleteTextures(tex) }
-        buf?.let(MemoryUtil::memFree)
         pending.getAndSet(null)?.close()
         GL.setCapabilities(null)
         EGL14.eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
@@ -257,4 +282,13 @@ class MpvRenderer(private val mpv: Mpv) {
     }
 
     @Suppress("unused") private val keep = EGL::class
+}
+
+/** eigene, stille Verbindung zu Wayland (kein Fenster): nur damit VA-API weiß, welche Grafikkarte gemeint ist */
+internal object Wayland {
+    private val lib by lazy { listOf("libwayland-client.so.0", "wayland-client").firstNotNullOfOrNull { n -> runCatching { com.sun.jna.NativeLibrary.getInstance(n) }.getOrNull() } }
+    fun connect(): Pointer? = runCatching {
+        if (System.getenv("WAYLAND_DISPLAY").isNullOrBlank()) null else lib?.getFunction("wl_display_connect")?.invokePointer(arrayOf<Any?>(null))
+    }.onFailure { Timber.w("Wayland für VA-API: %s", it.message) }.getOrNull()
+    fun close(d: Pointer) { runCatching { lib?.getFunction("wl_display_disconnect")?.invokeVoid(arrayOf(d)) } }
 }

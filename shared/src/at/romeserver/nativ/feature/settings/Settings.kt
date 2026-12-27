@@ -785,7 +785,10 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
         Divider()
         }
         ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
-
+        if (Rs.layout.wide && at.romeserver.nativ.platform.AppInfo.desktop) {
+            Divider()
+            Pick("Bildberechnung", "Automatisch rechnet einfacher, wenn ein Film sonst ruckelt", listOf(0 to "Automatisch", 1 to "Schön", 2 to "Sparsam"), play.picture) { onPlay(play.copy(picture = it)) }
+        }
     }
 }
 

@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
 data class TasteState(val items: List<TasteItem>? = null, val picked: List<TasteItem> = emptyList(), val err: String? = null, /** „Nicht interessiert“ – hier lässt es sich zurücknehmen */ val nope: List<Nope> = emptyList())
 
 class TasteViewModel(private val graph: AppGraph) : ViewModel() {
-    private val _state = MutableStateFlow(TasteState(picked = ForYou.picks(graph), nope = graph.nope.list.value))
+    private val _state = MutableStateFlow(TasteState(picked = graph.taste.list.value, nope = graph.nope.list.value))
     val state: StateFlow<TasteState> = _state
 
     init {
@@ -89,7 +89,7 @@ class TasteViewModel(private val graph: AppGraph) : ViewModel() {
 
     /** merken und „Für dich“ im Hintergrund neu rechnen */
     fun save() {
-        ForYou.savePicks(graph, _state.value.picked)
+        graph.taste.save(_state.value.picked)
         graph.scope.launch {
             runCatching { ForYou.compute(graph, force = true) }
             graph.tasteChanged.value = System.currentTimeMillis()
@@ -104,8 +104,18 @@ fun TasteRoute(graph: AppGraph, back: () -> Unit) {
     TasteContent(st, onToggle = vm::toggle, onDone = { vm.save(); back() }, back = back, onAgain = vm::again)
 }
 
+/** beim ersten Öffnen, solange nichts ausgewählt ist: ohne Zurück, erst mit drei Titeln geht es weiter ([back] = null im Inhalt) */
 @Composable
-fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Unit, back: () -> Unit, onAgain: (Nope) -> Unit = {}) {
+fun TasteGate(graph: AppGraph, onDone: () -> Unit) {
+    val vm: TasteViewModel = viewModel(key = "pflicht", factory = viewModelFactory { initializer { TasteViewModel(graph) } })
+    val st by vm.state.collectAsStateWithLifecycle()
+    // Netz genau jetzt weg oder kaum Titel da: niemanden festhalten, beim nächsten Start kommt die Frage wieder
+    androidx.compose.runtime.LaunchedEffect(st.items) { if (st.items?.let { it.size < at.romeserver.nativ.data.TasteStore.MIN } == true) onDone() }
+    TasteContent(st, onToggle = vm::toggle, onDone = { vm.save(); onDone() }, back = null)
+}
+
+@Composable
+fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Unit, back: (() -> Unit)?, onAgain: (Nope) -> Unit = {}) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -123,12 +133,13 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
                 Column(Modifier.padding(bottom = 4.dp)) {
                     PageHead("Was gefällt dir?", null, back)
                     RsText(
-                        "Tippe an, was dir gefällt, am besten drei oder mehr.",
-                        Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 14.dp), maxLines = 3,
+                        if (back == null) "Such dir mindestens drei Titel aus, die du magst. Daraus entstehen deine Empfehlungen, am Handy und am PC. Ändern kannst du das jederzeit unter Anfragen."
+                        else "Tippe an, was dir gefällt, mindestens drei.",
+                        Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim, Modifier.widthIn(max = 720.dp).padding(top = 14.dp), maxLines = 4,
                     )
                 }
             }
-            if (st.nope.isNotEmpty()) item(key = "nicht", span = { GridItemSpan(maxLineSpan) }) { NopeRow(st.nope, onAgain) }
+            if (back != null && st.nope.isNotEmpty()) item(key = "nicht", span = { GridItemSpan(maxLineSpan) }) { NopeRow(st.nope, onAgain) }
             if (list == null) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
             else items(list, key = { it.art + it.tmdb }) { t ->
                 BoxWithConstraints(Modifier.fillMaxWidth()) { TasteCard(t, t.art + t.tmdb in keys) { onToggle(t) } }
@@ -144,11 +155,12 @@ fun TasteContent(st: TasteState, onToggle: (TasteItem) -> Unit, onDone: () -> Un
                 .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = bottom + 18.dp),
         ) {
             val n = st.picked.size
+            val left = at.romeserver.nativ.data.TasteStore.MIN - n
             PlayButton(
-                if (n == 0) "Fertig" else if (n == 1) "Fertig · 1 ausgewählt" else "Fertig · $n ausgewählt", Icons.Rounded.Check,
+                if (left > 0) "Noch $left auswählen" else "Fertig · $n ausgewählt", Icons.Rounded.Check,
                 // breit: Knopf in der Mitte statt über die ganze Breite
                 Modifier.align(Alignment.Center).widthIn(max = if (at.romeserver.nativ.design.Rs.layout.wide) 420.dp else androidx.compose.ui.unit.Dp.Infinity).fillMaxWidth().height(52.dp)
-                    .graphicsLayer { alpha = if (n == 0) 0.6f else 1f }, onClick = onDone,
+                    .graphicsLayer { alpha = if (left > 0) 0.5f else 1f }, onClick = { if (left <= 0) onDone() },
             )
         }
     }

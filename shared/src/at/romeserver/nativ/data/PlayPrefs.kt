@@ -53,6 +53,8 @@ data class PlaySettings(
      * Helligkeitsregler wie jedes andere Video, statt als HDR dunkel zu wirken; aus = Original-HDR.
      */
     val hdrBright: Boolean = true,
+    /** Rechner: Aufwand fürs Videobild – 0 = automatisch, 1 = immer schönstes Bild, 2 = sparsam */
+    val picture: Int = 0,
 ) {
     /** überhaupt Intros? (dann schon beim Start mit anfragen) */
     val intro: Boolean get() = introFor != IntroFor.AUS
@@ -86,6 +88,7 @@ class PlayPrefs(private val prefs: Prefs) {
             subBg = prefs.getInt("p-sub-bg", d.subBg),
             subLight = prefs.getInt("p-sub-light", d.subLight),
             hdrBright = prefs.getBoolean("p-hdr-sdr", d.hdrBright),
+            picture = prefs.getInt("p-bild", d.picture),
         )
     }
 
@@ -99,7 +102,7 @@ class PlayPrefs(private val prefs: Prefs) {
             putInt("p-q-home", n.qHome); putInt("p-q-away", n.qAway)
             putBoolean("p-sw-lv", n.swipeLevels); putBoolean("p-sw-seek", n.swipeSeek); putBoolean("p-hold", n.holdSpeed)
             putInt("p-sub-size", n.subSize); putInt("p-sub-bg", n.subBg); putInt("p-sub-light", n.subLight)
-            putBoolean("p-hdr-sdr", n.hdrBright)
+            putBoolean("p-hdr-sdr", n.hdrBright); putInt("p-bild", n.picture)
         }
     }
 

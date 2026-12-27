@@ -57,6 +57,8 @@ class AppGraph(
     val hide = at.romeserver.nativ.data.HideStore(this)
     /** „Nicht interessiert“ (im Konto gemerkt) */
     val nope by lazy { at.romeserver.nativ.data.NopeStore(this) }
+    /** „Was gefällt dir?“ (mit dem Konto abgeglichen) */
+    val taste by lazy { at.romeserver.nativ.data.TasteStore(this) }
     /** kleiner Speicher im Jellyfin-Konto und die Einstellungen, die darüber auf allen Geräten gleich sind */
     val accountStore = at.romeserver.nativ.data.AccountStore(this)
     val settingsSync by lazy { at.romeserver.nativ.data.SettingsSync(this) }
@@ -111,11 +113,13 @@ class AppGraph(
         preload.clear()
         hide.reset()
         nope.reset()
+        taste.reset()
         serverDown.value = false
         homeReady.value = true
         scope.launch { rs.refreshMe() }
         hide.pull()
         nope.pull()
+        scope.launch { taste.pull() }
         settingsSync.pull()
     }
 

@@ -36,8 +36,18 @@ internal interface LibMpv : Library {
     fun mpv_render_context_set_update_callback(ctx: Pointer, cb: UpdateCallback?, data: Pointer?)
     fun mpv_render_context_update(ctx: Pointer): Long
     fun mpv_render_context_render(ctx: Pointer, params: Pointer): Int
+    fun mpv_render_context_get_info(ctx: Pointer, param: RenderParam.ByValue): Int
+    fun mpv_get_time_us(ctx: Pointer): Long
     fun mpv_render_context_report_swap(ctx: Pointer)
     fun mpv_render_context_free(ctx: Pointer)
+
+    /** ein einzelner mpv_render_param, als Wert übergeben */
+    @com.sun.jna.Structure.FieldOrder("type", "data")
+    open class RenderParam : com.sun.jna.Structure() {
+        @JvmField var type = 0
+        @JvmField var data: Pointer? = null
+        class ByValue : RenderParam(), com.sun.jna.Structure.ByValue
+    }
 
     interface UpdateCallback : Callback { fun invoke(data: Pointer?) }
     interface GetProcAddress : Callback { fun invoke(ctx: Pointer?, name: String): Pointer? }
@@ -65,6 +75,8 @@ internal interface LibMpv : Library {
         const val R_GL_INIT = 2
         const val R_GL_FBO = 3
         const val R_FLIP_Y = 4
+        const val R_WL_DISPLAY = 9
+        const val R_NEXT_FRAME_INFO = 11
         const val R_BLOCK_FOR_TARGET = 12
         const val UPDATE_FRAME = 1L
 

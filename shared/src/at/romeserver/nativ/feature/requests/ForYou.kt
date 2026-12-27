@@ -24,12 +24,10 @@ object ForYou {
     /** [wegen]: Grund je Titel als fertiger Satz */
     @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val reihe: Shelf? = null, val wegen: Map<String, String> = emptyMap())
     @Serializable private data class Stored(val user: String, val t: Long, val r: Result)
-    @Serializable private data class Picks(val user: String, val items: List<TasteItem>)
     /** was zuletzt oben stand (Schlüssel → wie oft, klingt ab) und welche Reihen es waren */
     @Serializable private data class Shown(val user: String, val seen: Map<String, Double> = emptyMap(), val reihen: List<String> = emptyList())
 
     private const val KEY = "rs-foryou6"
-    private const val PICKS = "rs-geschmack"
     private const val SHOWN = "rs-fy-zuletzt2"
     // alle 2 Stunden neu (und nach dem Schauen, siehe Anfragen) – jedes Mal mit anderen Titeln vorn
     private const val TTL = 2 * 3600_000L
@@ -41,16 +39,6 @@ object ForYou {
 
     /** zuletzt berechnet (sofort da) */
     fun cached(graph: AppGraph): Result? = read(graph)?.r
-
-    /** „Was gefällt dir?“ – selbst ausgewählte Titel dieser Person */
-    fun picks(graph: AppGraph): List<TasteItem> = runCatching {
-        graph.prefs.getString(PICKS, null)?.let { graph.rs.json.decodeFromString(Picks.serializer(), it) }
-    }.getOrNull()?.takeIf { it.user == graph.sessions.session.value?.userId }?.items.orEmpty()
-
-    fun savePicks(graph: AppGraph, items: List<TasteItem>) {
-        val u = graph.sessions.session.value?.userId ?: return
-        graph.prefs.edit().putString(PICKS, graph.rs.json.encodeToString(Picks.serializer(), Picks(u, items))).apply()
-    }
 
     /** sehr Bekanntes = 1, unter 400 Stimmen fällt es weg (siehe fine); dazwischen logarithmisch */
     internal fun fame(votes: Int): Double = ((kotlin.math.log10(votes.coerceAtLeast(1).toDouble()) - 2.3) / 1.6).coerceIn(0.0, 1.0)
@@ -160,7 +148,7 @@ object ForYou {
 
         // 1 · Verlauf und eigene Auswahl
         val hist = runCatching { graph.repo.tasteHistory(s) }.getOrNull()
-        val liked = picks(graph)
+        val liked = graph.taste.list.value
         val likedKeys = liked.map { it.art + it.tmdb }.toSet()
         val seen = TasteProfile.level(
             hist?.seen.orEmpty().filter { it.key !in likedKeys } +

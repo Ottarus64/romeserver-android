@@ -221,6 +221,27 @@ class BarScroll : NestedScrollConnection {
     }
 }
 
+/**
+ * Fehlt noch die Auswahl „Was gefällt dir?“? Nur, wenn es Empfehlungen überhaupt gibt (Seerr), das Konto erreichbar ist (vielleicht
+ * wurde am anderen Gerät schon gewählt) und die Bibliothek genug Titel hat – sonst käme man aus der Pflicht nicht mehr heraus.
+ */
+@Composable
+private fun rememberTasteDue(graph: AppGraph): Boolean {
+    val me by graph.rs.me.collectAsState()
+    val list by graph.taste.list.collectAsState()
+    val epoch by graph.netEpoch.collectAsState()
+    val seerr = me?.dienste?.seerr == true
+    val few = list.size < at.romeserver.nativ.data.TasteStore.MIN
+    var due by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(seerr, few, epoch) {
+        if (!seerr || !few) { due = false; return@LaunchedEffect }
+        val s = graph.sessions.session.value ?: return@LaunchedEffect
+        if (!graph.taste.pull() || graph.taste.list.value.size >= at.romeserver.nativ.data.TasteStore.MIN) return@LaunchedEffect
+        due = runCatching { graph.repo.tasteCandidates(s).size >= at.romeserver.nativ.data.TasteStore.MIN }.getOrDefault(false)
+    }
+    return due && few
+}
+
 /** Was gerade zu sehen ist – Bereich, Seite und Tiefe (für die Richtung des Übergangs) */
 private data class Screen(val tab: Tab, val route: Route, val depth: Int)
 
@@ -642,7 +663,8 @@ fun MainScaffold(graph: AppGraph) {
             androidx.compose.runtime.snapshotFlow { nav.top is Route.Player }.first { !it }
             graph.whatsNew.value = true
         }
-        val closeNews = { graph.whatsNew.value = false; graph.prefs.edit().putString("neu-gesehen", at.romeserver.nativ.update.WhatsNew.ID).apply() }
+        var newsWait by remember { mutableStateOf(newsDue) }
+        val closeNews = { newsWait = false; graph.whatsNew.value = false; graph.prefs.edit().putString("neu-gesehen", at.romeserver.nativ.update.WhatsNew.ID).apply() }
         androidx.compose.runtime.LaunchedEffect(done) { if (done != null) { kotlinx.coroutines.delay(3_500); graph.updater.dismissUpdated() } }
         if (nav.top !is Route.Player) ConnectionPill(done?.takeIf { !newsDue }?.let { "Aktualisiert auf ${it.version}" }, 1, Modifier.align(Alignment.TopCenter))
         // neue Version: einmal je Start und Version gleich beim Öffnen melden (abschaltbar unter App & Updates)
@@ -673,6 +695,17 @@ fun MainScaffold(graph: AppGraph) {
             // erst hier drin: der zuletzt angemeldete gewinnt, sonst ginge „Zurück“ an die Seite dahinter
             BackHandler(enabled = news) { closeNews() }
             at.romeserver.nativ.update.WhatsNewContent(graph.platform.isDesktop, onClose = closeNews)
+        }
+        // „Was gefällt dir?“ ist Pflicht, sonst gibt es keine eigenen Empfehlungen – gefragt wird einmal je Konto, nach der Übersicht
+        val tasteDue = rememberTasteDue(graph)
+        var tasteOn by remember { mutableStateOf(false) }
+        // läuft gerade ein Film, wartet die Frage; steht sie einmal da, bleibt sie, bis ausgewählt ist
+        androidx.compose.runtime.LaunchedEffect(tasteDue, newsWait, news, nav.top is Route.Player) { tasteOn = tasteDue && (tasteOn || !newsWait && !news && nav.top !is Route.Player) }
+        androidx.compose.animation.AnimatedVisibility(tasteOn, enter = androidx.compose.animation.fadeIn(tween(280)), exit = androidx.compose.animation.fadeOut(tween(260))) {
+            BackHandler(enabled = tasteOn) {}
+            Box(Modifier.fillMaxSize().background(Rs.colors.bg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+                at.romeserver.nativ.feature.requests.TasteGate(graph) { tasteOn = false }
+            }
         }
     }
     }

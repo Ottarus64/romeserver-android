@@ -1,5 +1,8 @@
 package at.romeserver.nativ.feature.home
 
+import kotlin.math.floor
+import kotlin.math.ceil
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -195,9 +198,18 @@ internal fun WideSpotlight(
             }
         }
         Box(
-            Modifier.fillMaxSize().zIndex(2f)
-                .background(Brush.horizontalGradient(0f to bg.copy(alpha = 0.94f), 0.28f to bg.copy(alpha = 0.62f), 0.58f to Color.Transparent))
-                .background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.14f to Color.Transparent, 0.55f to Color.Transparent, 0.86f to bg.copy(alpha = 0.8f), 1f to bg)),
+            // nur zeichnen, wo die Verläufe zu sehen sind: über die ganze Fläche kosteten sie ohne gute Grafik mehr als alles andere zusammen
+            Modifier.fillMaxSize().zIndex(2f).drawWithCache {
+                val w = size.width; val h = size.height
+                val side = Brush.horizontalGradient(0f to bg.copy(alpha = 0.94f), 0.28f to bg.copy(alpha = 0.62f), 0.58f to Color.Transparent, endX = w)
+                val down = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.25f), 0.14f to Color.Transparent, 0.55f to Color.Transparent, 0.86f to bg.copy(alpha = 0.8f), 1f to bg, endY = h)
+                onDrawBehind {
+                    drawRect(side, size = Size(ceil(w * 0.58f), h))
+                    drawRect(down, size = Size(w, ceil(h * 0.14f)))
+                    val y = floor(h * 0.55f)
+                    drawRect(down, topLeft = Offset(0f, y), size = Size(w, h - y))
+                }
+            },
         )
         shown.forEach { i ->
             key("t" + items[i].id) {

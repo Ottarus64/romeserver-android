@@ -23,10 +23,12 @@ class FilePlayer(private val file: File) : PlayerModel {
                 "eof-reached" -> ended = e.value == true
             }
             MpvEvent.PlaybackRestart -> buffering = false
+            MpvEvent.VideoReconfig -> tuner.onVideo()
             else -> Unit
         }
     }
     private val renderer = MpvRenderer(mpv)
+    private val tuner: PictureTuner = PictureTuner(mpv, renderer, null) { 0 }
     private var paused = false
 
     override val title = file.nameWithoutExtension

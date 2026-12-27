@@ -26,14 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.runtime.Composable
@@ -61,54 +59,35 @@ import kotlinx.coroutines.launch
 class Feature(val icon: ImageVector, val hue: Int, val title: String, val text: String)
 
 /**
- * „Was ist neu“: kommt nach dem Update beim ersten Öffnen einmal von selbst, später unter App & Updates. Für Android und Linux
- * getrennt geschrieben. Neue Übersicht: [ID] ändern – sonst bleibt sie bei allen, die sie schon gesehen haben, zu.
+ * „Was ist neu“: kommt nach jedem großen Update (3.4, 3.5 …) beim ersten Öffnen einmal von selbst, später unter App & Updates.
+ * Für Android und Linux getrennt geschrieben. [ID] ist die Nummer des großen Updates – ein Test achtet darauf, dass sie zu
+ * `VERSION` passt; kleine Ausgaben (3.4.1) behalten sie.
  */
 object WhatsNew {
-    const val ID = "3.1"
-    const val INTRO = "Das Wichtigste aus 3.1, 3.0 und den letzten Tagen"
+    const val ID = "3.4"
+    const val INTRO = "Das Wichtigste aus 3.4, 3.3 und 3.2"
 
-    private val search = Feature(Icons.Rounded.Search, 210, "Suche komplett neu", "Treffer stehen in Reihen mit großen Postern. Alles erscheint ruhig und bleibt an seinem Platz.")
-    private val requests = Feature(Icons.Rounded.AddCircle, 155, "Anfragen, die sofort da sind", "Jede Seite öffnet sich sofort. Dazu Empfehlungen für dich und der Weg jeder Anfrage bis zum fertigen Film.")
-    private val resume = Feature(Icons.Rounded.PlayCircle, 20, "Weiter ansehen, wo du gerade bist", "Am Handy angefangen, kurz darauf am PC bereit, auch im Spotlight. Was dort zuerst kommt, bestimmst du.")
-    private val admin = Feature(Icons.Rounded.Dns, 222, "Für Verwalter", "Benutzer, Bibliotheken, Aufgaben und Plugins direkt in der App. Titel, Texte und Bilder lassen sich bearbeiten.")
+    private val soon = Feature(Icons.Rounded.Schedule, 210, "Bald da und Demnächst", "Demnächst zeigt neue Folgen deiner Serien und deine Anfragen, die erst noch erscheinen. Bald da zeigt, was gerade lädt, wenn du Downloads sehen darfst.")
+    private val taste = Feature(Icons.Rounded.Favorite, 345, "Empfehlungen, die zu dir passen", "Wähl gleich mindestens drei Titel, die du magst. Die Auswahl gehört zu deinem Profil und gilt am Handy und am PC.")
+    private val mine = Feature(Icons.Rounded.AddCircle, 155, "Meine Anfragen", "Anfragen und Downloads stehen auf einer Seite, jeder Titel nur einmal.")
+    private val calendar = Feature(Icons.Rounded.DateRange, 20, "Kalender mit viel mehr Inhalt", "Kinostarts und neue Serien als Poster nach Monaten, bis zu ein Jahr voraus.")
+    private val browse = Feature(Icons.Rounded.Widgets, 272, "Stöbern", "Neue Kacheln und eigene Seiten für Genres, Studios und Sender.")
 
-    val android = listOf(
-        search, requests,
-        Feature(Icons.Rounded.AccountCircle, 272, "Ein Profil, überall gleich", "Aussehen, Startseite, Sprache und Untertitel gehören jetzt zu deinem Profil und gelten auf allen Geräten."),
-        Feature(Icons.Rounded.Computer, 235, "Jetzt auch für Linux", "Romeserver gibt es als eigene App für den PC, mit derselben Versionsnummer und deinen Einstellungen."),
-        resume,
-        Feature(Icons.Rounded.Widgets, 320, "Widget und Benachrichtigungen", "„Weiter ansehen“ direkt am Startbildschirm und eine Meldung, wenn etwas Angefragtes da ist."),
-        admin,
-    )
+    val android = listOf(soon, taste, mine, calendar, browse)
     val linux = listOf(
-        Feature(Icons.Rounded.Computer, 235, "Für den PC gebaut", "Leiste links, scharfe Poster und Detailseiten, die das ganze Fenster füllen. Auch die Einstellungen sind neu und kompakter."),
-        search, requests,
-        Feature(Icons.Rounded.Fullscreen, 32, "Fenster und Vollbild", "Der Inhalt passt sich jeder Fenstergröße an. Du stellst ein, wie die App startet und ob Filme im Vollbild laufen. F11 wechselt jederzeit."),
-        Feature(Icons.Rounded.AccountCircle, 272, "Ein Profil, überall gleich", "Aussehen, Startseite, Sprache und Untertitel gelten am PC und am Handy."),
-        Feature(Icons.Rounded.Speed, 195, "Schneller und ruhiger", "Die App startet schneller, läuft direkt unter Wayland und scrollt flüssiger."),
-        resume, admin,
+        soon, taste,
+        Feature(Icons.Rounded.Speed, 32, "4K und HDR ohne Ruckeln", "Unter Wayland entschlüsselt jetzt die Grafikkarte das Video. Ist der PC trotzdem zu langsam, wird das Bild von selbst einfacher berechnet."),
+        mine, calendar, browse,
+        Feature(Icons.Rounded.Computer, 235, "Einstellungen als Kacheln", "Alle Bereiche auf einen Blick, ohne zweite Seitenleiste."),
     )
 
     private val fixesBoth = listOf(
-        "Angefangene Folgen lassen sich auch als ungesehen markieren (gedrückt halten)",
-        "Angefangene Filme zeigen ein Bild nahe deiner Stelle, wenn der Server Kapitelbilder hat",
-        "Von der Filmseite zu Seerr springen Bild und Poster nicht mehr",
-        "Die Empfehlungen bei den Anfragen wechseln nicht mehr, während du etwas anfragst",
-        "Untertitel sind weicher statt grellweiß, die Helligkeit ist einstellbar",
-        "Nach dem Herunterladen von Untertiteln bleibt die Tonspur gleich",
-        "Bald da: Ladestand in Prozent, Fertiges verschwindet von selbst",
-        "Fertig Geschautes heißt jetzt „Neu starten“",
-        "Echte Logos bei Seerr, IMDb und TMDB, rundere Menüs",
+        "Keine Titel mit fremder Schrift und keine Anime mehr im Kalender",
+        "Genres, Studios und Sender zeigen nichts mehr von der vorigen Seite",
+        "Fertig Geladenes verschwindet von selbst aus Bald da",
     )
-    val androidFixes = fixesBoth + listOf(
-        "„Nicht erreichbar“ bleibt nicht mehr fälschlich stehen",
-        "Spulen in heruntergeladenen Titeln funktioniert wieder",
-    )
-    val linuxFixes = listOf(
-        "Im Player blendet sich die Bedienung aus, und das Schließen ist ruhiger",
-        "Der Abstand zu den Staffeln ist immer gleich, und in den Bibliotheken passen mehr Poster in eine Reihe",
-    ) + fixesBoth
+    val androidFixes = fixesBoth
+    val linuxFixes = listOf("Unter Wiedergabe lässt sich die Bildberechnung fest einstellen") + fixesBoth
 }
 
 /** Handy: Blatt von unten, eine Spalte; Rechner: Fenster in der Mitte, zwei Spalten. Der Knopf bleibt unten immer sichtbar. */

@@ -567,3 +567,15 @@ internal val wayR = at.romeserver.nativ.feature.requests.WayRequests(
     open = listOf(reqs[0].copy(tmdb = 1), reqs[2].copy(titel = "Conclave", tmdb = 50), reqs[1].copy(titel = "Dune: Part Three", art = "film", staffeln = null, poster = "img://4", tmdb = 51), reqs[0].copy(id = 9, titel = "Anora", status = "genehmigt", poster = "img://12", tmdb = 52)),
     done = listOf(reqs[3].copy(titel = "Slow Horses", tmdb = 53), reqs[3].copy(id = 12, art = "film", titel = "Nosferatu", staffeln = null, poster = "img://8", tmdb = 54)), page = 1, manage = true, loaded = true, doneOpen = true,
 )
+
+/** Startseite: was lädt und was erst erscheint */
+internal val soonHome = at.romeserver.nativ.feature.home.HomeSoon(
+    at.romeserver.nativ.feature.requests.way(emptyList(), emptyList(), wayDl, manage = false, steer = false).filter { it.part == at.romeserver.nativ.feature.requests.WayPart.LOAD },
+    listOf(
+        at.romeserver.nativ.feature.home.Coming("e1", "Severance", "S3:E1", "img://24", calDay.toEpochDay(), seriesId = "s1"),
+        at.romeserver.nativ.feature.home.Coming("e2", "The Bear", "S4:E5 und 3 weitere", "img://23", calDay.toEpochDay() + 1, seriesId = "s2"),
+        at.romeserver.nativ.feature.home.Coming("r1", "Dune: Part Three", "Film", "img://20", calDay.toEpochDay() + 4, art = "film", tmdb = 9, status = "demnaechst"),
+        at.romeserver.nativ.feature.home.Coming("e3", "Andor", "S2:E9", "img://22", calDay.toEpochDay() + 18, seriesId = "s3"),
+        at.romeserver.nativ.feature.home.Coming("r2", "Blade Runner 2099", "Neue Serie", "img://21", null, tmdb = 10, status = "demnaechst"),
+    ),
+)

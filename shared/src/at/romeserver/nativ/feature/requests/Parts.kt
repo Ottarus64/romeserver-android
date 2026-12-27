@@ -276,9 +276,8 @@ fun EmptyNote(icon: ImageVector = Icons.Rounded.CloudOff, title: String, text: S
 
 /** Ladestand auf dem Bild: Zahl und Balken am unteren Rand, wie der Fortschritt auf den anderen Karten */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.LoadMark(r: RsRequest) {
-    val pct = r.prozent ?: return
-    if (r.status != "laedt") return
+private fun androidx.compose.foundation.layout.BoxScope.LoadMark(part: Float) {
+    val pct = Math.round(part * 100).coerceIn(0, 99)
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)))))
     val p by androidx.compose.animation.core.animateFloatAsState(pct / 100f, androidx.compose.animation.core.tween(600), label = "laden")
     RsText("$pct %", Rs.type.button.copy(fontSize = 17.sp), Color.White, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 11.dp))
@@ -287,21 +286,20 @@ private fun androidx.compose.foundation.layout.BoxScope.LoadMark(r: RsRequest) {
     }
 }
 
-/** „Bald da“ (Startseite): angefragtes Poster, Stand als Marke – etwas zurückgenommen, denn abspielen lässt es sich noch nicht */
+/** Poster auf der Startseite, das sich noch nicht abspielen lässt: etwas zurückgenommen, mit Marke (Termin, Stand) und Ladebalken */
 @Composable
-fun SoonCard(r: RsRequest, width: Dp, onClick: () -> Unit) {
+fun PosterMark(title: String, sub: String?, poster: String?, width: Dp, status: String, mark: String?, progress: Float? = null, onClick: () -> Unit) {
     val c = Rs.colors
     Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
-            RsImage(r.poster, Modifier.fillMaxSize())
+            RsImage(poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
-            StatusMark(r.status, Modifier.align(Alignment.TopStart).padding(7.dp), text = statusLine(r))
-            LoadMark(r)
+            if (mark != null) StatusMark(status, Modifier.align(Alignment.TopStart).padding(7.dp), text = mark)
+            progress?.let { LoadMark(it) }
         }
         Spacer(Modifier.height(9.dp))
-        RsText(r.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
-        val sub = listOfNotNull(r.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) } ?: r.jahr, ago(r.wann)).joinToString(" · ")
-        if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
+        RsText(title, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
+        if (!sub.isNullOrEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
 

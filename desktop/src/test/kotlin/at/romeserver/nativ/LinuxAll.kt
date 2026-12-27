@@ -101,10 +101,11 @@ class LinuxAll : DesktopShots() {
         DetailContent(DetailState(detail = movie.copy(played = true, progress = null, remainMin = null)), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
-    /** „Bald da“ mit Ladestand: lädt, fertig (wird eingelesen), genehmigt */
-    @Test fun soonPercent() = shot("m88-bald-da-prozent", h = 520) {
-        at.romeserver.nativ.feature.requests.Shelf("Bald da", listOf(reqs[0], reqs[1].copy(status = "laedt", prozent = 100), reqs[2].copy(status = "genehmigt")), key = { it.id }, caption = "angefragt") { r ->
-            at.romeserver.nativ.feature.requests.SoonCard(r, 180.dp) {}
+    /** Startseite: „Bald da“ (lädt), „Demnächst“ (erscheint erst) */
+    @Test fun soonRows() = shot("m88-bald-da-demnaechst", h = 860) {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(top = 20.dp)) {
+            at.romeserver.nativ.feature.home.LoadingShelf(soonHome.loading) {}
+            at.romeserver.nativ.feature.home.ComingShelf(soonHome.coming, calDay, {}) {}
         }
     }
 
@@ -280,6 +281,11 @@ class LinuxAll : DesktopShots() {
         at.romeserver.nativ.feature.requests.TasteContent(
             at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, picked = listOf(tasteItems[1], tasteItems[4], tasteItems[8])), {}, {}, {},
         )
+    }
+
+    /** Pflicht beim ersten Öffnen: kein Zurück, erst mit drei Titeln geht es weiter */
+    @Test fun tasteGate() = shot("m84b-was-gefaellt-dir-pflicht") {
+        at.romeserver.nativ.feature.requests.TasteContent(at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, picked = listOf(tasteItems[1])), {}, {}, null)
     }
 
     // „Nicht interessiert“ lässt sich hier zurücknehmen

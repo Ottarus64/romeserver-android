@@ -174,6 +174,7 @@ class LinuxPlayer(
     private val ui = scope
     private val mpv: Mpv = Mpv(options()) { e -> onMpv(e) }
     val renderer = MpvRenderer(mpv)
+    private val tuner = PictureTuner(mpv, renderer, prefs) { graph.play.value.picture }
     override fun takeFrame() = renderer.take()
     override suspend fun awaitFrame() { renderer.frames.receive() }
     override fun resize(w: Int, h: Int) = renderer.resize(w, h)
@@ -251,6 +252,7 @@ class LinuxPlayer(
                 "eof-reached" -> if (e.value == true) onEnded()
             }
             MpvEvent.FileLoaded -> ui.launch { onLoaded() }
+            MpvEvent.VideoReconfig -> tuner.onVideo()
             MpvEvent.PlaybackRestart -> { quiet = false; seeking = false; updatePlaying() }
             is MpvEvent.EndFile -> if (e.reason == LibMpv.END_ERROR) ui.launch { onError(e.error) }
             else -> Unit
@@ -674,7 +676,7 @@ class LinuxPlayer(
 
     fun pause() = mpv.set("pause", "yes")
 
-    override fun changeSpeed(v: Float) { speed = v; mpv.set("speed", v.toString()) }
+    override fun changeSpeed(v: Float) { speed = v; mpv.set("speed", v.toString()); tuner.speed(v) }
 
     override fun changeVolume(v: Int) {
         volume = v.coerceIn(0, 130)
@@ -777,6 +779,7 @@ class LinuxPlayer(
                     s.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" }, s.realFrameRate?.let { "%.3g fps".format(it) }).joinToString(" · "))
             }
             mpv.getString("hwdec-current")?.takeIf { it.isNotBlank() && it != "no" }?.let { add("Dekodierung" to "Grafikkarte ($it)") } ?: add("Dekodierung" to "Prozessor")
+            if (renderer.frameMs > 0) add("Bildberechnung" to "%.1f ms je Bild".format(renderer.frameMs) + when (renderer.level?.level ?: 0) { 0 -> ""; 1 -> " · vereinfacht"; else -> " · vereinfacht, kleiner" })
             a?.let { s -> add("Ton" to (s.displayTitle?.replace(" - ", " · ") ?: listOfNotNull(s.language, s.codec?.uppercase(), s.channelLayout).joinToString(" · "))) }
             add("Untertitel" to (subtitleStreams.firstOrNull { it.index == subIndex }?.displayTitle ?: "Aus"))
             v?.videoRangeType?.serialName?.takeIf { it != "SDR" && it != "Unknown" }?.let { t ->
@@ -901,6 +904,7 @@ class LinuxPlayer(
         graph.preload.clear()
         mpv.set("pause", "yes")
         reportStopped()
+        tuner.stop()
         renderer.stop()
         mpv.destroy()
     }

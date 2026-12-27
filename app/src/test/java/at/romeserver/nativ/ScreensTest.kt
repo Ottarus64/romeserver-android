@@ -195,7 +195,7 @@ class ScreensTest {
     @Test fun homeLower() = shot("19-start-unten", act = {
         rule.onRoot().performTouchInput { swipe(center.copy(y = bottom - 200f), center.copy(y = top + 100f), 400) }
     }) {
-        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {}, soon = reqs.take(3))
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false), "Romeo", {}, {}, {}, {}, soon = soonHome, today = calDay)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { BottomBar(Tab.START, true, {}) }
     }
 
@@ -434,6 +434,19 @@ class ScreensTest {
         at.romeserver.nativ.feature.requests.TasteContent(
             at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, picked = listOf(tasteItems[1], tasteItems[4], tasteItems[8])), {}, {}, {},
         )
+    }
+
+    // Pflicht beim ersten Öffnen: kein Zurück, erst mit drei Titeln geht es weiter
+    @Test fun tasteGate() = shot("84b-was-gefaellt-dir-pflicht") {
+        at.romeserver.nativ.feature.requests.TasteContent(at.romeserver.nativ.feature.requests.TasteState(items = tasteItems, picked = listOf(tasteItems[1])), {}, {}, null)
+    }
+
+    // Startseite: was lädt und was erst erscheint
+    @Test fun soonRows() = shot("19b-bald-da-demnaechst") {
+        androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) {
+            at.romeserver.nativ.feature.home.LoadingShelf(soonHome.loading) {}
+            at.romeserver.nativ.feature.home.ComingShelf(soonHome.coming, calDay, {}) {}
+        }
     }
 
     // „Nicht interessiert“ lässt sich hier zurücknehmen

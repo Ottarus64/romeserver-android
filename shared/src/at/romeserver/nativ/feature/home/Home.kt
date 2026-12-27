@@ -366,27 +366,8 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
             kotlinx.coroutines.delay(1_500L * (i + 1))
         }
     }
-    // „Bald da“: was man angefragt hat und noch nicht in der Bibliothek ist (aus dem Vermittler, höchstens einmal pro Minute)
-    var soon by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(soonOf(graph.rs.peek<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.first)) }
-    // Solange etwas lädt, öfter nachsehen (Prozent auf dem Bild); ist es fertig, verschwindet es hier und steht in der Bibliothek
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    LaunchedEffect(owner) {
-        owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-            while (true) {
-                val every = if (soon.any { it.status == "laedt" }) 15_000L else 60_000L
-                val age = graph.rs.peekRaw(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ)?.let { System.currentTimeMillis() - it.first } ?: Long.MAX_VALUE
-                if (age >= every && graph.rs.me.value?.dienste?.seerr != false) {
-                    runCatching { graph.rs.get<at.romeserver.nativ.data.RsRequests>(at.romeserver.nativ.feature.requests.RequestsViewModel.REQ) }.onSuccess {
-                        val n = soonOf(it)
-                        val done = soon.any { o -> o.status == "laedt" && n.none { x -> x.id == o.id } }
-                        soon = n
-                        if (done) vm.load(keep = true)
-                    }
-                }
-                kotlinx.coroutines.delay(every)
-            }
-        }
-    }
+    // „Bald da“ und „Demnächst“ (Soon.kt); ist ein Download fertig, steht er gleich in der Bibliothek
+    val soon = rememberHomeSoon(graph) { vm.load(keep = true) }
     // aus „Weiter ansehen“/„Als Nächstes“ Ausgeblendetes weglassen (leere Reihe → ganz weg)
     val hidden by graph.hide.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { graph.hide.pull(); graph.nope.pull() }
@@ -445,13 +426,16 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         onDownloads = { open(Route.OnDevice) },
         onRandom = onRandom,
         soon = soon,
-        onSoon = { r -> at.romeserver.nativ.feature.requests.requestTap(r, open, openSeerr) },
+        onLoading = { w -> w.tmdb?.let { openSeerr(at.romeserver.nativ.feature.requests.SeerrRef(w.art, it, w.title, w.poster, w.hinter, "laedt")) } ?: open(Route.Underway) },
+        onComing = { x ->
+            val sid = x.seriesId; val t = x.tmdb
+            if (sid != null) open(Route.Detail(sid, x.title, x.poster, null))
+            else if (t != null) openSeerr(at.romeserver.nativ.feature.requests.SeerrRef(x.art, t, x.title, x.poster, x.hinter, x.status))
+            else open(Route.Underway)
+        },
+        onCalendar = { open(Route.Calendar) },
     )
 }
-
-/** eigene Anfragen, die noch kommen (Admins sehen alle – „Bald da“ zeigt trotzdem nur die eigenen) */
-private fun soonOf(r: at.romeserver.nativ.data.RsRequests?): List<at.romeserver.nativ.data.RsRequest> =
-    r?.eintraege.orEmpty().filter { (it.eigen || !r!!.alle) && it.status in setOf("laedt", "genehmigt", "wartet", "demnaechst") }.take(20)
 
 @Composable
 fun HomeContent(
@@ -469,9 +453,12 @@ fun HomeContent(
     onEdit: () -> Unit = {},
     /** Würfel im Kopf (Zufall); null = keiner */
     onRandom: (() -> Unit)? = null,
-    /** „Bald da“: Angefragtes, das noch kommt – steht über „Kürzlich hinzugefügt“ */
-    soon: List<at.romeserver.nativ.data.RsRequest> = emptyList(),
-    onSoon: (at.romeserver.nativ.data.RsRequest) -> Unit = {},
+    /** „Bald da“ (lädt gerade) steht über „Kürzlich hinzugefügt“, „Demnächst“ (erscheint erst) darunter */
+    soon: HomeSoon = HomeSoon(),
+    onLoading: (at.romeserver.nativ.feature.requests.WayItem) -> Unit = {},
+    onComing: (Coming) -> Unit = {},
+    onCalendar: () -> Unit = {},
+    today: java.time.LocalDate = java.time.LocalDate.now(),
     /** langes Drücken auf eine Querkarte: (Reihe, Karte) */
     onLong: (String, MediaCard) -> Unit = { _, _ -> },
     onConnection: () -> Unit = onEdit,
@@ -512,17 +499,14 @@ fun HomeContent(
                     item(key = "sk2") { SkeletonRow(CardStyle.POSTER) }
                 }
                 else -> {
-                    // „Bald da“ direkt über „Kürzlich hinzugefügt“: der Weg eines Titels von oben nach unten (Downloads → Bald da → neu da)
+                    // der Weg eines Titels: lädt gerade → neu da → erscheint erst noch
                     val cut = st.sections.indexOfFirst { it.key.startsWith("lat") }.let { if (it < 0) st.sections.size else it }
-                    val before = st.sections.take(cut)
-                    val after = st.sections.drop(cut)
-                    items(before, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
-                    if (soon.isNotEmpty()) item(key = "soon") {
-                        at.romeserver.nativ.feature.requests.Shelf("Bald da", soon, key = { it.id }, caption = "angefragt") { r ->
-                            at.romeserver.nativ.feature.requests.SoonCard(r, 142.dp * Rs.layout.cards) { onSoon(r) }
-                        }
-                    }
-                    items(after, key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
+                    val end = st.sections.indexOfLast { it.key.startsWith("lat") }.let { if (it < 0) cut else it + 1 }
+                    items(st.sections.subList(0, cut), key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
+                    if (soon.loading.isNotEmpty()) item(key = "soon") { LoadingShelf(soon.loading, onLoading) }
+                    items(st.sections.subList(cut, end), key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
+                    if (soon.coming.isNotEmpty()) item(key = "coming") { ComingShelf(soon.coming, today, onCalendar, onComing) }
+                    items(st.sections.subList(end, st.sections.size), key = { it.key }) { sec -> HomeSectionView(sec, onCard, onLibrary, onMore, onPlay, onLong) }
                     item(key = "edit") {
                         Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 24.dp), contentAlignment = Alignment.Center) {
                             Row(

@@ -1,8 +1,9 @@
-3.3
-- Meine Anfragen: Anfragen und Downloads auf einer Seite, jeder Titel nur einmal, Seltenes im Menü mit den drei Punkten
-- Kalender mit viel mehr Inhalt: Kino und neue Serien als Poster nach Monaten, bis zu ein Jahr voraus
-- „Bald im Kino“ steckt jetzt im Kalender, den gibt es nur noch einmal oben rechts
-- Keine Neuerscheinungen mit fremder Schrift im Titel und keine Anime mehr im Kalender
-- Stöbern: neue Kacheln mit Postern, Genre-Bildern und Logos
-- Genres, Studios und Sender sind eigene Seiten, es bleibt nichts mehr von der vorigen stehen
-- Linux: Einstellungen als Kacheln statt einer zweiten Seitenleiste
+3.4
+- Demnächst auf der Startseite: neue Folgen deiner Serien und Angefragtes, das erst erscheint
+- Bald da zeigt nur noch, was gerade lädt, und nur mit Rechten für Downloads
+- „Was gefällt dir?“ kommt einmal zu Beginn: mindestens drei Titel, dann passen die Empfehlungen
+- Die Auswahl gehört zum Profil und gilt am Handy und am PC
+- Nach jedem großen Update eine Übersicht der Neuerungen
+- Linux: 4K und HDR laufen über die Grafikkarte statt über den Prozessor (Wayland)
+- Linux: auf schwachen Rechnern wird das Bild von selbst einfacher berechnet, damit nichts ruckelt
+- Linux: Bildberechnung einstellbar unter Wiedergabe
