@@ -4,132 +4,122 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Romeserver</title>
-<meta name="description" content="Filme und Serien von daheim. App für Android und Linux.">
-<meta name="theme-color" content="#1b1f3a">
+<meta name="description" content="Filme und Serien von daheim. Für Android und Linux.">
+<meta name="theme-color" content="#16171b">
 <meta property="og:title" content="Romeserver">
-<meta property="og:description" content="App für Android und Linux">
+<meta property="og:description" content="Filme und Serien von daheim. Für Android und Linux.">
 <meta property="og:image" content="https://ottarus64.github.io/romeserver-android/bilder/teilen.jpg">
 <meta property="og:url" content="https://ottarus64.github.io/romeserver-android/">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" as="font" type="font/woff2" href="bilder/roboto.woff2" crossorigin>
 <style>
-  /* Maße, Farben und Aufbau wie in der App: Startbild, darunter Reihen; Graphit, Kapseln, Titel mittig unter der Karte */
   @font-face { font-family: Roboto; src: url(bilder/roboto.woff2) format("woff2"); font-weight: 100 900; font-display: block; }
-  :root { color-scheme: dark; --bg: #16171b; --flaeche: #202228; --text: #f1f2f5; --leise: #a9adb8; --akzent: #b85632; --hell: #eba085; --linie: rgba(255,255,255,.09); --rand: clamp(16px, 5vw, 80px); }
+  :root { color-scheme: dark; --bg: #16171b; --flaeche: #202227; --text: #f3f4f6; --leise: #a6aab4; --akzent: #b85632; --hell: #eba085; --lücke: clamp(12px, 1.5vw, 20px); }
   * { box-sizing: border-box; margin: 0; }
-  body { background: var(--bg); color: var(--text); font: 16px/1.45 Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
+  body { background: var(--bg); color: var(--text); font: 17px/1.45 Roboto, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip; }
   img { display: block; width: 100%; height: auto; }
-  :focus-visible, input:focus-visible + label { outline: 2px solid var(--hell); outline-offset: 3px; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--hell); outline-offset: 3px; }
+  .breite { width: min(1200px, 100% - 2 * clamp(16px, 4vw, 40px)); margin-inline: auto; }
 
-  .start { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(380px, 440px) 1fr; gap: clamp(64px, 7.4vw, 130px); align-items: center; min-height: min(80vh, 800px); padding: 56px 0 64px var(--rand); }
-  .start::before { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--bg), rgba(22,23,27,.5) 34%, rgba(22,23,27,.05) 75%), linear-gradient(to right, rgba(22,23,27,.8), rgba(22,23,27,0) 62%), url(bilder/grund.webp) center 30% / cover; }
-  .start > * { position: relative; }
-  .marke { width: 64px; height: 64px; margin-bottom: 22px; }
-  h1 { font-size: clamp(44px, 5.4vw, 76px); line-height: 1; font-weight: 700; letter-spacing: -.03em; }
-  .sub { font-size: 19px; color: #d9dbe1; margin-top: 12px; }
+  .knopf { display: inline-flex; align-items: center; justify-content: center; min-height: 50px; padding: 0 26px; border: 0; border-radius: 25px; background: var(--akzent); color: #fff; font: 600 17px Roboto, sans-serif; text-decoration: none; cursor: pointer; transition: background .2s; }
+  .knopf.zwei { background: rgba(255,255,255,.12); }
+  @media (hover: hover) { .knopf:hover { background: #c96440; } .knopf.zwei:hover { background: rgba(255,255,255,.18); } }
 
-  .wahl { display: inline-flex; margin-top: 34px; padding: 4px; border-radius: 24px; background: rgba(12,13,16,.5); box-shadow: inset 0 0 0 1px var(--linie); }
-  .wahl label { padding: 0 20px; border-radius: 20px; font: 500 15px/40px Roboto, sans-serif; color: #c9ccd4; cursor: pointer; transition: background-color .16s, color .16s; }
-  input[type=radio] { position: absolute; opacity: 0; pointer-events: none; }
-  #w-a:checked ~ .wahl [for=w-a], #w-l:checked ~ .wahl [for=w-l] { background: rgba(255,255,255,.16); color: #fff; }
-  /* beide Fassungen liegen übereinander: beim Umschalten springt nichts */
-  .teile { display: grid; margin-top: 18px; }
-  .teil { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .18s; min-width: 0; }
-  #w-a:checked ~ .teile .a, #w-l:checked ~ .teile .l { opacity: 1; visibility: visible; }
-  .knopf { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 26px 0 20px; border: 0; border-radius: 26px; background: var(--akzent); color: #fff; font: 600 17px/1 Roboto, sans-serif; text-decoration: none; cursor: pointer; transition: background-color .16s, transform .16s; }
-  .knopf svg { width: 24px; height: 24px; fill: currentColor; }
-  .knopf:hover { background: #a94d2b; } .knopf:active { transform: scale(.97); }
-  .an { display: flex; align-items: center; gap: 20px; }
-  .klein { font-size: 14.5px; color: #c3c6cf; margin-top: 14px; }
-  .qr { width: 76px; padding: 8px; border-radius: 12px; background: #fff; }
-  code { display: block; padding: 13px 16px; border-radius: 16px; background: rgba(12,13,16,.72); box-shadow: inset 0 0 0 1px var(--linie); font: 13.5px/1.6 ui-monospace, "JetBrains Mono", Menlo, monospace; color: #e6e7ea; overflow-wrap: anywhere; margin-bottom: 14px; }
+  .kopf { text-align: center; padding-top: clamp(44px, 6vw, 72px); }
+  .zeichen { width: 68px; height: 68px; margin: 0 auto 14px; display: block; }
+  h1 { font-size: clamp(50px, 8vw, 96px); line-height: 1; font-weight: 700; letter-spacing: -.04em; }
+  .kopf p { font-size: clamp(19px, 2vw, 24px); color: var(--leise); margin: 14px 0 24px; }
+  .wahl { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 
-  .buehne { align-self: end; }
-  .pc { width: max(118%, 780px); border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 30px 80px rgba(0,0,0,.5); }
-  .pc img { aspect-ratio: 1920 / 1026; object-fit: cover; object-position: top; }
-  .handy { position: absolute; left: clamp(-112px, -6.4vw, -40px); bottom: -28px; width: clamp(136px, 13.6vw, 232px); padding: 6px; border-radius: 34px; background: #08090b; box-shadow: 0 0 0 1px rgba(255,255,255,.2), 0 24px 60px rgba(0,0,0,.6); }
-  .handy img { border-radius: 28px; }
+  /* Rechner und Handy; der Schein dahinter kommt aus dem Bild selbst */
+  .geraete { position: relative; margin-top: clamp(36px, 4.4vw, 56px); padding-right: 5%; }
+  .geraete::before { content: ""; position: absolute; inset: -5% -7% 4%; background: url(bilder/schein.webp) center/100% 100%; filter: blur(70px); opacity: .5; }
+  .rechner, .handy { position: relative; background: #050506; box-shadow: 0 0 0 1px rgba(255,255,255,.16), 0 30px 70px rgba(0,0,0,.5); }
+  .rechner { padding: .75%; border-radius: clamp(12px, 1.7vw, 22px); }
+  .rechner img { border-radius: clamp(7px, 1.1vw, 14px); }
+  .handy { position: absolute; right: 0; bottom: -5%; width: 21.5%; padding: .75%; border-radius: clamp(18px, 3vw, 38px); }
+  .handy img { border-radius: clamp(14px, 2.4vw, 30px); }
 
-  h2 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; padding: 0 var(--rand); margin-bottom: 16px; }
-  section { padding-bottom: 44px; }
-  .reihe { display: flex; gap: 20px; padding: 0 var(--rand); overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 var(--rand); }
-  .reihe::-webkit-scrollbar { display: none; }
-  figure { flex: 1 0 190px; scroll-snap-align: start; }
-  .weit figure { flex-basis: 330px; }
-  figure div { border-radius: 18px; overflow: hidden; position: relative; background: var(--flaeche); }
-  .weit figure div { border-radius: 14px; }
-  figure div::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--linie); }
-  figcaption { text-align: center; font-weight: 500; margin-top: 10px; }
-  .nur-handy { display: none; }
+  /* vier Bilder aus der App, jedes groß genug zum Hinschauen */
+  .bilder { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--lücke); margin-top: clamp(76px, 8vw, 112px); }
+  .bild { position: relative; height: clamp(400px, 44vw, 570px); border-radius: 28px; background: var(--flaeche); overflow: hidden; display: flex; flex-direction: column; }
+  .bild { grid-column: span 5; } .bild.quer { grid-column: span 7; }
+  h2 { font-size: clamp(28px, 3vw, 38px); line-height: 1.1; font-weight: 700; letter-spacing: -.025em; }
+  .bild h2 { padding: 28px 32px 22px; }
+  .bild .aus { flex: 1; min-height: 0; margin-left: 32px; border-radius: 14px 0 0 0; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.1); }
+  .bild .aus img { height: 100%; object-fit: cover; object-position: left top; }
+  .bild.voll img { position: absolute; inset: 0; height: 100%; object-fit: cover; }
+  .bild.voll h2 { position: relative; }
+  .bild .tel { flex: 1; min-height: 0; width: min(330px, 100% - 48px); margin: 0 auto; border-radius: 34px 34px 0 0; border: 7px solid #050506; border-bottom: 0; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
 
-  @media (max-width: 900px) {
-    .start { display: block; min-height: 0; padding: 23svh var(--rand) 34px; text-align: center; }
-    .start::before { background: linear-gradient(to top, var(--bg) 34%, rgba(22,23,27,.62) 56%, rgba(22,23,27,0) 84%), url(bilder/grund-handy.webp) center top / 100% auto no-repeat, #1b1f3a; background-size: auto, max(100%, 520px) auto; }
-    .marke { margin: 0 auto 16px; } .sub { font-size: 17px; margin-top: 10px; } .wahl { margin-top: 24px; }
-    .buehne, .qr { display: none; } .an { display: block; } .knopf { width: min(100%, 360px); }
-    .teil { display: none; } #w-a:checked ~ .teile .a, #w-l:checked ~ .teile .l { display: block; }
-    .nur-handy { display: block; }
-    h2 { font-size: 21px; margin-bottom: 12px; } .reihe { gap: 14px; } figure { flex: 0 0 min(44vw, 210px); } .weit figure { flex-basis: min(80vw, 420px); }
-    section { padding-bottom: 32px; }
+  /* das gezogene Poster ohne Rahmen: „lighten“ lässt den Grund des Bilds in der Kachel aufgehen */
+  .bild .frei { flex: 1; min-height: 0; margin-top: -14px; } .bild .frei img { height: 100%; object-fit: cover; object-position: center top; mix-blend-mode: lighten; -webkit-mask: linear-gradient(#000 calc(100% - 44px), transparent calc(100% - 6px)); mask: linear-gradient(#000 calc(100% - 44px), transparent calc(100% - 6px)); }
+
+  .laden { display: grid; grid-template-columns: 4fr 8fr; gap: var(--lücke); margin-top: var(--lücke); }
+  .laden section { scroll-margin-top: 20px; border-radius: 28px; background: var(--flaeche); padding: 30px 32px 32px; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .laden p { color: var(--leise); margin: 8px 0 24px; }
+  .laden .knopf { margin-top: auto; }
+  .zeile { width: 100%; margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 20px; border-radius: 32px; background: #121316; }
+  code { flex: 1; min-width: 0; font: 13px/1.5 ui-monospace, "Roboto Mono", monospace; color: #dfe1e6; overflow-wrap: anywhere; }
+  .zeile .knopf { margin: 0; min-width: 122px; }
+  footer { padding: 28px 0 40px; text-align: center; color: var(--leise); font-size: 14px; }
+  footer a { text-underline-offset: 3px; }
+
+  @media (max-width: 860px) {
+    .laden { grid-template-columns: 1fr; }
+    .bild { grid-column: span 6; height: 480px; }
+    .bild.quer { grid-column: span 12; }
+    .bild.voll { height: auto; aspect-ratio: 16 / 9; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (max-width: 600px) {
+    /* am Handy zeigt die Seite das Handy; der Rechner folgt mit der Bibliothek */
+    .kopf { padding-top: 36px; }
+    .wahl { flex-wrap: nowrap; } .wahl .knopf { flex: 1; max-width: 190px; padding: 0 12px; }
+    .geraete { padding: 0; margin: 34px calc(50% - 50vw) 0; height: 520px; overflow: hidden; }
+    .geraete::before { background-image: linear-gradient(#0c7fe0, #06306e); inset: 10% 12%; filter: blur(50px); opacity: .55; }
+    .rechner { display: none; }
+    .handy { position: relative; inset: auto; width: 282px; margin: 2px auto 0; padding: 7px; border-radius: 42px; }
+    .handy img { border-radius: 35px; }
+    .bilder { position: relative; margin-top: 0; }
+    .bild { grid-column: span 12; border-radius: 24px; } .bild.quer:not(.voll) { height: 420px; } .bild.voll { aspect-ratio: 4 / 3; }
+    .bild h2 { padding: 22px 24px 18px; }
+    .bild .aus { margin-left: 24px; }
+    .bild .aus img { width: auto; max-width: none; }
+    .laden section { border-radius: 24px; padding: 24px; }
+    .laden .apk { width: 100%; }
+    .zeile { flex-direction: column; align-items: stretch; padding: 18px 12px 12px; border-radius: 24px; } code { padding: 0 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .knopf { transition: none; } }
 </style>
 </head>
 <body>
-<header class="start">
-  <div>
-    <svg class="marke" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="g" x1=".1" y1="0" x2=".9" y2="1"><stop offset="0" stop-color="#F1BCAA"/><stop offset=".5" stop-color="#D97757"/><stop offset="1" stop-color="#BD5D3A"/></linearGradient></defs><path fill="url(#g)" d="M256,201.62c-20.44,0-86.23,119.29-76.2,139.43s142.48,19.92,152.4,0S276.47,201.63,256,201.62Z"/><path fill="#fff" d="M256,23.3C194.44,23.3-3.82,382.73,26.41,443.43s429.34,60,459.24,0S317.62,23.3,256,23.3ZM406.51,390.76c-19.59,39.33-281.08,39.77-300.89,0S215.71,115.48,256.06,115.48,426.1,351.42,406.51,390.76Z"/></svg>
-    <h1>Romeserver</h1>
-    <p class="sub">Filme und Serien von daheim</p>
-    <input type="radio" name="w" id="w-a" checked><input type="radio" name="w" id="w-l">
-    <div class="wahl"><label for="w-a">Android</label><label for="w-l">Linux</label></div>
-    <div class="teile">
-      <div class="teil a">
-        <div class="an">
-          <a class="knopf" id="apk" href="@APK@"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l3.1-3.1 1.4 1.4L12 16l-5.5-5.5 1.4-1.4L11 12.2zM5 18h14v2H5z"/></svg>Herunterladen</a>
-          <img class="qr" src="bilder/qr.svg" width="76" height="76" alt="QR-Code: diese Seite am Handy öffnen">
-        </div>
-        <p class="klein">Version @VERSION@ · ab Android 12<br>Beim ersten Mal das Installieren erlauben</p>
-      </div>
-      <div class="teil l">
-        <code id="befehl">flatpak install --user https://ottarus64.github.io/romeserver-android/romeserver.flatpakref</code>
-        <button class="knopf" type="button" id="kopie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 2H5a2 2 0 0 0-2 2v12h2V4h11zm3 4H9a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 14H9V8h10z"/></svg><span>Kopieren</span></button>
-        <p class="klein">Version @VERSION@ · im Terminal einfügen</p>
-      </div>
-    </div>
-  </div>
-  <div class="buehne">
-    <div class="pc"><img src="bilder/pc-start.webp" width="1920" height="1080" alt="Startseite am PC"></div>
-    <div class="handy"><img src="bilder/start.webp" width="560" height="1212" alt="Startseite am Handy"></div>
+<header class="kopf breite">
+  <svg class="zeichen" viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="v" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F1BCAA"/><stop offset=".5" stop-color="#D97757"/><stop offset="1" stop-color="#BD5D3A"/></linearGradient></defs><path fill="#fff" d="M256,23.3C194.44,23.3-3.82,382.73,26.41,443.43s429.34,60,459.24,0S317.62,23.3,256,23.3ZM406.51,390.76c-19.59,39.33-281.08,39.77-300.89,0S215.71,115.48,256.06,115.48,426.1,351.42,406.51,390.76Z"/><path fill="url(#v)" d="M256,201.62c-20.44,0-86.23,119.29-76.2,139.43s142.48,19.92,152.4,0S276.47,201.63,256,201.62Z"/></svg>
+  <h1>Romeserver</h1>
+  <p>Filme und Serien von daheim.</p>
+  <div class="wahl"><a class="knopf apk" href="@APK@">Für Android</a><a class="knopf zwei" href="#linux">Für Linux</a></div>
+  <div class="geraete">
+    <div class="rechner"><img src="bilder/rechner.webp" width="2200" height="1238" alt="Startseite am Rechner"></div>
+    <div class="handy"><img src="bilder/handy.webp" width="780" height="1689" alt="Ein Film am Handy"></div>
   </div>
 </header>
-
-<main>
-<section>
-  <h2>Am Handy</h2>
-  <div class="reihe" tabindex="0" aria-label="Bildschirme am Handy">
-    <figure class="nur-handy"><div><img src="bilder/start.webp" width="560" height="1212" alt=""></div><figcaption>Start</figcaption></figure>
-    <figure><div><img src="bilder/film.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Film</figcaption></figure>
-    <figure><div><img src="bilder/filme.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Bibliothek</figcaption></figure>
-    <figure><div><img src="bilder/serie.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Serie</figcaption></figure>
-    <figure><div><img src="bilder/suche.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Suche</figcaption></figure>
-    <figure><div><img src="bilder/zufall.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Zufall</figcaption></figure>
-    <figure><div><img src="bilder/downloads.webp" width="560" height="1212" loading="lazy" alt=""></div><figcaption>Downloads</figcaption></figure>
+<main class="breite">
+  <div class="bilder">
+    <div class="bild quer"><h2>Bibliothek</h2><div class="aus"><img src="bilder/filme.webp" width="1500" height="987" loading="lazy" alt="Filme als Poster am Rechner"></div></div>
+    <div class="bild"><h2>Zufall</h2><div class="frei"><img src="bilder/zufall.webp" width="1080" height="1386" loading="lazy" alt="Ein zufällig gewählter Film am Handy"></div></div>
+    <div class="bild"><h2>Unterwegs</h2><div class="tel"><img src="bilder/downloads.webp" width="1080" height="2338" loading="lazy" alt="Geladene Filme am Handy"></div></div>
+    <div class="bild quer voll"><img src="bilder/player.webp" width="1600" height="900" loading="lazy" alt="Eine laufende Folge am Rechner"></div>
   </div>
-</section>
-<section>
-  <h2>Am PC</h2>
-  <div class="reihe weit" tabindex="0" aria-label="Bildschirme am PC">
-    <figure class="nur-handy"><div><img src="bilder/pc-start.webp" width="1920" height="1080" loading="lazy" alt=""></div><figcaption>Start</figcaption></figure>
-    <figure><div><img src="bilder/pc-filme.webp" width="1280" height="720" loading="lazy" alt=""></div><figcaption>Bibliothek</figcaption></figure>
-    <figure><div><img src="bilder/pc-player.webp" width="1280" height="720" loading="lazy" alt=""></div><figcaption>Player</figcaption></figure>
+  <div class="laden">
+    <section id="android"><h2>Android</h2><p>Ab Android 12. Beim ersten Mal die Installation aus dem Browser erlauben.</p><a class="knopf apk" href="@APK@">APK laden</a></section>
+    <section id="linux"><h2>Linux</h2><p>Im Terminal einfügen. Flatpak muss installiert sein.</p>
+      <div class="zeile"><code id="befehl">flatpak install --user https://ottarus64.github.io/romeserver-android/romeserver.flatpakref</code><button class="knopf zwei" id="kopie"><span aria-live="polite">Kopieren</span></button></div></section>
   </div>
-</section>
 </main>
-
+<footer class="breite">Version @VERSION@</footer>
 <script>
-  // am Linux-PC gleich die passende Fassung; ohne Skript geht das Umschalten trotzdem
-  if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) document.getElementById('w-l').checked = true;
   document.getElementById('kopie').onclick = async e => {
     const t = e.currentTarget.querySelector('span'), c = document.getElementById('befehl');
     try { await navigator.clipboard.writeText(c.textContent); t.textContent = 'Kopiert'; } catch { getSelection().selectAllChildren(c); t.textContent = 'Markiert'; }
@@ -139,7 +129,7 @@
   const zahl = t => t.slice(2).split('.').map(Number), neuer = (a, b) => { a = zahl(a); b = zahl(b); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (b[i] || 0) - (a[i] || 0); return 0; };
   fetch('https://api.github.com/repos/Ottarus64/romeserver-android/releases?per_page=30').then(r => r.ok ? r.json() : []).then(l => {
     const n = l.filter(r => /^n-\d/.test(r.tag_name)).map(r => ({ t: r.tag_name, a: r.assets.find(x => x.name.endsWith('.apk')) })).filter(x => x.a).sort((x, y) => neuer(x.t, y.t))[0];
-    if (n) document.getElementById('apk').href = n.a.browser_download_url;
+    if (n) document.querySelectorAll('.apk').forEach(a => a.href = n.a.browser_download_url);
   }).catch(() => {});
 </script>
 </body>
