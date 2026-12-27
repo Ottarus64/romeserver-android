@@ -43,17 +43,16 @@ sealed interface Route {
     /** Seerr-Liste („Alle“, Genre gf-28, Studio st-2, Sender nw-213 …) */
     data class SeerrList(val list: String, val title: String, val logo: String? = null) : Route { override val key = "sl:$list" }
 
-    /** alle Anfragen (mit Filter, Verwalten) */
-    data object MyRequests : Route { override val key = "requests" }
+    /** Anfragen und Downloads zusammen: was unterwegs ist */
+    data object Underway : Route { override val key = "unterwegs" }
     /** „Was gefällt dir?“ – Lieblingstitel aus der Bibliothek für die Empfehlungen */
     data object Taste : Route { override val key = "taste" }
 
-    /** Stöbern: das Bestbewertete, und Genres/Studios/Sender als Kacheln ([tab]: gf, gs, st, nw) */
+    /** Stöbern: Bestbewertet, Genres, Studios und Sender – jede eine eigene Seite mit eigenem Schlüssel (sonst teilen sie sich, was gemerkt ist) */
     data object Best : Route { override val key = "best" }
-    data class Browse(val tab: String) : Route { override val key = "browse" }
-
-    /** Downloads (SABnzbd, Sonarr, Radarr) */
-    data object Downloads : Route { override val key = "downloads" }
+    data object Genres : Route { override val key = "genres" }
+    data object Studios : Route { override val key = "studios" }
+    data object Senders : Route { override val key = "sender" }
 
     /** wer was darf (nur Admin) */
     data object Rights : Route { override val key = "rights" }

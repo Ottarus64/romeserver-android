@@ -190,11 +190,17 @@ internal val reihen = listOf(
 
 internal val tasteItems = (0 until 15).map { at.romeserver.nativ.data.TasteItem(if (it % 3 == 2) "serie" else "film", 700 + it, listOf("Dune", "Arrival", "Severance", "Heat", "Alien", "Andor", "Sicario", "Prisoners", "The Bear", "Drive", "Her", "Dark", "Blade Runner", "Zodiac", "Fargo")[it], 2015, "img://${it % 14 + 3}") }
 
+internal val logos = at.romeserver.nativ.data.SeerrSender(
+    listOf("Netflix", "HBO", "Apple TV+", "Prime Video", "Disney+", "AMC").mapIndexed { i, n -> at.romeserver.nativ.data.SeerrLogo(i, n, "img://logo-$n") },
+    listOf("Pixar", "A24", "Marvel Studios", "Universal", "Warner Bros.", "Sony Pictures", "Paramount").mapIndexed { i, n -> at.romeserver.nativ.data.SeerrLogo(i, n, "img://logo-$n") },
+)
+
 internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
     me = rsMe, req = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1)),
     trending = seerrRow.map { it.copy(status = "") } + seerrRow.map { it.copy(tmdb = it.tmdb + 70) },
     genres = at.romeserver.nativ.data.SeerrGenres(
-        listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action", "img://20"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie", "img://21"), at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://22")),
+        listOf(at.romeserver.nativ.data.SeerrGenre(28, "Action", "img://20"), at.romeserver.nativ.data.SeerrGenre(35, "Komödie", "img://21"), at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://22"),
+            at.romeserver.nativ.data.SeerrGenre(80, "Krimi", "img://23"), at.romeserver.nativ.data.SeerrGenre(14, "Fantasy", "img://24"), at.romeserver.nativ.data.SeerrGenre(27, "Horror", "img://25")),
         listOf(at.romeserver.nativ.data.SeerrGenre(18, "Drama", "img://23"), at.romeserver.nativ.data.SeerrGenre(10765, "Sci-Fi & Fantasy", "img://20")),
     ),
     fy = at.romeserver.nativ.feature.requests.ForYou.Result(
@@ -204,7 +210,8 @@ internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
             listOf("Sicario", "Enemy", "Incendies", "Polytechnique", "Maelström").mapIndexed { i, t -> si(700 + i, t, y = "${2015 - i}").copy(genres = listOf(listOf(53, 80), listOf(18))[i % 2]) }, "regie"),
         mapOf("film1600" to "Regie: Michael Mann, wie bei „Collateral“"),
     ),
-    activeDownloads = 2,
+    activeDownloads = 2, best = (3..6).map { "img://$it" },
+    sender = logos,
     rankFilme = (1..10).map { si(it + 200, listOf("Dune: Part Three", "Sinners", "Weapons", "Nosferatu", "Conclave", "Anora", "Flow", "Wicked", "Gladiator II", "The Brutalist")[it - 1], st = if (it == 3) "wartet" else "").copy(genres = listOf(listOf(27, 18), listOf(53), listOf(878, 12))[it % 3]) },
     rankSerien = listOf("Pluribus II", "Andor", "The Pitt", "Task", "Adolescence", "Paradise", "Silo").mapIndexed { i, t -> si(230 + i, t, "serie", y = "2025").copy(genres = listOf(listOf(18), listOf(10765, 18))[i % 2]) },
     pick = si(301, "Pluribus", "serie", y = "2025", r = 8.1).copy(genres = listOf(18, 10765), text = "Die unglücklichste Frau der Welt soll die Welt vor dem Glück retten. Eine Serie vom Schöpfer von „Breaking Bad“ – leise, seltsam und sehr komisch."),
@@ -222,7 +229,7 @@ internal val reqState = at.romeserver.nativ.feature.requests.RequestsState(
 )
 
 @Composable internal fun requestsPage(st: at.romeserver.nativ.feature.requests.RequestsState) = at.romeserver.nativ.feature.requests.RequestsContent(
-    st, onItem = {}, onRequest = {}, onList = { _, _ -> }, onAllRequests = {}, onDownloads = {}, onCalendar = {}, onRetry = {},
+    st, onItem = {}, onRequest = {}, onWay = {}, onCalendar = {}, onRetry = {},
 )
 
 internal val seerrFilm = at.romeserver.nativ.data.SeerrTitle(
@@ -536,3 +543,27 @@ internal val browseGenres = at.romeserver.nativ.data.SeerrGenres(listOf("Action"
 internal val reqMany = reqState.copy(picks = listOfNotNull(reqState.pick) + seerrRow.filter { it.hinter != null || it.poster != null }.take(4).map { it.copy(status = "", hinter = it.hinter ?: it.poster) })
 /** schon in der Bibliothek: der Knopf führt dorthin und sagt das auch */
 internal val filmHere = filmUi.copy(d = filmUi.d!!.copy(status = "verfuegbar", jf = "x", darf = at.romeserver.nativ.data.SeerrDarf()))
+
+/** Kalender: eigene Folgen, eine Anfrage und Neuerscheinungen */
+internal val calDay: java.time.LocalDate = java.time.LocalDate.of(2026, 12, 14)
+internal val calEntries: List<at.romeserver.nativ.data.CalEntry> = run {
+    val t = calDay
+    fun neu(i: Int, n: String, d: Long, art: String = "film") = si(900 + i, n, art, y = "2027").let {
+        at.romeserver.nativ.data.CalEntry("nr$art${it.tmdb}", Kind.OTHER, n, if (art == "film") "Kinostart" else "Serienstart", it.hinter, t.plusDays(d), tmdb = it.tmdb, art = art, poster = it.poster, item = it, top = i < 4)
+    }
+    listOf(
+        at.romeserver.nativ.data.CalEntry("e1", Kind.EPISODE, "Severance", "S3:E1 · Hallo, Ms. Cobel", "img://24", t),
+        at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", t.plusDays(1)),
+        at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", t.plusDays(4), tmdb = 9, art = "film", status = "demnaechst", item = si(9, "Dune: Part Three", st = "demnaechst")),
+        at.romeserver.nativ.data.CalEntry("e3", Kind.EPISODE, "Andor", "S2:E9 · Welcome to the Rebellion", "img://22", t.plusDays(4)),
+    ) + listOf("Avatar: Fire and Ash", "Die Odyssee", "Toy Story 5", "The Batman II", "Supergirl", "Shrek 5", "Mandalorian", "Project Hail Mary", "Scream 7", "Digger", "Clayface", "Michael").mapIndexed { i, n -> neu(i, n, 5L + i * 6) } +
+        listOf("Blade Runner 2099", "Lanterns", "Harry Potter", "Spider-Noir").mapIndexed { i, n -> neu(20 + i, n, 12L + i * 9, "serie") }
+}
+
+private val wayDl = dl.copy(eintraege = dl.eintraege.map { e -> e.copy(tmdb = when (e.titel) { "Sinners" -> 1; "The Last of Us" -> 2; "Andor" -> 40; else -> 41 }, link = "http://x") } +
+    dl.eintraege[1].copy(id = "b2", tmdb = 2, unter = "S02E04 · Tag Eins"))
+internal val wayD = at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = wayDl)
+internal val wayR = at.romeserver.nativ.feature.requests.WayRequests(
+    open = listOf(reqs[0].copy(tmdb = 1), reqs[2].copy(titel = "Conclave", tmdb = 50), reqs[1].copy(titel = "Dune: Part Three", art = "film", staffeln = null, poster = "img://4", tmdb = 51), reqs[0].copy(id = 9, titel = "Anora", status = "genehmigt", poster = "img://12", tmdb = 52)),
+    done = listOf(reqs[3].copy(titel = "Slow Horses", tmdb = 53), reqs[3].copy(id = 12, art = "film", titel = "Nosferatu", staffeln = null, poster = "img://8", tmdb = 54)), page = 1, manage = true, loaded = true, doneOpen = true,
+)

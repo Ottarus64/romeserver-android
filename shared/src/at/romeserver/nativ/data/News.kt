@@ -89,7 +89,7 @@ object Links {
             "film" -> id?.let { at.romeserver.nativ.ui.Route.Detail(it) }
             "folge" -> id?.let { at.romeserver.nativ.ui.Route.Episode(it) }
             "play" -> id?.let { at.romeserver.nativ.ui.Route.Player(it) }
-            "anfragen" -> at.romeserver.nativ.ui.Route.MyRequests
+            "anfragen" -> at.romeserver.nativ.ui.Route.Underway
             "seerr" -> p.getOrNull(2)?.toIntOrNull()?.let { at.romeserver.nativ.ui.Route.Seerr(if (id == "serie") "serie" else "film", it) }
             else -> null
         }

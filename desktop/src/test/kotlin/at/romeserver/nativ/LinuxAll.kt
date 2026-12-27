@@ -224,14 +224,14 @@ class LinuxAll : DesktopShots() {
 
     /** ganze Seite am Handy von oben bis Stöbern */
     @Test fun anfragenGanz() = shot("p44-anfragen-ganz", w = 450, h = 4600, scale = 1f) {
-        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) { at.romeserver.nativ.feature.requests.RequestsContent(reqWide, {}, {}, {}, { _, _ -> }, {}, {}, {}, {}) }
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) { at.romeserver.nativ.feature.requests.RequestsContent(reqWide, {}, {}, {}, {}, {}, {}) }
     }
 
     /** Studios am Handy */
     @Test fun stoebern() = shot("p45-stoebern", w = 900, h = 2004, scale = 2f) {
-        val logos = (1..7).map { at.romeserver.nativ.data.SeerrLogo(it, "Studio $it", null) }
+        val l = (1..7).map { at.romeserver.nativ.data.SeerrLogo(it, "Studio $it", null) }
         androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalLayout provides at.romeserver.nativ.design.RsLayout.Phone) {
-            at.romeserver.nativ.feature.requests.BrowseContent(null, at.romeserver.nativ.data.SeerrSender(logos, logos), "st", { _, _ -> }, {})
+            at.romeserver.nativ.feature.requests.LogosContent("Studios", l, {}, {})
         }
     }
 
@@ -291,7 +291,7 @@ class LinuxAll : DesktopShots() {
 
     // Stöbern auf eigenen Seiten
     @Test fun best() = shot("m83-bestbewertet") { at.romeserver.nativ.feature.requests.BestContent(bestState, {}, {}, {}) }
-    @Test fun browseGenres() = shot("m83b-genres") { at.romeserver.nativ.feature.requests.BrowseContent(browseGenres, null, "gf", { _, _ -> }, {}) }
+    @Test fun browseGenres() = shot("m83b-genres") { at.romeserver.nativ.feature.requests.GenresContent(browseGenres, { _, _ -> }, {}) }
 
     @Test fun requestsDown() = shot("m43-anfragen-nicht-erreichbar") {
         requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))
@@ -311,13 +311,14 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun myRequests() = shot("m45-anfragen-alle") {
-        at.romeserver.nativ.feature.requests.MyRequestsContent(
-            at.romeserver.nativ.feature.requests.MyRequestsState(items = reqs, page = 1, pages = 1, loading = false,
-                res = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1))),
-            {}, {}, {}, { _, _ -> }, {},
-        )
+    @Test fun way() = shot("m45-unterwegs", h = 1500) { at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {}) }
+
+    /** ohne Rechte auf Downloads, eigene Anfragen */
+    @Test fun wayPlain() = shot("m45b-unterwegs-einfach") {
+        at.romeserver.nativ.feature.requests.WayContent(at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe.copy(admin = false, rechte = at.romeserver.nativ.data.RsRechte("aus"))), wayR.copy(manage = false, doneOpen = false), {})
     }
+
+    @Test fun wayEmpty() = shot("m45c-unterwegs-nichts") { at.romeserver.nativ.feature.requests.WayContent(wayD.copy(d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0)), at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}) }
 
     @Test fun seerrFilmPage() = shot("m46-anfragen-film") { seerrPage(filmUi) }
 
@@ -345,19 +346,15 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun downloads() = shot("m48-downloads") {
-        at.romeserver.nativ.feature.requests.DownloadsContent(
-            at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl, histOpen = true),
-            {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-        )
+    @Test fun wayMenu() = shot("m48-unterwegs-menue") {
+        at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {})
+        at.romeserver.nativ.design.CardMenuSheet(at.romeserver.nativ.feature.requests.wayMenu(at.romeserver.nativ.feature.requests.way(wayR.open, wayR.done, wayD.d, true, true).first { it.title == "Sinners" }, true, true, {}, {}, { _, _ -> }, { _, _ -> }, {})) {}
     }
 
-    @Test fun downloadsAdd() = shot("m49-downloads-nzb") {
-        at.romeserver.nativ.feature.requests.DownloadsContent(
-            at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0), addOpen = true, kat = "filme",
-                uploads = listOf(at.romeserver.nativ.feature.requests.Upload(1, "Sinners.2025.2160p.nzb", "ok"), at.romeserver.nativ.feature.requests.Upload(2, "kaputt.nzb", "fehler", "Das ist keine NZB-Datei"))),
-            {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-        )
+    @Test fun wayAdd() = shot("m49-unterwegs-nzb") {
+        val st = at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0), addOpen = true, kat = "filme",
+            uploads = listOf(at.romeserver.nativ.feature.requests.Upload(1, "Sinners.2025.2160p.nzb", "ok"), at.romeserver.nativ.feature.requests.Upload(2, "kaputt.nzb", "fehler", "Das ist keine NZB-Datei")))
+        at.romeserver.nativ.feature.requests.WayContent(st, at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}, add = { at.romeserver.nativ.feature.requests.AddPanel(st, listOf("filme", "serien"), {}, {}, {}, {}, {}) })
     }
 
     @Test fun rights() = shot("m50-rechte") {
@@ -373,19 +370,8 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun calendar() = shot("m51-kalender") {
-        val t = java.time.LocalDate.of(2026, 12, 14)
-        at.romeserver.nativ.feature.requests.CalendarContent(
-            at.romeserver.nativ.feature.requests.CalendarState(listOf(
-                at.romeserver.nativ.data.CalEntry("e1", Kind.EPISODE, "Severance", "S3:E1 · Hallo, Ms. Cobel", "img://24", t),
-                at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", t.plusDays(1)),
-                at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", t.plusDays(4), tmdb = 9, art = "film", status = "demnaechst"),
-                at.romeserver.nativ.data.CalEntry("e3", Kind.EPISODE, "Andor", "S2:E9 · Welcome to the Rebellion", "img://22", t.plusDays(4)),
-                at.romeserver.nativ.data.CalEntry("nr1", Kind.OTHER, "Avatar: Fire and Ash", "Kinostart", "img://21", t.plusDays(5), tmdb = 11, art = "film"),
-            ), loading = false),
-            {}, {}, {}, today = t,
-        )
-    }
+    @Test fun calendar() = shot("m51-kalender") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay) }
+    @Test fun calendarCinema() = shot("m51b-kalender-kino") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false, filter = "kino"), {}, {}, {}, today = calDay) }
 
     @Test fun searchRecent() = shot("m52-suche") {
         val g = listOf("Action", "Komödie", "Drama", "Krimi", "Science-Fiction", "Animation", "Thriller", "Dokumentation")

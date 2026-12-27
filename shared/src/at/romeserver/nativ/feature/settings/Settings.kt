@@ -394,6 +394,8 @@ fun SettingsContent(
     onWhatsNew: () -> Unit = {},
     /** Rechner: Downloads als Bereich rechts (sonst öffnet [onDevice] die eigene Seite) */
     devicePane: (@Composable () -> Unit)? = null,
+    /** ENTWURF Rechner: Übersicht aus Kacheln statt Reiter */
+    tiles: Boolean = false,
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -439,32 +441,35 @@ fun SettingsContent(
     }
     val overview: @Composable () -> Unit = { Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin) }
     if (Rs.layout.wide) {
-        // Rechner: links eine schmale Liste der Bereiche, rechts der gewählte – ein Klick statt hin und zurück. Alles eine
-        // Stufe kleiner als die übrige App: hier wird gelesen und geklickt, nicht aus der Ferne geschaut
-        val shown = page ?: SettingsPage.LOOK
+        // Rechner: die Hauptleiste bleibt, wie sie ist; die Bereiche stehen darüber statt in einer zweiten Leiste. Der Inhalt
+        // ist eine Stufe kleiner als die übrige App: hier wird gelesen und geklickt, nicht aus der Ferne geschaut
         val d = androidx.compose.ui.platform.LocalDensity.current
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * 0.86f, d.fontScale)) {
-            Row(Modifier.fillMaxSize().background(c.bg)) {
-                val left = rememberScrollState()
-                Column(Modifier.width(290.dp).fillMaxHeight().wheel(left).verticalScroll(left).padding(start = 26.dp, end = 10.dp, top = 26.dp, bottom = 32.dp)) {
-                    RsText("Einstellungen", Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 12.dp, bottom = 16.dp))
-                    SideList(accounts, avatarUrl, conn, update, shown, onPage, if (devicePane != null) ({ onPage(SettingsPage.DEVICE) }) else onDevice, onAdmin)
-                }
-                Box(Modifier.fillMaxHeight().width(1.dp).background(c.border))
-                androidx.compose.animation.AnimatedContent(
-                    shown, Modifier.weight(1f).fillMaxHeight(), label = "bereich",
-                    transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
-                ) { p ->
+        val toDevice = if (devicePane != null) ({ onPage(SettingsPage.DEVICE) }) else onDevice
+        val shown = page ?: if (tiles) null else SettingsPage.LOOK
+        Column(Modifier.fillMaxSize().background(c.bg)) {
+            val pad = Rs.layout.pad
+            if (tiles && shown != null) Row(Modifier.padding(start = pad, top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                at.romeserver.nativ.design.HeaderCircle({ onPage(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
+                RsText(SettingsPage.title(shown), Rs.type.pageTitle, c.text, Modifier.padding(start = 14.dp))
+            } else RsText("Einstellungen", Rs.type.pageTitle, c.text, Modifier.padding(start = pad, top = 26.dp, bottom = 14.dp))
+            if (!tiles) TopTabs(accounts, avatarUrl, conn, update, shown!!, onPage, toDevice, onAdmin)
+            androidx.compose.animation.AnimatedContent(
+                shown, Modifier.fillMaxWidth().weight(1f), label = "bereich",
+                transitionSpec = { androidx.compose.animation.fadeIn(tween(180)) togetherWith androidx.compose.animation.fadeOut(tween(90)) },
+            ) { p ->
+                if (p == null) TileMenu(look, accounts, avatarUrl, conn, play, lang, update, onPage, toDevice, onAdmin)
+                else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * 0.86f, d.fontScale)) {
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                        val room = maxWidth
+                        // bündig mit der Überschrift: die Karten bringen selbst 14 dp mit
+                        val side = pad / 0.86f - 14.dp
+                        val room = maxWidth - side * 2
                         if (p == SettingsPage.DEVICE && devicePane != null) {
-                            androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPane provides room, content = devicePane)
+                            Box(Modifier.padding(horizontal = side)) { androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalPane provides room, content = devicePane) }
                             return@BoxWithConstraints
                         }
                         val right = rememberScrollState()
                         val cols = colsFor(room)
-                        Column(Modifier.fillMaxSize().wheel(right).verticalScroll(right).padding(start = 8.dp, end = 8.dp, top = 26.dp, bottom = 40.dp)) {
-                            RsText(SettingsPage.title(p), Rs.type.sectionTitle.copy(fontSize = 24.sp, lineHeight = 30.sp), c.text, Modifier.padding(start = 28.dp))
+                        Column(Modifier.fillMaxSize().wheel(right).verticalScroll(right).padding(start = side, end = side, top = 10.dp, bottom = 40.dp)) {
                             androidx.compose.runtime.CompositionLocalProvider(LocalTight provides (cols > 1 && room / cols < 700.dp)) { Columns(cols) { area(p) } }
                         }
                     }
@@ -499,45 +504,80 @@ private fun Head(title: String, onBack: () -> Unit) {
     }
 }
 
-/** Rechner: Bereiche als schlichte Liste – kleine Zeichen, eine Zeile, der gewählte hinterlegt; Zustand nur, wo er zählt */
+/** Rechner: die Bereiche als Reiter über dem Inhalt; passen sie nicht nebeneinander, gibt es eine zweite Zeile (seitlich schieben geht mit der Maus schlecht) */
 @Composable
-private fun SideList(
+private fun TopTabs(
     accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, update: UpdateState, sel: String, onPage: (String?) -> Unit, onDevice: () -> Unit, onAdmin: (() -> Unit)?,
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
     @Composable
-    fun line(on: Boolean, onClick: () -> Unit, mark: @Composable () -> Unit, text: String, sub: String? = null, dot: Color? = null) {
+    fun tab(p: String?, text: String, onClick: () -> Unit, dot: Color? = null, mark: @Composable () -> Unit) {
+        val on = sel == p
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(10.dp)).background(if (on) c.accent.copy(alpha = 0.16f) else Color.Transparent)
-                .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = if (sub != null) 8.dp else 7.dp),
+            Modifier.height(44.dp).clip(RoundedCornerShape(13.dp)).background(if (on) c.accent.copy(alpha = 0.18f) else c.surface).clickable(onClick = onClick).padding(start = 8.dp, end = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             mark()
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                RsText(text, Rs.type.body.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium), if (on) c.accentText else c.text)
-                sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
-            }
-            dot?.let { Box(Modifier.size(8.dp).clip(CircleShape).background(it)) }
+            RsText(text, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), if (on) c.accentText else c.text, Modifier.padding(start = 9.dp), maxLines = 1)
+            dot?.let { Box(Modifier.padding(start = 8.dp).size(8.dp).clip(CircleShape).background(it)) }
         }
     }
     @Composable
-    fun page(p: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hue: Int, dot: Color? = null) =
-        line(sel == p, { onPage(p) }, { SideMark(icon, hue) }, SettingsPage.title(p), dot = dot)
-    line(sel == SettingsPage.USERS, { onPage(SettingsPage.USERS) }, { Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 40.dp) }, me?.name.orEmpty(), if (accounts.size > 1) "Konto & ${accounts.size - 1} weitere" else "Konto & Benutzer")
-    Spacer(Modifier.height(14.dp))
-    page(SettingsPage.LOOK, Icons.Rounded.Palette, 32)
-    page(SettingsPage.PLAY, Icons.Rounded.PlayCircle, 155)
-    page(SettingsPage.LANG, Icons.Rounded.Translate, 235)
-    Spacer(Modifier.height(14.dp))
-    page(SettingsPage.CONN, Icons.Rounded.Wifi, 272, when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null })
-    line(sel == SettingsPage.DEVICE, onDevice, { SideMark(Icons.Rounded.DownloadForOffline, 135) }, "Downloads")
-    page(SettingsPage.QUICK, Icons.Rounded.QrCode2, 195)
-    page(SettingsPage.APP, Icons.Rounded.SystemUpdate, 320, if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null)
-    if (onAdmin != null) {
-        Spacer(Modifier.height(14.dp))
-        line(false, onAdmin, { SideMark(Icons.Rounded.Dns, 222) }, "Server verwalten")
+    fun page(p: String, icon: androidx.compose.ui.graphics.vector.ImageVector, hue: Int, dot: Color? = null) = tab(p, SettingsPage.title(p), { onPage(p) }, dot) { SideMark(icon, hue) }
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+    ) {
+        tab(SettingsPage.USERS, me?.name.orEmpty(), { onPage(SettingsPage.USERS) }) { Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 28.dp) }
+        page(SettingsPage.LOOK, Icons.Rounded.Palette, 32)
+        page(SettingsPage.PLAY, Icons.Rounded.PlayCircle, 155)
+        page(SettingsPage.LANG, Icons.Rounded.Translate, 235)
+        page(SettingsPage.CONN, Icons.Rounded.Wifi, 272, when (conn.kind) { 1 -> Status.good; 2 -> Status.info; 3 -> Status.bad; else -> null })
+        tab(SettingsPage.DEVICE, "Downloads", onDevice) { SideMark(Icons.Rounded.DownloadForOffline, 135) }
+        page(SettingsPage.QUICK, Icons.Rounded.QrCode2, 195)
+        page(SettingsPage.APP, Icons.Rounded.SystemUpdate, 320, if (update is UpdateState.Available || update is UpdateState.Ready) c.accentFill else null)
+        if (onAdmin != null) tab(null, "Server verwalten", onAdmin) { SideMark(Icons.Rounded.Dns, 222) }
+    }
+}
+
+/** ENTWURF: Übersicht aus Kacheln, jede mit dem, was gerade gilt */
+@Composable
+private fun TileMenu(
+    look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings, lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState,
+    onPage: (String?) -> Unit, onDevice: () -> Unit, onAdmin: (() -> Unit)?,
+) {
+    val c = Rs.colors
+    val me = accounts.firstOrNull { it.current }
+    class T(val title: String, val sub: String, val icon: androidx.compose.ui.graphics.vector.ImageVector?, val hue: Int, val go: () -> Unit)
+    val l = listOfNotNull(
+        T(me?.name.orEmpty(), if (accounts.size > 1) "Konto und ${accounts.size - 1} weitere" else "Konto", null, 0) { onPage(SettingsPage.USERS) },
+        T("Aussehen", "${look.accent}, Startseite, Spotlight", Icons.Rounded.Palette, 32) { onPage(SettingsPage.LOOK) },
+        T("Wiedergabe", if (play.autoNext) "Nächste Folge automatisch" else "Intro, Qualität, Untertitel", Icons.Rounded.PlayCircle, 155) { onPage(SettingsPage.PLAY) },
+        T("Sprache & Untertitel", lang.rules.firstOrNull()?.let { at.romeserver.nativ.player.LangMemory.langName(it.audio) } ?: "Wie der Server", Icons.Rounded.Translate, 235) { onPage(SettingsPage.LANG) },
+        T("Verbindung", conn.status, Icons.Rounded.Wifi, 272) { onPage(SettingsPage.CONN) },
+        T("Downloads", "Filme und Folgen auf diesem Gerät", Icons.Rounded.DownloadForOffline, 135, onDevice),
+        T("Quick Connect", "Geräte ohne Passwort anmelden", Icons.Rounded.QrCode2, 195) { onPage(SettingsPage.QUICK) },
+        T("App & Updates", "Version ${AppInfo.version}", Icons.Rounded.SystemUpdate, 320) { onPage(SettingsPage.APP) },
+        onAdmin?.let { T("Server verwalten", "Benutzer, Bibliotheken, Aufgaben", Icons.Rounded.Dns, 222, it) },
+    )
+    val cols = if (Rs.layout.inner > 1100.dp) 3 else 2
+    val gap = 16.dp
+    val w = at.romeserver.nativ.design.colDp(Rs.layout.inner, gap, cols)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Rs.layout.pad, vertical = 6.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
+        l.chunked(cols).forEach { r ->
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
+                r.forEach { t ->
+                    Column(Modifier.width(w).height(148.dp).clip(RoundedCornerShape(20.dp)).background(c.surface).clickable(onClick = t.go).padding(20.dp)) {
+                        if (t.icon == null) Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 42.dp)
+                        else Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(at.romeserver.nativ.design.Palette.tile(t.hue)), contentAlignment = Alignment.Center) { Icon(t.icon, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+                        Spacer(Modifier.weight(1f))
+                        RsText(t.title, Rs.type.cardTitle.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
+                        RsText(t.sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 

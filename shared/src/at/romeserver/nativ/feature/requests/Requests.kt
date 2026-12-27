@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,22 +20,17 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,9 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -68,8 +60,6 @@ import at.romeserver.nativ.data.SeerrSender
 import at.romeserver.nativ.design.Chip
 import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsShapes
-import at.romeserver.nativ.design.RsText
-import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -91,6 +81,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class RequestsState(
     val me: RsMe? = null,
+    /** Poster für die Kachel „Bestbewertet“ */
+    val best: List<String> = emptyList(),
     /** Vermittler nicht erreichbar (und nichts gemerkt) */
     val down: Boolean = false,
     val req: RsRequests? = null,
@@ -142,6 +134,8 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 
     companion object {
         const val REQ = "/anfragen?filter=alle&seite=1"
+        private const val BEST = "/seerr/entdecken?liste=filme&sort=bewertung"
+        private fun bestArt(l: SeerrList?) = l?.ergebnisse.orEmpty().filter { it.poster != null && it.stimmen >= 4000 && !ForYou.farAway(it) }.take(4).mapNotNull { it.poster }
         @Volatile private var ready: Pair<String?, RequestsState>? = null
         private fun takeReady(graph: AppGraph) = ready?.takeIf { it.first == graph.sessions.session.value?.userId }?.second.also { ready = null }
 
@@ -174,6 +168,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
             trending = rs.peek<SeerrList>("/seerr/entdecken?liste=trending")?.first?.ergebnisse,
             genres = rs.peek<SeerrGenres>("/seerr/genres")?.first,
             sender = rs.peek<SeerrSender>("/seerr/sender")?.first,
+            best = bestArt(rs.peek<SeerrList>(BEST)?.first),
             fy = ForYou.cached(graph),
             activeDownloads = rs.peek<RsDownloads>("/downloads")?.first?.eintraege?.count { it.zustand == "laedt" || it.zustand == "wartet" } ?: 0,
         )
@@ -252,6 +247,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                             hot = tr + parts[2].orEmpty().map { it.copy(art = "film") } + parts[3].orEmpty().map { it.copy(art = "serie") })
                     })
                     add(async { runCatching { rs.get<SeerrGenres>("/seerr/genres") }.onSuccess { g -> _state.value = _state.value.copy(genres = g) } })
+                    if (_state.value.best.isEmpty()) add(async { runCatching { rs.kept<SeerrList>(BEST, 24 * 3600_000L) }.onSuccess { l -> _state.value = _state.value.copy(best = bestArt(l)) } })
                     add(async { runCatching { rs.get<SeerrSender>("/seerr/sender") }.onSuccess { g -> _state.value = _state.value.copy(sender = g) } })
                     // steht schon etwas da, kommt Neues erst beim nächsten Öffnen – unter den Augen soll sich nichts umsortieren
                     add(async { ForYou.compute(graph).let { r -> _state.value = _state.value.copy(fy = _state.value.fy ?: r ?: ForYou.cached(graph), fyDone = true) } })
@@ -343,9 +339,7 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onItem = { openSeerr(it.ref()) },
         onAdd = { openSeerr(it.ref().copy(request = true)) },
         onRequest = { r -> requestTap(r, open, openSeerr) },
-        onList = { k, t -> open(Route.SeerrList(k, t)) },
-        onAllRequests = { open(Route.MyRequests) },
-        onDownloads = { open(Route.Downloads) },
+        onWay = { open(Route.Underway) },
         onCalendar = { open(Route.Calendar) },
         onRetry = { vm.refresh(force = true) },
         onRank = vm::rank,
@@ -354,8 +348,7 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onDismiss = { r -> vm.ack(r.id) },
         onGap = { x -> openSeerr(x.ref()) },
         onTaste = { open(Route.Taste) },
-        onBest = { open(Route.Best) },
-        onBrowse = { open(Route.Browse(it)) },
+        onBrowse = { open(it) },
     )
     }
 }
@@ -380,9 +373,7 @@ fun RequestsContent(
     onItem: (SeerrItem) -> Unit,
     onAdd: (SeerrItem) -> Unit = onItem,
     onRequest: (RsRequest) -> Unit,
-    onList: (String, String) -> Unit,
-    onAllRequests: () -> Unit,
-    onDownloads: () -> Unit,
+    onWay: () -> Unit,
     onCalendar: () -> Unit,
     onRetry: () -> Unit,
     onRank: (String) -> Unit = {},
@@ -390,10 +381,9 @@ fun RequestsContent(
     onDismiss: (RsRequest) -> Unit = {},
     onGap: (SeerrItem) -> Unit = onItem,
     onTaste: () -> Unit = {},
-    onBest: () -> Unit = {},
-    onBrowse: (String) -> Unit = {},
+    onBrowse: (Route) -> Unit = {},
 ) {
-    RequestsPage(st, onItem, onAdd, onRequest, onList, onAllRequests, onDownloads, onCalendar, onRetry, onRank, onArrived, onDismiss, onGap, onTaste, onBest, onBrowse)
+    RequestsPage(st, onItem, onAdd, onRequest, onWay, onCalendar, onRetry, onRank, onArrived, onDismiss, onGap, onTaste, onBrowse)
 }
 
 /** Seerr-Titel als Bild im Startbild: Titel, Jahr · ★ · Film/Serie, Genres */
@@ -492,146 +482,3 @@ fun SeerrListContent(title: String, st: SeerrListState, onSort: (String) -> Unit
         }
     }
 }
-
-// ---------------------------------------------------------------------------------------------------------------------
-// Alle Anfragen: Filter mit Zahlen, Liste mit Stand; Verwalter genehmigen, lehnen ab, löschen, wiederholen
-
-@Immutable
-data class MyRequestsState(val filter: String = "alle", val items: List<RsRequest> = emptyList(), val page: Int = 0, val pages: Int = 1, val loading: Boolean = true, val res: RsRequests? = null, val err: String? = null, val busy: Set<Int> = emptySet())
-
-class MyRequestsViewModel(private val graph: AppGraph) : ViewModel() {
-    private val _state = MutableStateFlow(MyRequestsState(res = graph.rs.peek<RsRequests>(RequestsViewModel.REQ)?.first, items = graph.rs.peek<RsRequests>(RequestsViewModel.REQ)?.first?.eintraege.orEmpty()))
-    val state: StateFlow<MyRequestsState> = _state
-    private var gen = 0
-
-    init { load(reset = true) }
-
-    fun load(reset: Boolean = false) {
-        val s = _state.value
-        if (!reset && (s.page >= s.pages || s.loading && s.page > 0)) return
-        val g = if (reset) ++gen else gen
-        val n = if (reset) 1 else s.page + 1
-        _state.value = s.copy(loading = true)
-        viewModelScope.launch {
-            runCatching { graph.rs.get<RsRequests>("/anfragen?filter=${s.filter}&seite=$n") }
-                .onSuccess { r ->
-                    if (g != gen) return@onSuccess
-                    val list = if (n == 1) r.eintraege else (_state.value.items + r.eintraege).distinctBy { it.id }
-                    _state.value = _state.value.copy(items = list, page = n, pages = r.seiten.coerceAtLeast(1), loading = false, res = r, err = null)
-                }
-                .onFailure { e -> if (g == gen) _state.value = _state.value.copy(loading = false, err = e.message) }
-        }
-    }
-
-    fun filter(f: String) {
-        if (f == _state.value.filter) return
-        _state.value = MyRequestsState(filter = f, res = _state.value.res)
-        load(reset = true)
-    }
-
-    fun act(id: Int, what: String) {
-        _state.value = _state.value.copy(busy = _state.value.busy + id)
-        viewModelScope.launch {
-            runCatching { if (what == "loeschen") graph.rs.raw("DELETE", "/anfragen/$id") else graph.rs.raw("POST", "/anfragen/$id/$what") }
-                .onSuccess {
-                    graph.rs.dirty()
-                    _state.value = _state.value.copy(busy = _state.value.busy - id, items = if (what == "loeschen") _state.value.items.filter { it.id != id } else _state.value.items)
-                    if (what != "loeschen") load(reset = true)
-                }
-                .onFailure { e -> _state.value = _state.value.copy(busy = _state.value.busy - id, err = e.message) }
-        }
-    }
-}
-
-private val REQ_FILTERS = listOf("alle" to "Alle", "wartet" to "Wartet", "verarbeitung" to "In Arbeit", "demnaechst" to "Demnächst", "verfuegbar" to "Verfügbar")
-
-@Composable
-fun MyRequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, back: () -> Unit) {
-    val vm: MyRequestsViewModel = viewModel(factory = viewModelFactory { initializer { MyRequestsViewModel(graph) } })
-    val st by vm.state.collectAsStateWithLifecycle()
-    MyRequestsContent(st, onFilter = vm::filter, onMore = { vm.load() }, onOpen = { requestTap(it, open, openSeerr) }, onAct = vm::act, back = back)
-}
-
-@Composable
-fun MyRequestsContent(st: MyRequestsState, onFilter: (String) -> Unit, onMore: () -> Unit, onOpen: (RsRequest) -> Unit, onAct: (Int, String) -> Unit, back: () -> Unit) {
-    val c = Rs.colors
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val list = rememberLazyListState()
-    val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 5 } }
-    LaunchedEffect(nearEnd, st.items.size) { if (nearEnd) onMore() }
-    val r = st.res
-    val manage = r?.entscheiden == true
-    val wideList = Rs.layout.wide
-    LazyColumn(Modifier.fillMaxSize().wheel(list), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = Rs.layout.pad - 15.dp, end = Rs.layout.pad - 15.dp)) {
-        item(key = "head") {
-            Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead(if (r?.alle == true) "Alle Anfragen" else "Deine Anfragen", r?.let { "${it.gesamt} insgesamt" }, back)
-                Row(Modifier.padding(top = 16.dp, bottom = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    REQ_FILTERS.forEach { (k, l) ->
-                        val n = when (k) { "alle" -> r?.zahl?.alle; "wartet" -> r?.zahl?.wartet; "verarbeitung" -> r?.zahl?.verarbeitung; "verfuegbar" -> r?.zahl?.verfuegbar; else -> null }
-                        Chip(if (n != null && n > 0) "$l · $n" else l, st.filter == k) { onFilter(k) }
-                    }
-                }
-            }
-        }
-        // breit: zwei Karten nebeneinander
-        if (wideList) items(st.items.chunked(2), key = { it.first().id }) { l ->
-            Row(Modifier.padding(horizontal = 15.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                l.forEach { q -> Box(Modifier.weight(1f)) { RequestRow(q, showWho = r?.alle == true, manage = manage, busy = q.id in st.busy, onOpen = { onOpen(q) }, onAct = { onAct(q.id, it) }) } }
-                if (l.size == 1) Spacer(Modifier.weight(1f))
-            }
-        } else items(st.items, key = { it.id }) { q -> RequestRow(q, showWho = r?.alle == true, manage = manage, busy = q.id in st.busy, onOpen = { onOpen(q) }, onAct = { onAct(q.id, it) }) }
-        if (st.loading && st.items.isEmpty()) items(6, key = { "sk$it" }) {
-            Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(96.dp).clip(RsShapes.card).background(c.surface))
-        }
-        if (!st.loading && st.items.isEmpty()) item(key = "empty") {
-            EmptyNote(icon = Icons.Rounded.Inbox, title = if (st.err != null) "Konnte nicht geladen werden" else "Keine Anfragen", text = st.err ?: "Noch nichts angefragt.")
-        }
-    }
-}
-
-/** Eine Anfrage in der Liste: Poster, Titel, Jahr/Staffeln, wer und wann, Stand; darunter die Knöpfe für Verwalter */
-@Composable
-private fun RequestRow(q: RsRequest, showWho: Boolean, manage: Boolean, busy: Boolean, onOpen: () -> Unit, onAct: (String) -> Unit) {
-    val c = Rs.colors
-    val wide = Rs.layout.wide
-    val canDecide = manage && q.status == "wartet"
-    val canRetry = manage && q.status == "fehler"
-    val canDelete = manage || (q.eigen && q.status == "wartet")
-    // Verwalter: Wartendes genehmigen/ablehnen, Fehlgeschlagenes wiederholen. Löschen liegt im Menü (⋯) – ein Knopf in
-    // jeder Zeile machte die Liste schwer
-    val buttons: @Composable (Modifier) -> Unit = { m ->
-        if (canDecide || canRetry) Row(m.graphicsLayer { alpha = if (busy) 0.5f else 1f }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (canDecide) { SmallButton("Genehmigen", primary = true) { if (!busy) onAct("genehmigen") }; SmallButton("Ablehnen") { if (!busy) onAct("ablehnen") } }
-            if (canRetry) SmallButton("Wiederholen") { if (!busy) onAct("wiederholen") }
-        }
-    }
-    Column(
-        if (wide) Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).rsPressable(onOpen).padding(16.dp)
-        else Modifier.fillMaxWidth().rsPressable(onOpen).padding(horizontal = 15.dp, vertical = 9.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(if (wide) 112.dp else 58.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { at.romeserver.nativ.design.RsImage(q.poster, Modifier.fillMaxSize()) }
-            Spacer(Modifier.width(if (wide) 22.dp else 14.dp))
-            Column(Modifier.weight(1f)) {
-                RsText(q.titel, Rs.type.button.copy(fontSize = if (wide) 19.sp else 16.sp), c.text, maxLines = 2)
-                RsText(listOfNotNull(if (q.art == "serie") "Serie" else "Film", q.jahr, q.staffeln?.takeIf { it.isNotEmpty() }?.let { seasonsText(it) }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 2.dp))
-                RsText(listOfNotNull(if (showWho) q.von.name.ifBlank { null } else null, ago(q.wann)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                StatusPill(q.status, Modifier.padding(top = if (wide) 9.dp else 6.dp), text = statusLine(q))
-                if (wide) buttons(Modifier.padding(top = 12.dp))
-            }
-            if (canDelete) Box {
-                var menu by remember { mutableStateOf(false) }
-                Box(Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable { if (!busy) menu = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.MoreHoriz, "Mehr", tint = c.textDim, modifier = Modifier.size(22.dp))
-                }
-                at.romeserver.nativ.design.RsMenu(menu, { menu = false }) {
-                    androidx.compose.material.DropdownMenuItem({ menu = false; onAct("loeschen") }) { RsText(if (manage) "Anfrage löschen" else "Anfrage zurückziehen", Rs.type.body, Rs.colors.danger) }
-                }
-            }
-        }
-        if (!wide) buttons(Modifier.padding(start = 72.dp, top = 8.dp))
-    }
-}
-

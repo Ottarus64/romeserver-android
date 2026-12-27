@@ -24,8 +24,8 @@ class LinuxFarben : DesktopShots() {
     private fun phone(name: String, accent: String, ground: String = "grau", c: @Composable () -> Unit) =
         shot(name, RsColors.of(Palette.accent(accent), Palette.ground(ground)), w = 824, h = 1830, scale = 2f) { CompositionLocalProvider(LocalLayout provides RsLayout.Phone) { c() } }
 
-    @Composable private fun settings(page: String?, accent: String = "Stahlblau", ground: String = "grau") =
-        SettingsContent(LookPrefs(accent = accent, ground = ground), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = page, onAdmin = {}, window = at.romeserver.nativ.feature.settings.WindowUi())
+    @Composable private fun settings(page: String?, accent: String = "Stahlblau", ground: String = "grau", tiles: Boolean = false) =
+        SettingsContent(LookPrefs(accent = accent, ground = ground), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = page, onAdmin = {}, window = at.romeserver.nativ.feature.settings.WindowUi(), tiles = tiles)
 
     @Test fun akzente() = Palette.accents.forEachIndexed { i, a -> phone("f%02d-aussehen-%s".format(i, a.name.lowercase()), a.name) { settings("aussehen", a.name) } }
     @Test fun uebersicht() = phone("f10-einstellungen", "Stahlblau") { settings(null) }
@@ -38,6 +38,7 @@ class LinuxFarben : DesktopShots() {
     }
     @Test fun breit() = shot("f20-einstellungen-breit") { withRail(settings = true) { settings(null) } }
     @Test fun breitAussehen() = shot("f21-aussehen-breit") { withRail(settings = true) { settings("aussehen") } }
+    @Test fun kacheln() = shot("x20-kacheln") { withRail(settings = true) { settings(null, tiles = true) } }
     @Test fun breitKlein() = shot("f23-einstellungen-kleines-fenster", w = 1024, h = 576) { withRail(settings = true) { settings("sprache") } }
     @Test fun breitLaptop() = shot("f22-einstellungen-laptop", w = 1366, h = 768) { withRail(settings = true) { settings("wiedergabe") } }
 }

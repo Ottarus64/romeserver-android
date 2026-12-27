@@ -50,8 +50,10 @@ fun CardMenuSheet(m: CardMenu, onDismiss: () -> Unit) {
                 Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
             }
             Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface)) { RsImage(m.imageUrl, Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(14.dp))
+                if (m.imageUrl != null) {
+                    Box(Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface)) { RsImage(m.imageUrl, Modifier.fillMaxSize()) }
+                    Spacer(Modifier.width(14.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     RsText(m.title, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
                     m.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2) }

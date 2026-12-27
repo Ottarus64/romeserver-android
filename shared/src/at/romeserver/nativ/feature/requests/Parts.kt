@@ -1,16 +1,10 @@
 package at.romeserver.nativ.feature.requests
 
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import at.romeserver.nativ.design.Status
-import at.romeserver.nativ.design.RsFont
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -35,12 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -168,20 +159,27 @@ fun seasonsText(s: List<Int>): String = when {
 /** Genre: große ruhige Farbkachel nur mit dem Namen (wie Stöbern in der Suche) */
 @Composable
 fun GenreTile(g: SeerrGenre, width: Dp, color: Long = 0xFF3C5A78, onClick: () -> Unit) {
+    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).rsPressable(onClick)) {
+        GenrePic(g, color, Modifier.fillMaxSize())
+        RsText(
+            g.name, Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 23.sp, letterSpacing = 0.2.sp), Color.White,
+            Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp), maxLines = 2,
+        )
+    }
+}
+
+/** Szene aus dem Genre in Graustufen, darüber die Farbe – links kräftig (Schrift lesbar), rechts lässt sie das Bild durch */
+@Composable
+internal fun GenrePic(g: SeerrGenre, color: Long, modifier: Modifier) {
     val tint = Color(color)
     val gray = androidx.compose.runtime.remember { androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) }
-    Box(Modifier.width(width).aspectRatio(16f / 9f).clip(RsShapes.card).background(tint).rsPressable(onClick)) {
-        // Szene aus dem Genre in Graustufen, darüber die Farbe – links kräftig (Schrift lesbar), rechts lässt sie das Bild durch
+    Box(modifier.background(tint)) {
         if (g.bild != null) coil3.compose.AsyncImage(filterQuality = at.romeserver.nativ.design.imageQuality(),
             model = g.bild, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, colorFilter = gray,
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.9f },
         )
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to tint.copy(alpha = 0.96f), 0.55f to tint.copy(alpha = 0.78f), 1f to tint.copy(alpha = 0.42f))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.28f))))
-        RsText(
-            g.name, Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 23.sp, letterSpacing = 0.2.sp), Color.White,
-            Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 14.dp), maxLines = 2,
-        )
     }
 }
 

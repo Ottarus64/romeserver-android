@@ -262,6 +262,10 @@ data class CalEntry(
     val art: String? = null,
     val poster: String? = null,
     val status: String = "",
+    /** Neuerscheinung oder Anfrage: der Titel dahinter, fürs Poster */
+    val item: SeerrItem? = null,
+    /** gehört zu den größten Neuerscheinungen */
+    val top: Boolean = false,
 )
 
 @Immutable

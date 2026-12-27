@@ -1023,7 +1023,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
             val sn = i.parentIndexNumber; val en = i.indexNumber
             CalEntry(
                 id = i.id.toString(), kind = Kind.EPISODE, title = i.seriesName ?: i.name.orEmpty(),
-                sub = listOfNotNull(if (sn != null && en != null) "S$sn:E$en" else null, i.name?.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(folge|episode) \\d+")) }).joinToString(" · "),
+                sub = listOfNotNull(if (sn != null && en != null) "S$sn:E$en" else null, i.name?.takeIf { it.isNotBlank() && !it.matches(Regex("(?i)(folge|episode) \\d+")) && !at.romeserver.nativ.feature.requests.ForYou.strange(it) }).joinToString(" · "),
                 imageUrl = wideImage(api, i, false), date = d, seriesId = i.seriesId?.toString(),
             )
         }

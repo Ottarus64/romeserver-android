@@ -88,7 +88,10 @@ object ForYou {
     private val NON_LATIN = Regex("[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsCyrillic}\\p{IsThai}\\p{IsArabic}\\p{IsDevanagari}]")
 
     /** fern: Originalsprache nicht aus Europa/USA (ab rs-api 0.13.1 bekannt, sonst an der Schrift des Titels erkannt) */
-    internal fun farAway(x: SeerrItem): Boolean = x.sprache?.let { it !in NEAR } ?: (NON_LATIN.containsMatchIn(x.titel) || NON_LATIN.containsMatchIn(x.original.orEmpty()))
+    internal fun farAway(x: SeerrItem): Boolean = strange(x.titel) || x.sprache?.let { it !in NEAR } ?: (NON_LATIN.containsMatchIn(x.titel) || NON_LATIN.containsMatchIn(x.original.orEmpty()))
+
+    /** Schrift, die hier niemand liest – kommt auch bei englischer Originalsprache vor, wenn TMDB keine Übersetzung hat */
+    internal fun strange(t: String) = NON_LATIN.containsMatchIn(t)
 
     /** Anime: japanischer Zeichentrick */
     internal fun isAnime(x: SeerrItem): Boolean = 16 in x.genres && (x.sprache == "ja" || (x.sprache == null && farAway(x)))

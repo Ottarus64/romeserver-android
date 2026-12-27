@@ -34,8 +34,19 @@ abstract class DesktopShots {
             at.romeserver.nativ.design.RsFont.family = at.romeserver.desktop.Fonts.roboto()
             val engine = FakeImageLoaderEngine.Builder().apply {
                 (0 until 40).forEach { i -> intercept("img://$i", fakeImage(palette[i % palette.size], palette[(i + 3) % palette.size]).asImage()) }
+                (logos.sender + logos.studios).forEach { intercept(it.logo!!, fakeLogo(it.name).asImage()) }
             }.default(fakeImage(0xFF333333.toInt(), 0xFF222222.toInt()).asImage()).build()
             SingletonImageLoader.setUnsafe(ImageLoader.Builder(PlatformContext.INSTANCE).components { add(engine) }.build())
+        }
+
+        /** Schriftzug wie die weißen Logos von Studios und Sendern */
+        private fun fakeLogo(text: String): Bitmap {
+            val f = org.jetbrains.skia.Font(org.jetbrains.skia.FontMgr.default.matchFamilyStyle(null, org.jetbrains.skia.FontStyle.BOLD), 60f)
+            val line = org.jetbrains.skia.TextLine.make(text, f)
+            val bmp = Bitmap(); bmp.allocN32Pixels(line.width.toInt() + 8, 76)
+            org.jetbrains.skia.Canvas(bmp).drawTextLine(line, 4f, 58f, org.jetbrains.skia.Paint().apply { color = 0xFFE6E6E6.toInt() })
+            bmp.setImmutable()
+            return bmp
         }
 
         /** Platzhalter-Bild mit sanftem Verlauf (wie am Handy) */

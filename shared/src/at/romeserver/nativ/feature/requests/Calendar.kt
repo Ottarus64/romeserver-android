@@ -52,6 +52,7 @@ import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsShapes
 import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.design.wheel
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.ui.Route
 import kotlinx.coroutines.async
@@ -68,6 +69,17 @@ import java.time.format.DateTimeFormatter
 
 @Immutable
 data class CalendarState(val entries: List<CalEntry> = emptyList(), val loading: Boolean = true, val filter: String = "")
+
+/** Ansichten des Kalenders: das Wichtige nach Tagen – oder alles, was ins Kino bzw. als neue Serie kommt, als Poster */
+internal val CAL_VIEWS = listOf("" to "Alles", "meine" to "Deine Serien", "kino" to "Kino", "neu" to "Neue Serien")
+
+internal fun calView(l: List<CalEntry>, f: String): List<CalEntry> = when (f) {
+    // was einen selbst betrifft, dazu nur die größten Neuerscheinungen – sonst ginge die nächste Folge zwischen Kinostarts unter
+    "" -> l.filter { it.item == null || it.top || it.status.isNotEmpty() }
+    "meine" -> l.filter { it.kind == Kind.EPISODE || (it.art == "serie" && it.status.isNotEmpty()) }
+    "kino" -> l.filter { it.kind != Kind.EPISODE && it.art == "film" }
+    else -> l.filter { it.kind != Kind.EPISODE && it.art == "serie" }
+}
 
 class CalendarViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(CalendarState())
@@ -102,54 +114,56 @@ suspend fun upcomingEntries(graph: AppGraph): List<CalEntry>? = kotlinx.coroutin
             CalEntry(
                 id = "rq${r.id}", kind = Kind.OTHER, title = r.titel, sub = if (r.art == "serie") "Angefragte Serie" + (r.staffeln?.takeIf { it.isNotEmpty() }?.let { " · " + seasonsText(it) } ?: "") else "Angefragter Film",
                 imageUrl = r.hinter ?: r.poster, date = d, tmdb = r.tmdb, art = r.art, poster = r.poster, status = r.status,
+                item = r.tmdb?.let { at.romeserver.nativ.data.SeerrItem(r.art, it, r.titel, r.jahr, r.poster, r.hinter, r.status) },
             )
         }
     }
-    // Neuerscheinungen der nächsten Monate (Kinostarts, neue Serien) – lassen sich gleich vormerken
+    // Neuerscheinungen der nächsten Monate (Kinostarts, neue Serien) – lassen sich gleich vormerken; viele Seiten, weil danach streng gesiebt wird
     val rel = async {
         if (graph.rs.me.value?.dienste?.seerr == false) emptyList()
-        else listOf("kino", "kino&seite=2", "tvbald", "tvbald&seite=2").map { k ->
-            async { runCatching { graph.rs.get<at.romeserver.nativ.data.SeerrList>("/seerr/entdecken?liste=$k") }.getOrNull()?.ergebnisse.orEmpty() }
+        else ((1..8).map { "kino&seite=$it" to "film" } + (1..5).map { "tvbald&seite=$it" to "serie" }).map { (k, art) ->
+            async { runCatching { graph.rs.kept<at.romeserver.nativ.data.SeerrList>("/seerr/entdecken?liste=$k", 12 * 3600_000L) }.getOrNull()?.ergebnisse.orEmpty().map { it.copy(art = art) } }
         }.flatMap { it.await() }
     }
     val today = LocalDate.now()
     val requested = req.await()
     val have = requested.mapNotNull { it.tmdb?.let { t -> it.art + t } }.toSet()
     val releases = relevantReleases(rel.await(), ForYou.cached(graph)?.items.orEmpty())
-        .mapNotNull { x -> releaseEntry(x, today, have) }
+        .mapNotNull { x -> releaseEntry(x, today, have) }.let { l ->
+            // die größten des Jahres stehen auch unter „Alles“ – hier zählt nur, wie gefragt sie sind, nicht der Geschmack
+            val big = listOf("film" to 24, "serie" to 12).flatMap { (a, n) -> l.filter { it.art == a }.sortedByDescending { it.item?.beliebt ?: 0.0 }.take(n) }.map { it.id }.toSet()
+            l.map { if (it.id in big) it.copy(top = true) else it }
+        }
     (eps.await() + requested + releases).filter { !it.date.isBefore(today) }.sortedWith(compareBy({ it.date }, { it.title })).also { upcomingCache = it }
 }
 
 /**
- * Welche Neuerscheinungen in den Kalender gehören: nichts Fernes (Anime, Fernost, Russland …), keine Reality-, Talk-,
- * Nachrichten-, Seifen- oder Kindersendungen, nichts, was kaum jemand beachtet. Der Rest wird nach Bekanntheit und
- * Geschmack (Genres aus „Für dich“) gewertet; es bleiben höchstens 14 Filme und 10 Serien.
+ * Welche Neuerscheinungen in den Kalender gehören, die gefragtesten zuerst: nichts Fernes (Anime, Fernost, Russland …) und
+ * nichts mit fremder Schrift im Titel, keine Reality-, Talk-, Nachrichten-, Seifen- oder Kindersendungen, keine Konzerte,
+ * nichts, was kaum jemand beachtet. Der eigene Geschmack (Genres aus „Für dich“) schiebt nur ein wenig.
  */
 internal fun relevantReleases(all: List<at.romeserver.nativ.data.SeerrItem>, mine: List<at.romeserver.nativ.data.SeerrItem>): List<at.romeserver.nativ.data.SeerrItem> {
-    val skip = setOf(10762, 10763, 10764, 10766, 10767)
     val gw = HashMap<Int, Int>().apply { mine.forEach { x -> x.genres.take(3).forEach { merge(it, 1, Int::plus) } } }
     val gmax = (gw.values.maxOrNull() ?: 1).toDouble()
     val pool = all.distinctBy { it.art + it.tmdb }.filter { x ->
-        !ForYou.farAway(x) && !ForYou.isAnime(x) && x.genres.none { it in skip } && x.beliebt >= (if (x.art == "serie") 8.0 else 5.0) && x.hinter != null
+        !ForYou.farAway(x) && !ForYou.strange(x.titel) && !ForYou.isAnime(x) && x.genres.none { it in ForYou.JUNK || it == 10402 } && x.beliebt >= 2.0 && x.poster != null
     }
     val pmax = pool.maxOfOrNull { it.beliebt }?.takeIf { it > 0 } ?: 1.0
     fun score(x: at.romeserver.nativ.data.SeerrItem): Double {
         val pop = kotlin.math.ln(1 + x.beliebt) / kotlin.math.ln(1 + pmax)
         val taste = if (gw.isEmpty()) 0.0 else x.genres.take(3).maxOfOrNull { (gw[it] ?: 0) / gmax } ?: 0.0
-        return 0.6 * pop + 0.4 * taste
+        return 0.8 * pop + 0.2 * taste
     }
-    val films = pool.filter { it.art == "film" }.sortedByDescending(::score).take(14)
-    val shows = pool.filter { it.art == "serie" }.sortedByDescending(::score).take(10)
-    return films + shows
+    return listOf("film" to 80, "serie" to 40).flatMap { (a, n) -> pool.filter { it.art == a }.sortedByDescending(::score).take(n) }
 }
 
-/** Neuerscheinung als Kalendereintrag: nur mit Termin in den nächsten vier Monaten, nicht schon da oder angefragt */
+/** Neuerscheinung als Kalendereintrag: nur mit Termin im nächsten Jahr, nicht schon da oder angefragt */
 fun releaseEntry(x: at.romeserver.nativ.data.SeerrItem, today: LocalDate, have: Set<String>): CalEntry? {
     val d = x.datum?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return null
-    if (d.isBefore(today) || d.isAfter(today.plusMonths(4)) || x.jf != null || (x.art + x.tmdb) in have || x.poster == null) return null
+    if (d.isBefore(today) || d.isAfter(today.plusMonths(12)) || x.jf != null || (x.art + x.tmdb) in have || x.poster == null) return null
     return CalEntry(
         id = "nr${x.art}${x.tmdb}", kind = Kind.OTHER, title = x.titel, sub = if (x.art == "serie") "Serienstart" else "Kinostart",
-        imageUrl = x.hinter ?: x.poster, date = d, tmdb = x.tmdb, art = x.art, poster = x.poster, status = x.status,
+        imageUrl = x.hinter ?: x.poster, date = d, tmdb = x.tmdb, art = x.art, poster = x.poster, status = x.status, item = x,
     )
 }
 
@@ -157,13 +171,15 @@ fun releaseEntry(x: at.romeserver.nativ.data.SeerrItem, today: LocalDate, have: 
 fun CalendarRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, back: () -> Unit) {
     val vm: CalendarViewModel = viewModel(factory = viewModelFactory { initializer { CalendarViewModel(graph) } })
     val st by vm.state.collectAsStateWithLifecycle()
-    CalendarContent(st, onFilter = vm::filter, back = back, onEntry = { e ->
+    CalendarContent(st, onFilter = vm::filter, back = back, onItem = { openSeerr(it.ref()) }, onEntry = { e ->
         if (e.kind == Kind.EPISODE) open(Route.Episode(e.id, e.sub, e.imageUrl, seriesHint = e.seriesId))
         else e.tmdb?.let { openSeerr(SeerrRef(e.art ?: "film", it, e.title, e.poster, e.imageUrl, e.status)) }
     })
 }
 
 private val DAY = DateTimeFormatter.ofPattern("EEEE, d. MMMM", java.util.Locale.GERMAN)
+private val MONTH_ONLY = DateTimeFormatter.ofPattern("LLLL", java.util.Locale.GERMAN)
+private val SHORT = DateTimeFormatter.ofPattern("EEE, d. MMM", java.util.Locale.GERMAN)
 private val MONTH = DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.GERMAN)
 
 /**
@@ -229,11 +245,11 @@ fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()): String = when (d
 }
 
 @Composable
-fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (CalEntry) -> Unit, back: () -> Unit, today: LocalDate = LocalDate.now()) {
+fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (CalEntry) -> Unit, back: () -> Unit, today: LocalDate = LocalDate.now(), onItem: (at.romeserver.nativ.data.SeerrItem) -> Unit = {}) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val shown = st.entries.filter { st.filter.isEmpty() || (st.filter == "serie") == (it.kind == Kind.EPISODE || it.art == "serie") }
+    val shown = remember(st.entries, st.filter) { calView(st.entries, st.filter) }
     val days = shown.groupBy { it.date }
     // Platz jedes Tages in der Liste (Kopf = 0) – ein Tipp auf einen Tag im Monat springt dorthin
     val wide = Rs.layout.wide
@@ -245,7 +261,7 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     var month by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
     val filters: @Composable (Modifier) -> Unit = { m ->
         Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("" to "Alles", "serie" to "Serien", "film" to "Filme").forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
+            CAL_VIEWS.forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
         }
     }
     val grid: @Composable (Modifier) -> Unit = { m ->
@@ -273,15 +289,18 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
             }
         }
     }
+    if (st.filter == "kino" || st.filter == "neu") {
+        ReleaseWall(shown, st.loading, today, filters, onItem, back)
+        return
+    }
     // breit: links der Monat (bleibt stehen), rechts die Termine zum Scrollen
     if (wide) {
         val pad = Rs.layout.pad
         Column(Modifier.fillMaxSize().padding(top = top + 16.dp)) {
-            Box(Modifier.padding(horizontal = pad)) { PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back) }
+            Column(Modifier.padding(horizontal = pad)) { PageHead("Kalender", null, back); filters(Modifier.padding(top = 16.dp)) }
             Row(Modifier.padding(top = 18.dp).fillMaxSize()) {
                 Column(Modifier.padding(start = pad).width(if (full > 1300.dp) 480.dp else 380.dp)) {
-                    filters(Modifier)
-                    grid(Modifier.padding(top = 16.dp))
+                    grid(Modifier.padding(top = 4.dp))
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxSize(), state = list, contentPadding = PaddingValues(start = 25.dp, end = pad - 15.dp, bottom = bottom + 24.dp)) {
                     // Platzhalter statt des Kopfs, damit die Zählung der Tage dieselbe bleibt
@@ -295,12 +314,39 @@ fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (Cal
     LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
         item(key = "head") {
             Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead("Kalender", "Neue Folgen, Angefragtes und Neuerscheinungen", back)
+                PageHead("Kalender", null, back)
                 filters(Modifier.padding(top = 16.dp, bottom = 6.dp))
                 grid(Modifier.padding(top = 12.dp, bottom = 4.dp))
             }
         }
         entries()
+    }
+}
+
+/** alles, was kommt, als Poster nach Monaten; unter jedem Titel der Tag */
+@Composable
+private fun ReleaseWall(l: List<CalEntry>, loading: Boolean, today: LocalDate, filters: @Composable (Modifier) -> Unit, onItem: (at.romeserver.nativ.data.SeerrItem) -> Unit, back: () -> Unit) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val side = at.romeserver.nativ.design.gridPad(15.dp)
+    val full: androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> androidx.compose.foundation.lazy.grid.GridItemSpan = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }
+    val months = remember(l) { l.filter { it.item != null }.distinctBy { it.art + it.tmdb }.groupBy { java.time.YearMonth.from(it.date) }.toSortedMap() }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)), state = grid, modifier = Modifier.fillMaxSize().wheel(grid),
+        contentPadding = PaddingValues(start = side, end = side, top = top + 16.dp, bottom = bottom + 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(18.dp)),
+    ) {
+        item(key = "head", span = full) { Column { PageHead("Kalender", null, back); filters(Modifier.padding(top = 16.dp)) } }
+        if (loading && l.isEmpty()) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
+        else if (l.isEmpty()) item(key = "empty", span = full) { EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.") }
+        months.forEach { (m, xs) ->
+            item(key = "m$m", span = full) { RsText(m.format(if (m.year == today.year) MONTH_ONLY else MONTH), Rs.type.sectionTitle.copy(fontSize = 21.sp), Rs.colors.text, Modifier.padding(top = 10.dp)) }
+            items(xs.size, key = { xs[it].id }) { i ->
+                val e = xs[i]
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(e.item!!, maxWidth, note = when (e.date) { today -> "Heute"; today.plusDays(1) -> "Morgen"; else -> e.date.format(SHORT) }) { onItem(e.item) } }
+            }
+        }
     }
 }
 

@@ -95,8 +95,15 @@ class ScreensTest {
         val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
         val engine = FakeImageLoaderEngine.Builder().apply {
             (0 until 40).forEach { i -> intercept("img://$i", fakeImage(palette[i % palette.size], palette[(i + 3) % palette.size]).asImage()) }
+            (logos.sender + logos.studios).forEach { intercept(it.logo!!, fakeLogo(it.name).asImage()) }
         }.default(fakeImage(0xFF333333.toInt(), 0xFF222222.toInt()).asImage()).build()
         SingletonImageLoader.setUnsafe(ImageLoader.Builder(ctx).components { add(engine) }.build())
+    }
+
+    /** Schriftzug wie die weißen Logos von Studios und Sendern */
+    private fun fakeLogo(text: String): Bitmap {
+        val p = Paint().apply { textSize = 60f; isFakeBoldText = true; color = 0xFFE6E6E6.toInt(); isAntiAlias = true }
+        return Bitmap.createBitmap(p.measureText(text).toInt() + 8, 76, Bitmap.Config.ARGB_8888).also { Canvas(it).drawText(text, 4f, 58f, p) }
     }
 
     /** Platzhalter-Bild mit sanftem Verlauf (sieht auf dem Foto eher nach Poster aus als eine flache Fläche) */
@@ -438,7 +445,7 @@ class ScreensTest {
 
     // Stöbern auf eigenen Seiten
     @Test fun best() = shot("83-bestbewertet") { at.romeserver.nativ.feature.requests.BestContent(bestState, {}, {}, {}) }
-    @Test fun browseGenres() = shot("83b-genres") { at.romeserver.nativ.feature.requests.BrowseContent(browseGenres, null, "gf", { _, _ -> }, {}) }
+    @Test fun browseGenres() = shot("83b-genres") { at.romeserver.nativ.feature.requests.GenresContent(browseGenres, { _, _ -> }, {}) }
 
     @Test fun requestsDown() = shot("43-anfragen-nicht-erreichbar") {
         requestsPage(at.romeserver.nativ.feature.requests.RequestsState(down = true))
@@ -459,13 +466,14 @@ class ScreensTest {
         )
     }
 
-    @Test fun myRequests() = shot("45-anfragen-alle") {
-        at.romeserver.nativ.feature.requests.MyRequestsContent(
-            at.romeserver.nativ.feature.requests.MyRequestsState(items = reqs, page = 1, pages = 1, loading = false,
-                res = at.romeserver.nativ.data.RsRequests(reqs, 1, 4, alle = true, entscheiden = true, zahl = at.romeserver.nativ.data.RsZahl(4, 1, 2, 1))),
-            {}, {}, {}, { _, _ -> }, {},
-        )
+    @Test fun way() = shot("45-unterwegs") { at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {}) }
+
+    /** ohne Rechte auf Downloads, eigene Anfragen */
+    @Test fun wayPlain() = shot("45b-unterwegs-einfach") {
+        at.romeserver.nativ.feature.requests.WayContent(at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe.copy(admin = false, rechte = at.romeserver.nativ.data.RsRechte("aus"))), wayR.copy(manage = false, doneOpen = false), {})
     }
+
+    @Test fun wayEmpty() = shot("45c-unterwegs-nichts") { at.romeserver.nativ.feature.requests.WayContent(wayD.copy(d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0)), at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}) }
 
 
 
@@ -528,19 +536,15 @@ class ScreensTest {
     }
 
 
-    @Test fun downloads() = shot("48-downloads") {
-        at.romeserver.nativ.feature.requests.DownloadsContent(
-            at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl, histOpen = true),
-            {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-        )
+    @Test fun wayMenu() = shot("48-unterwegs-menue") {
+        at.romeserver.nativ.feature.requests.WayContent(wayD, wayR, {})
+        at.romeserver.nativ.design.CardMenuSheet(at.romeserver.nativ.feature.requests.wayMenu(at.romeserver.nativ.feature.requests.way(wayR.open, wayR.done, wayD.d, true, true).first { it.title == "Sinners" }, true, true, {}, {}, { _, _ -> }, { _, _ -> }, {})) {}
     }
 
-    @Test fun downloadsAdd() = shot("49-downloads-nzb") {
-        at.romeserver.nativ.feature.requests.DownloadsContent(
-            at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0), addOpen = true, kat = "filme",
-                uploads = listOf(at.romeserver.nativ.feature.requests.Upload(1, "Sinners.2025.2160p.nzb", "ok"), at.romeserver.nativ.feature.requests.Upload(2, "kaputt.nzb", "fehler", "Das ist keine NZB-Datei"))),
-            {}, { _, _ -> }, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-        )
+    @Test fun wayAdd() = shot("49-unterwegs-nzb") {
+        val st = at.romeserver.nativ.feature.requests.DownloadsState(me = rsMe, d = dl.copy(eintraege = emptyList(), verlauf = emptyList(), tempo = 0), addOpen = true, kat = "filme",
+            uploads = listOf(at.romeserver.nativ.feature.requests.Upload(1, "Sinners.2025.2160p.nzb", "ok"), at.romeserver.nativ.feature.requests.Upload(2, "kaputt.nzb", "fehler", "Das ist keine NZB-Datei")))
+        at.romeserver.nativ.feature.requests.WayContent(st, at.romeserver.nativ.feature.requests.WayRequests(loaded = true), {}, add = { at.romeserver.nativ.feature.requests.AddPanel(st, listOf("filme", "serien"), {}, {}, {}, {}, {}) })
     }
 
     @Test fun rights() = shot("50-rechte") {
@@ -556,19 +560,8 @@ class ScreensTest {
         )
     }
 
-    @Test fun calendar() = shot("51-kalender") {
-        val t = java.time.LocalDate.of(2026, 12, 14)
-        at.romeserver.nativ.feature.requests.CalendarContent(
-            at.romeserver.nativ.feature.requests.CalendarState(listOf(
-                at.romeserver.nativ.data.CalEntry("e1", Kind.EPISODE, "Severance", "S3:E1 · Hallo, Ms. Cobel", "img://24", t),
-                at.romeserver.nativ.data.CalEntry("e2", Kind.EPISODE, "The Bear", "S4:E5", "img://23", t.plusDays(1)),
-                at.romeserver.nativ.data.CalEntry("r1", Kind.OTHER, "Dune: Part Three", "Angefragter Film", "img://20", t.plusDays(4), tmdb = 9, art = "film", status = "demnaechst"),
-                at.romeserver.nativ.data.CalEntry("e3", Kind.EPISODE, "Andor", "S2:E9 · Welcome to the Rebellion", "img://22", t.plusDays(4)),
-                at.romeserver.nativ.data.CalEntry("nr1", Kind.OTHER, "Avatar: Fire and Ash", "Kinostart", "img://21", t.plusDays(5), tmdb = 11, art = "film"),
-            ), loading = false),
-            {}, {}, {}, today = t,
-        )
-    }
+    @Test fun calendar() = shot("51-kalender") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay) }
+    @Test fun calendarCinema() = shot("51b-kalender-kino") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false, filter = "kino"), {}, {}, {}, today = calDay) }
 
 
     @Test fun searchRecent() = shot("52-suche") {

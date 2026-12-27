@@ -84,13 +84,13 @@ import at.romeserver.nativ.ui.BarSpace
 @Composable
 internal fun RequestsPage(
     st: RequestsState,
-    onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit, onRequest: (RsRequest) -> Unit, onList: (String, String) -> Unit,
-    onAllRequests: () -> Unit, onDownloads: () -> Unit, onCalendar: () -> Unit, onRetry: () -> Unit,
+    onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit, onRequest: (RsRequest) -> Unit,
+    onWay: () -> Unit, onCalendar: () -> Unit, onRetry: () -> Unit,
     onRank: (String) -> Unit, onArrived: (RsRequest) -> Unit, onDismiss: (RsRequest) -> Unit,
-    onGap: (SeerrItem) -> Unit, onTaste: () -> Unit, onBest: () -> Unit, onBrowse: (String) -> Unit,
+    onGap: (SeerrItem) -> Unit, onTaste: () -> Unit, onBrowse: (at.romeserver.nativ.ui.Route) -> Unit,
 ) {
     val me = st.me
-    val dlOk = me != null && me.rechte.downloads != "aus" && (me.dienste.sab || me.dienste.sonarr || me.dienste.radarr)
+    val dlOk = me.seesDownloads()
     val seerrOn = me?.dienste?.seerr != false && !st.down
     val screenH = at.romeserver.nativ.platform.screenDp().height
     val wide = Rs.layout.wide
@@ -124,14 +124,17 @@ internal fun RequestsPage(
                         label = { s -> st.whys[s.id] ?: st.pickWhy?.takeIf { s.id == st.pick?.spotId() } },
                     )
                 }
-                if (wide && dlOk) GlassPill(Icons.Rounded.Download, "Downloads", st.activeDownloads, Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp), onDownloads)
+                if (wide) Row(Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = pad + 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GlassPill(Icons.Rounded.CalendarMonth, "Kalender", onClick = onCalendar)
+                    GlassPill(Icons.Rounded.Download, WAY, st.activeDownloads, onClick = onWay)
+                }
             }
         } else if (!wide) item(key = "top") { Spacer(Modifier.height(top + 84.dp)) }
         else item(key = "top") {
             Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 22.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Anfragen", Rs.type.pageTitle, Rs.colors.text, Modifier.weight(1f))
                 GlassPill(Icons.Rounded.CalendarMonth, "Kalender", onClick = onCalendar)
-                if (dlOk) GlassPill(Icons.Rounded.Download, "Downloads", st.activeDownloads, Modifier.padding(start = 10.dp), onDownloads)
+                if (dlOk) GlassPill(Icons.Rounded.Download, WAY, st.activeDownloads, Modifier.padding(start = 10.dp), onWay)
             }
         }
         if (st.down) item(key = "down") {
@@ -140,7 +143,7 @@ internal fun RequestsPage(
                 action = "Erneut versuchen", onAction = onRetry,
             )
         } else if (me != null && !me.dienste.seerr) item(key = "noseerr") {
-            EmptyNote(icon = Icons.Rounded.LinkOff, title = "Seerr ist nicht eingerichtet", text = "Auf diesem Server gibt es keine Anfragen." + if (dlOk) " Downloads findest du oben." else "")
+            EmptyNote(icon = Icons.Rounded.LinkOff, title = "Seerr ist nicht eingerichtet", text = "Auf diesem Server gibt es keine Anfragen." + if (dlOk) " Downloads findest du oben unter „$WAY“." else "")
         }
         if (!seerrOn) return@LazyColumn
         if (rq != null && !rq.verknuepft) item(key = "note") {
@@ -149,10 +152,10 @@ internal fun RequestsPage(
             }
         }
         // die eigenen Anfragen: Angekommenes zuerst, dann was noch unterwegs ist
-        if (rq == null) item(key = "req") { Underway(null, st, onAllRequests, {}, {}) }
+        if (rq == null) item(key = "req") { Underway(null, st, onWay, {}, {}) }
         else if (way.isNotEmpty()) item(key = "req") {
             val new = remember(st.arrived) { st.arrived.map { it.id }.toSet() }
-            Underway(way, st, onAllRequests, { r -> if (r.id in new) onArrived(r) else onRequest(r) }, onDismiss)
+            Underway(way, st, onWay, { r -> if (r.id in new) onArrived(r) else onRequest(r) }, onDismiss)
         }
         if (parts.fy.isNotEmpty()) item(key = "fy") {
             WideShelf("Für dich", parts.fy, key = { it.spotId() }, arrowY = pw * 0.75f, caption = "Aus allem, was du gern schaust", onAll = onTaste, allLabel = if (wide) "Geschmack anpassen" else "Anpassen") { _, x -> SeerrCard(x, pw, note = x.line()) { onItem(x) } }
@@ -170,18 +173,10 @@ internal fun RequestsPage(
             WideShelf("Fehlt in deiner Sammlung", parts.gaps, key = { it.item.spotId() }, arrowY = pw * 0.75f, caption = if (wide) "Neue Staffeln und fehlende Teile" else null) { _, g -> SeerrCard(g.item.copy(status = ""), pw, note = g.note) { onGap(g.item) } }
         }
         item(key = "stoebern") {
-            Tiles(buildList {
-                add(Tile("Bestbewertet", "Filme und Serien", onBest))
-                add(Tile("Genres", "Von Action bis Western") { onBrowse("gf") })
-                add(Tile("Studios und Sender", "A24, HBO, Netflix …") { onBrowse("st") })
-                add(Tile("Bald im Kino", "Was demnächst kommt") { onList("kino", "Bald im Kino") })
-                add(Tile("Kalender", "Folgen und Termine", onCalendar))
-                // sonst führt „Alle“ bei „Unterwegs“ dorthin
-                if (rq != null && way.isEmpty()) add(Tile(if (rq.alle) "Alle Anfragen" else "Deine Anfragen", "Gerade nichts unterwegs", onAllRequests))
-            })
+            BrowseTiles(remember(st.best, st.genres, st.sender) { BrowseArt(st.best, st.genres, st.sender) }, onBrowse)
         }
     }
-    if (!wide) PhoneHead(list, top, seerrOn, st.activeDownloads, onCalendar, if (dlOk) onDownloads else null)
+    if (!wide) PhoneHead(list, top, seerrOn, st.activeDownloads, onCalendar, if (dlOk || seerrOn) onWay else null)
     }
 }
 
@@ -233,7 +228,7 @@ private fun Underway(l: List<RsRequest>?, st: RequestsState, onAll: () -> Unit, 
     val cols = if (wide) ((inner + gap) / (330.dp + gap)).toInt().coerceIn(2, 4) else 1
     val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
     Column(Modifier.fillMaxWidth().padding(bottom = 38.dp)) {
-        ChapterHeader("Unterwegs", onAll = onAll, allLabel = if (wide) "Alle Anfragen" else "Alle")
+        ChapterHeader(WAY, onAll = onAll)
         val n = if (wide) cols else 2
         if (wide) Row(Modifier.padding(horizontal = Rs.layout.pad), horizontalArrangement = Arrangement.spacedBy(gap)) {
             if (l == null) repeat(n) { UnderwayGhost(w) } else l.take(n).forEach { r -> UnderwayRow(r, w, st, { onDismiss(r) }) { onOpen(r) } }
@@ -348,38 +343,9 @@ private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onAdd: () -> Unit, onCl
     if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
 }
 
-private class Tile(val title: String, val sub: String, val go: () -> Unit)
-
-/** Stöbern: ruhige Kacheln, jede führt auf ihre eigene Seite */
+/** Kopf am Handy, wie auf der Startseite: Zeichen links, Kalender und Unterwegs rechts; beim Scrollen kommt ein Verlauf dahinter */
 @Composable
-private fun Tiles(l: List<Tile>) {
-    val wide = Rs.layout.wide
-    val gap = if (wide) 14.dp else 12.dp
-    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
-    // alle in eine Zeile, wenn sie passen; sonst gleichmäßig auf zwei oder drei
-    val room = ((inner + gap) / ((if (wide) 200.dp else 150.dp) + gap)).toInt().coerceAtLeast(2)
-    val cols = if (room >= l.size) l.size else (room downTo 2).firstOrNull { l.size % it == 0 } ?: minOf(room, 3)
-    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        ChapterHeader("Stöbern")
-        Column(Modifier.padding(horizontal = Rs.layout.pad), verticalArrangement = Arrangement.spacedBy(gap)) {
-            l.chunked(cols).forEach { r ->
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    r.forEach { t ->
-                        Column(Modifier.width(w).clip(RsShapes.card).background(Rs.colors.surface).rsPressable(t.go).padding(horizontal = if (wide) 20.dp else 15.dp, vertical = if (wide) 18.dp else 14.dp)) {
-                            RsText(t.title, Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), Rs.colors.text, maxLines = 1)
-                            RsText(t.sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), Rs.colors.textDim, Modifier.padding(top = 1.dp), maxLines = 1)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Kopf am Handy, wie auf der Startseite: Zeichen links, Kalender und Downloads rechts; beim Scrollen kommt ein Verlauf dahinter */
-@Composable
-private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top: Dp, hero: Boolean, active: Int, onCalendar: () -> Unit, onDownloads: (() -> Unit)?) {
+private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top: Dp, hero: Boolean, active: Int, onCalendar: () -> Unit, onWay: (() -> Unit)?) {
     val c = Rs.colors
     // erst, wenn das Bild fast weg ist: darüber stehen die Kreise auf dem Bild gut genug
     val edge = with(LocalDensity.current) { (if (hero) 260.dp else 12.dp).toPx() }
@@ -397,8 +363,8 @@ private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top:
         if (!hero) RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text, Modifier.padding(start = 12.dp).graphicsLayer { alpha = 1f - a })
         Spacer(Modifier.weight(1f))
         HeaderCircle(onClick = onCalendar) { Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = Color.White, modifier = Modifier.size(21.dp)) }
-        if (onDownloads != null) Box(Modifier.padding(start = 10.dp)) {
-            HeaderCircle(onClick = onDownloads) { Icon(Icons.Rounded.Download, "Downloads", tint = Color.White, modifier = Modifier.size(22.dp)) }
+        if (onWay != null) Box(Modifier.padding(start = 10.dp)) {
+            HeaderCircle(onClick = onWay) { Icon(Icons.Rounded.Download, WAY, tint = Color.White, modifier = Modifier.size(22.dp)) }
             if (active > 0) Box(Modifier.align(Alignment.TopEnd).size(18.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
                 RsText(active.coerceAtMost(9).toString(), Rs.type.cardSub.copy(fontSize = 10.5.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold), c.onAccent)
             }

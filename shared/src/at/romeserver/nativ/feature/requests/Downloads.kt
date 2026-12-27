@@ -2,32 +2,20 @@ package at.romeserver.nativ.feature.requests
 
 import at.romeserver.nativ.design.Status
 import at.romeserver.nativ.design.RsFont
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,24 +34,14 @@ import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.ManageAccounts
-import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,27 +49,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import at.romeserver.nativ.AppGraph
-import at.romeserver.nativ.data.DlEntry
 import at.romeserver.nativ.data.RsAnfrageRechte
 import at.romeserver.nativ.data.RsDownloads
 import at.romeserver.nativ.data.RsMe
@@ -99,14 +69,11 @@ import at.romeserver.nativ.data.RsOk
 import at.romeserver.nativ.data.RsPerson
 import at.romeserver.nativ.data.RsRechte
 import at.romeserver.nativ.data.RsRights
-import at.romeserver.nativ.data.dlStateText
 import at.romeserver.nativ.design.Rs
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsShapes
 import at.romeserver.nativ.design.RsText
 import at.romeserver.nativ.design.rsPressable
-import at.romeserver.nativ.ui.Route
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -114,10 +81,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /*
- * Downloads (wie in der bisherigen App): echter Fortschritt aus SABnzbd, dazu was Sonarr/Radarr gerade übernehmen.
- * Oben Tempo, Restzeit, Zahl der Downloads und freier Platz; Werkzeuge: alle pausieren/fortsetzen, NZB hinzufügen
- * (Datei oder Link – jede Datei geht sofort hoch), wer was darf (Admin). Einträge bleiben stehen und werden nur
- * aktualisiert – kein Flackern beim Nachladen. Was man darf, entscheidet der Vermittler.
+ * Downloads vom Server: Stand aus SABnzbd, Sonarr und Radarr, NZB hinzufügen (Datei oder Link – jede Datei geht sofort hoch)
+ * und wer was darf (Admin). Gezeigt wird alles auf der gemeinsamen Seite (siehe Way.kt).
  */
 
 @Immutable
@@ -129,8 +94,6 @@ data class DownloadsState(
     val d: RsDownloads? = null,
     val err: String? = null,
     val busy: Set<String> = emptySet(),
-    val confirm: String? = null,
-    val histOpen: Boolean = false,
     val addOpen: Boolean = false,
     val link: String = "",
     val kat: String = "",
@@ -159,10 +122,7 @@ class DownloadsViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     fun act(id: String, was: String) {
-        if (was == "loeschen" || was == "entfernen") {
-            if (_state.value.confirm != id) { _state.value = _state.value.copy(confirm = id); return }
-        }
-        _state.value = _state.value.copy(busy = _state.value.busy + id, confirm = null)
+        _state.value = _state.value.copy(busy = _state.value.busy + id)
         viewModelScope.launch {
             runCatching { graph.rs.send<RsOk>("POST", "/aktion", mapOf("was" to was, "id" to id)) }
                 .onFailure { e -> _state.value = _state.value.copy(flash = e.message) }
@@ -171,8 +131,6 @@ class DownloadsViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun cancelConfirm() { _state.value = _state.value.copy(confirm = null) }
-    fun toggleHist() { _state.value = _state.value.copy(histOpen = !_state.value.histOpen) }
     fun toggleAdd() { _state.value = _state.value.copy(addOpen = !_state.value.addOpen) }
     fun setLink(v: String) { _state.value = _state.value.copy(link = v) }
     fun setKat(v: String) { _state.value = _state.value.copy(kat = if (_state.value.kat == v) "" else v) }
@@ -218,29 +176,6 @@ class DownloadsViewModel(private val graph: AppGraph) : ViewModel() {
     fun clearUploads() { _state.value = _state.value.copy(uploads = _state.value.uploads.filter { it.state == "laedt" }) }
 }
 
-@Composable
-fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
-    val vm: DownloadsViewModel = viewModel(factory = viewModelFactory { initializer { DownloadsViewModel(graph) } })
-    val st by vm.state.collectAsStateWithLifecycle()
-    val platform = at.romeserver.nativ.platform.LocalPlatform.current
-    val owner = LocalLifecycleOwner.current
-    // nachsehen, solange die Seite im Vordergrund ist
-    LaunchedEffect(owner) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) { vm.poll(); delay(vm.interval()) }
-        }
-    }
-    LaunchedEffect(st.flash) { if (st.flash != null) { delay(3500); vm.clearFlash() } }
-    val pick = at.romeserver.nativ.platform.LocalPlatformUi.current.rememberFilePicker { files -> if (files.isNotEmpty()) vm.upload(files) }
-    DownloadsContent(
-        st, back = back,
-        onAct = vm::act, onCancel = vm::cancelConfirm, onHist = vm::toggleHist, onAdd = vm::toggleAdd,
-        onPick = { pick() }, onLink = vm::setLink, onAddLinks = vm::addLinks, onKat = vm::setKat, onClearUploads = vm::clearUploads,
-        onRights = { open(Route.Rights) },
-        onOpenLink = { u -> platform.openUrl(u) },
-    )
-}
-
 fun sizeText(b: Long): String = when {
     b >= 1_000_000_000_000L -> String.format(java.util.Locale.GERMAN, "%.1f TB", b / 1e12)
     b >= 1_000_000_000L -> String.format(java.util.Locale.GERMAN, "%.1f GB", b / 1e9)
@@ -257,228 +192,10 @@ fun etaText(s: Long): String = when {
     else -> "noch ${s / 86400} Tage"
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun DownloadsContent(
-    st: DownloadsState,
-    back: () -> Unit,
-    onAct: (String, String) -> Unit,
-    onCancel: () -> Unit,
-    onHist: () -> Unit,
-    onAdd: () -> Unit,
-    onPick: () -> Unit,
-    onLink: (String) -> Unit,
-    onAddLinks: () -> Unit,
-    onKat: (String) -> Unit,
-    onClearUploads: () -> Unit,
-    onRights: () -> Unit,
-    onOpenLink: (String) -> Unit,
-) {
-    val c = Rs.colors
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val d = st.d
-    val me = st.me
-    val darf = d?.darf
-    val active = d?.eintraege.orEmpty().filter { it.zustand == "laedt" || it.zustand == "wartet" }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
-        item(key = "head") {
-            Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead("Downloads", null, back) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // „Alle pausieren“ nur, wenn auch wirklich etwas läuft; „Fortsetzen“, solange pausiert ist
-                        if (darf?.alleSteuern == true && (d.pausiert || active.isNotEmpty())) {
-                            ToolPill(if (d.pausiert) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, null) { onAct("*", if (d.pausiert) "weiter" else "pause") }
-                        }
-                        if (me?.admin == true) ToolPill(Icons.Rounded.ManageAccounts, null, onClick = onRights)
-                        if (darf?.nzb == true) ToolPill(Icons.Rounded.Add, "NZB", primary = !st.addOpen, onClick = onAdd)
-                    }
-                }
-                // Zusammenfassung
-                if (d != null) {
-                    val left = active.sumOf { it.rest }
-                    val etaMax = active.maxOfOrNull { it.eta ?: 0 }?.takeIf { it > 0 } ?: if (left > 0 && d.tempo > 0) left / d.tempo else 0
-                    FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when {
-                            d.pausiert -> SumChip("Pausiert", Status.warn)
-                            d.tempo > 0 -> SumChip(speedText(d.tempo), c.accentText, live = true)
-                            active.isNotEmpty() -> SumChip("Wartet", null)
-                        }
-                        if (active.isNotEmpty() && etaMax > 0 && !d.pausiert) SumChip(etaText(etaMax).replaceFirstChar { it.uppercase() }, null)
-                        if (active.isNotEmpty()) SumChip("${active.size} ${if (active.size == 1) "Download" else "Downloads"}" + (if (left > 0) " · ${sizeText(left)}" else ""), null)
-                        if (d.frei != null && me?.admin == true) SumChip("${sizeText(d.frei)} frei", null)
-                    }
-                }
-                val msg = st.flash ?: st.err ?: d?.fehler?.takeIf { it.isNotEmpty() }?.let { it.joinToString(" und ") + " antwortet gerade nicht." }
-                if (msg != null) {
-                    Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CloudOff, null, tint = c.textDim, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        RsText(msg, Rs.type.body.copy(fontSize = 14.sp), c.textDim, maxLines = 3)
-                    }
-                }
-                AnimatedVisibility(st.addOpen && darf?.nzb == true, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(150))) {
-                    AddPanel(st, me?.kategorien.orEmpty(), onPick, onLink, onAddLinks, onKat, onClearUploads)
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-        }
-        if (d == null) {
-            if (st.err != null) item(key = "err") { EmptyNote(title = "Downloads sind gerade nicht erreichbar", text = st.err) }
-            else items(3, key = { "sk$it" }) { Box(Modifier.padding(horizontal = 15.dp, vertical = 6.dp).fillMaxWidth().height(110.dp).clip(RsShapes.card).background(c.surface)) }
-        } else if (d.eintraege.isEmpty()) {
-            item(key = "empty") {
-                EmptyNote(icon = Icons.Rounded.CloudDone, title = "Gerade wird nichts geladen", text = if (darf?.nzb == true) "Mit „NZB“ fügst du selbst etwas hinzu." else "Neue Downloads erscheinen hier automatisch.")
-            }
-        } else {
-            items(d.eintraege.distinctBy { it.id }, key = { it.id }) { x ->
-                DlItem(x, steuern = darf?.steuern == true, busy = x.id in st.busy, confirm = st.confirm == x.id, onAct = { onAct(x.id, it) }, onCancel = onCancel, onLink = onOpenLink)
-            }
-        }
-        // Verlauf: zuletzt fertig (einklappbar)
-        val hist = d?.verlauf.orEmpty()
-        if (hist.isNotEmpty()) {
-            item(key = "hh") {
-                Row(
-                    Modifier.padding(horizontal = 15.dp).padding(top = 18.dp).fillMaxWidth().clip(RsShapes.card).rsPressable(onHist).padding(vertical = 10.dp, horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RsText("Zuletzt fertig", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
-                    Spacer(Modifier.width(8.dp))
-                    RsText(hist.size.toString(), Rs.type.body, c.textDim, Modifier.weight(1f))
-                    val rot by animateFloatAsState(if (st.histOpen) 180f else 0f, tween(220), label = "pfeil")
-                    Icon(Icons.Rounded.ExpandMore, null, tint = c.textDim, modifier = Modifier.graphicsLayer { rotationZ = rot })
-                }
-            }
-            if (st.histOpen) items(hist.distinctBy { it.id }, key = { "h" + it.id }) { x -> HistRow(x, steuern = darf?.steuern == true, confirm = st.confirm == x.id, onRemove = { onAct(x.id, "entfernen") }) }
-        }
-    }
-}
-
-@Composable
-private fun SumChip(text: String, color: Color?, live: Boolean = false) {
-    val c = Rs.colors
-    Row(Modifier.height(30.dp).clip(RoundedCornerShape(15.dp)).background(c.surface).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (live) {
-            val t = rememberInfiniteTransition(label = "live")
-            val a by t.animateFloat(0.35f, 1f, infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "a")
-            Box(Modifier.size(7.dp).graphicsLayer { alpha = a }.clip(CircleShape).background(color ?: c.accentText))
-            Spacer(Modifier.width(7.dp))
-        }
-        RsText(text, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), color ?: c.text)
-    }
-}
-
-@Composable
-private fun DlItem(x: DlEntry, steuern: Boolean, busy: Boolean, confirm: Boolean, onAct: (String) -> Unit, onCancel: () -> Unit, onLink: (String) -> Unit) {
-    val c = Rs.colors
-    val col = stateColor(x.zustand, c.accentText)
-    val pct = x.prozent.toFloat().coerceIn(0f, 100f)
-    Column(
-        Modifier.padding(horizontal = 15.dp, vertical = 6.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).animateContentSize(tween(200))
-            .graphicsLayer { alpha = if (busy) 0.6f else 1f }.padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(46.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
-                if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
-                else Icon(when (x.art) { "film" -> Icons.Rounded.Movie; "serie" -> Icons.Rounded.Tv; else -> Icons.Rounded.Description }, null, tint = c.textDim, modifier = Modifier.size(20.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                RsText(x.titel, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
-                val sub = at.romeserver.nativ.data.folgenCode(x.unter).ifBlank { if (x.art != "datei") x.datei else "" }
-                if (sub.isNotBlank()) RsText(sub, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 1.dp))
-            }
-            // Bedienung: pausieren/fortsetzen, nach vorne, löschen (mit Nachfrage)
-            if (steuern && x.quelle == "sab" && x.zustand in setOf("laedt", "wartet", "pausiert")) {
-                if (!confirm) {
-                    IconBtn(if (x.zustand == "pausiert") Icons.Rounded.PlayArrow else Icons.Rounded.Pause, if (x.zustand == "pausiert") "Fortsetzen" else "Pausieren") { onAct(if (x.zustand == "pausiert") "weiter" else "pause") }
-                    if (x.zustand == "wartet") IconBtn(Icons.Rounded.VerticalAlignTop, "Als Nächstes laden") { onAct("oben") }
-                }
-                IconBtn(Icons.Rounded.Close, "Löschen", tint = if (confirm) Status.bad else null) { onAct("loeschen") }
-            }
-            x.link?.let { l -> IconBtn(Icons.Rounded.FolderOpen, "In Sonarr/Radarr öffnen") { onLink(l) } }
-        }
-        if (confirm) {
-            Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                RsText("Download und Dateien löschen?", Rs.type.body.copy(fontSize = 14.sp), c.text, Modifier.weight(1f))
-                SmallButton("Abbrechen", onClick = onCancel)
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(Status.badFill).rsPressable { onAct("loeschen") }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    RsText("Löschen", Rs.type.button.copy(fontSize = 14.sp), Color.White)
-                }
-            }
-        }
-        // Fortschritt: unbestimmt, solange geprüft, entpackt oder übernommen wird
-        val indet = x.zustand in setOf("entpackt", "prueft", "importiert")
-        Bar(pct / 100f, col, indet, Modifier.padding(top = 12.dp))
-        Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            RsText(dlStateText(x.zustand), Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), col)
-            val n = buildList {
-                if (x.zustand in setOf("laedt", "wartet", "pausiert")) {
-                    add("${pct.toInt()} %")
-                    if (x.groesse > 0) add(if (x.groesse - x.rest > 1_000_000) "${sizeText(x.groesse - x.rest)} von ${sizeText(x.groesse)}" else sizeText(x.groesse))
-                    if (x.zustand != "pausiert") x.eta?.takeIf { it > 0 }?.let { add(etaText(it)) }
-                } else if (x.groesse > 0) add(sizeText(x.groesse))
-            }.joinToString(" · ")
-            if (n.isNotEmpty()) RsText(n, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(start = 10.dp))
-        }
-        x.meldung?.takeIf { it.isNotBlank() && (x.zustand == "haengt" || x.zustand == "fehler") }?.let {
-            RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), Status.warn, Modifier.padding(top = 6.dp), maxLines = 3)
-        }
-    }
-}
-
-/** Fortschrittsbalken; unbestimmt: ein ruhiger Schimmer läuft durch */
-@Composable
-private fun Bar(f: Float, col: Color, indet: Boolean, modifier: Modifier) {
-    val anim by animateFloatAsState(f, tween(600), label = "bar")
-    val t = rememberInfiniteTransition(label = "schimmer")
-    val x by t.animateFloat(-0.4f, 1.4f, infiniteRepeatable(tween(1400, easing = LinearEasing)), label = "x")
-    val auto = at.romeserver.nativ.design.LocalAutoPlay.current
-    Canvas(modifier.fillMaxWidth().height(5.dp)) {
-        val r = CornerRadius(size.height / 2, size.height / 2)
-        drawRoundRect(Color.White.copy(alpha = 0.08f), cornerRadius = r)
-        if (indet) {
-            val w = size.width * 0.3f
-            val p = if (auto) x else 0.35f
-            drawRoundRect(col.copy(alpha = 0.85f), topLeft = Offset((size.width * p - w / 2).coerceIn(0f, size.width - w), 0f), size = Size(w, size.height), cornerRadius = r)
-        } else drawRoundRect(col, size = Size(size.width * anim.coerceIn(0f, 1f), size.height), cornerRadius = r)
-    }
-}
-
-@Composable
-private fun IconBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color? = null, onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).rsPressable(onClick), contentAlignment = Alignment.Center) {
-        Icon(icon, label, tint = tint ?: Rs.colors.textDim, modifier = Modifier.size(22.dp))
-    }
-}
-
-@Composable
-private fun HistRow(x: DlEntry, steuern: Boolean, confirm: Boolean, onRemove: () -> Unit) {
-    val c = Rs.colors
-    val bad = x.zustand == "fehler"
-    Row(Modifier.padding(horizontal = 15.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(36.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(c.surface), contentAlignment = Alignment.Center) {
-            if (x.poster != null) RsImage(x.poster, Modifier.fillMaxSize())
-            else Icon(Icons.Rounded.Description, null, tint = c.textDim, modifier = Modifier.size(16.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            RsText(x.titel, Rs.type.button.copy(fontSize = 15.sp), c.text)
-            RsText(if (bad) x.meldung ?: "Fehlgeschlagen" else at.romeserver.nativ.data.folgenCode(x.unter).ifBlank { x.datei }, Rs.type.cardSub.copy(fontSize = 13.sp), if (bad) Status.bad else c.textDim)
-        }
-        Icon(if (bad) Icons.Rounded.Error else Icons.Rounded.CheckCircle, null, tint = if (bad) Status.bad else Status.good, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(5.dp))
-        RsText(ago(x.wann) ?: "", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-        if (steuern && x.quelle == "sab") IconBtn(Icons.Rounded.Close, if (confirm) "Wirklich entfernen" else "Aus dem Verlauf entfernen", tint = if (confirm) Status.bad else null, onClick = onRemove)
-    }
-}
-
 /** NZB hinzufügen: Dateien wählen (jede geht sofort hoch) oder Links einfügen; Kategorie wie in SABnzbd */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit, onLink: (String) -> Unit, onAddLinks: () -> Unit, onKat: (String) -> Unit, onClear: () -> Unit) {
+internal fun AddPanel(st: DownloadsState, kats: List<String>, onPick: () -> Unit, onLink: (String) -> Unit, onAddLinks: () -> Unit, onKat: (String) -> Unit, onClear: () -> Unit) {
     val c = Rs.colors
     Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(14.dp)) {
         RsText("NZB hinzufügen", Rs.type.button.copy(fontSize = 16.sp), c.text)

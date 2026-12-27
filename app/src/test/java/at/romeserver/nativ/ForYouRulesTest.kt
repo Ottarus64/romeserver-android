@@ -37,10 +37,11 @@ class ForYouRulesTest {
     }
     @Test fun calendarKeepsRelevant() {
         val l = listOf(
-            SeerrItem(art = "film", tmdb = 10, titel = "Avengers", hinter = "h", beliebt = 300.0, genres = listOf(28), sprache = "en"),
-            SeerrItem(art = "serie", tmdb = 11, titel = "スピリットサークル", hinter = "h", beliebt = 40.0, genres = listOf(16), sprache = "ja"),
-            SeerrItem(art = "serie", tmdb = 12, titel = "Love Island", hinter = "h", beliebt = 50.0, genres = listOf(10764), sprache = "en"),
-            SeerrItem(art = "film", tmdb = 13, titel = "Kaum beachtet", hinter = "h", beliebt = 1.2, genres = listOf(18), sprache = "en"),
+            SeerrItem(art = "film", tmdb = 10, titel = "Avengers", poster = "p", hinter = "h", beliebt = 300.0, genres = listOf(28), sprache = "en"),
+            SeerrItem(art = "serie", tmdb = 11, titel = "スピリットサークル", poster = "p", hinter = "h", beliebt = 40.0, genres = listOf(16), sprache = "ja"),
+            SeerrItem(art = "serie", tmdb = 12, titel = "Love Island", poster = "p", hinter = "h", beliebt = 50.0, genres = listOf(10764), sprache = "en"),
+            SeerrItem(art = "film", tmdb = 13, titel = "Kaum beachtet", poster = "p", hinter = "h", beliebt = 1.2, genres = listOf(18), sprache = "en"),
+            SeerrItem(art = "film", tmdb = 14, titel = "Ohne Poster", hinter = "h", beliebt = 90.0, genres = listOf(18), sprache = "en"),
         )
         assertEquals(listOf(10), at.romeserver.nativ.feature.requests.relevantReleases(l, emptyList()).map { it.tmdb })
     }

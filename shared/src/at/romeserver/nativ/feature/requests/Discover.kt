@@ -31,7 +31,18 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.NotInterested
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
+import at.romeserver.nativ.design.RsImage
+import at.romeserver.nativ.design.RsLayout
+import at.romeserver.nativ.design.RsText
+import at.romeserver.nativ.design.rsPressable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +82,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /*
- * Stöbern auf eigenen Seiten: „Bestbewertet“ und die Kacheln für Genres, Studios und Sender. Dazu das Menü eines Titels
+ * Stöbern: die Kacheln auf der Anfragen-Seite und ihre eigenen Seiten (Bestbewertet, Genres, Studios, Sender). Dazu das Menü eines Titels
  * (langes Drücken bzw. Rechtsklick) mit „Nicht interessiert“.
  */
 
@@ -150,33 +161,49 @@ fun BestContent(st: BestState, onKind: (String) -> Unit, onItem: (SeerrItem) -> 
 }
 
 @Composable
-fun BrowseRoute(graph: AppGraph, tab: String, open: (Route) -> Unit, back: () -> Unit) {
+fun GenresRoute(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
     var g by remember { mutableStateOf(graph.rs.peek<SeerrGenres>("/seerr/genres")?.first) }
-    var s by remember { mutableStateOf(graph.rs.peek<SeerrSender>("/seerr/sender")?.first) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (g == null) g = runCatching { graph.rs.get<SeerrGenres>("/seerr/genres") }.getOrNull()
-        if (s == null) s = runCatching { graph.rs.get<SeerrSender>("/seerr/sender") }.getOrNull()
-        // nicht erreichbar: das sagen, statt die Seite leer zu lassen
-        g = g ?: SeerrGenres(); s = s ?: SeerrSender()
-    }
-    BrowseContent(g, s, tab, onList = { k, t ->
-        // Studio/Sender: das Logo kommt mit auf die Seite
-        val id = k.substringAfter('-').toIntOrNull()
-        val logo = when {
-            k.startsWith("st-") -> s?.studios?.firstOrNull { it.id == id }?.logo
-            k.startsWith("nw-") -> s?.sender?.firstOrNull { it.id == id }?.logo
-            else -> null
-        }
-        open(Route.SeerrList(k, t, logo))
-    }, back = back)
+    // nicht erreichbar: das sagen, statt die Seite leer zu lassen
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (g == null) g = runCatching { graph.rs.get<SeerrGenres>("/seerr/genres") }.getOrNull() ?: SeerrGenres() }
+    GenresContent(g, onList = { k, t -> open(Route.SeerrList(k, t)) }, back = back)
 }
 
-/** Genres (Filme/Serien) oder Studios/Sender als Kacheln über die ganze Breite */
+/** Studios ([kind] st) oder Sender (nw) – zwei Seiten, gleicher Aufbau */
 @Composable
-fun BrowseContent(g: SeerrGenres?, s: SeerrSender?, tab: String, onList: (String, String) -> Unit, back: () -> Unit) {
-    val genres = tab == "gf" || tab == "gs"
-    val tabs = if (genres) listOf("gf" to "Filme", "gs" to "Serien") else listOf("st" to "Studios", "nw" to "Sender")
-    var want by rememberSaveable { mutableStateOf(tab) }
+fun LogosRoute(graph: AppGraph, kind: String, open: (Route) -> Unit, back: () -> Unit) {
+    var s by remember { mutableStateOf(graph.rs.peek<SeerrSender>("/seerr/sender")?.first) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (s == null) s = runCatching { graph.rs.get<SeerrSender>("/seerr/sender") }.getOrNull() ?: SeerrSender() }
+    LogosContent(if (kind == "st") "Studios" else "Sender", s?.let { if (kind == "st") it.studios else it.sender }, onOpen = { x -> open(Route.SeerrList("$kind-${x.id}", x.name, x.logo)) }, back = back)
+}
+
+@Composable
+fun GenresContent(g: SeerrGenres?, onList: (String, String) -> Unit, back: () -> Unit) {
+    var want by rememberSaveable { mutableStateOf("gf") }
+    TilePage("Genres", back, { Segmented(listOf("gf" to "Filme", "gs" to "Serien"), want, { want = it }) }) { cols, gap, w ->
+        AnimatedContent(want, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "genres") { t ->
+            val l = (if (t == "gf") g?.film else g?.serie).orEmpty()
+            val tint = remember(l) { genreColors(l.map { it.name }) }
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                if (g != null && l.isEmpty()) BrowseEmpty()
+                l.withIndex().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (i, x) -> GenreTile(x, w, tint[i]) { onList("$t-${x.id}", x.name) } } } }
+            }
+        }
+    }
+}
+
+@Composable
+fun LogosContent(title: String, l: List<at.romeserver.nativ.data.SeerrLogo>?, onOpen: (at.romeserver.nativ.data.SeerrLogo) -> Unit, back: () -> Unit) {
+    TilePage(title, back, {}) { cols, gap, w ->
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            if (l != null && l.isEmpty()) BrowseEmpty()
+            l.orEmpty().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { x -> LogoTile(x, w) { onOpen(x) } } } }
+        }
+    }
+}
+
+/** Seite voller Kacheln: Kopf, darunter so viele Spalten, wie gut hineinpassen */
+@Composable
+private fun TilePage(title: String, back: () -> Unit, end: @Composable () -> Unit, body: @Composable (cols: Int, gap: androidx.compose.ui.unit.Dp, w: androidx.compose.ui.unit.Dp) -> Unit) {
     val wide = Rs.layout.wide
     val gap = if (wide) 14.dp else 12.dp
     val pad = gridPad(15.dp)
@@ -188,25 +215,71 @@ fun BrowseContent(g: SeerrGenres?, s: SeerrSender?, tab: String, onList: (String
         val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
         val list = at.romeserver.nativ.design.pageListState()
         LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(start = pad, end = pad, top = top + 16.dp, bottom = bottom + 24.dp)) {
-            item(key = "head") { PageHead(if (genres) "Genres" else if (wide) "Studios und Sender" else "Studios", null, back, Modifier.padding(bottom = 20.dp)) { Segmented(tabs, want, { want = it }, segment = 82.dp) } }
-            item(key = "raster") {
-                AnimatedContent(want, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "stöbern") { t ->
-                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                        if (t == "gf" || t == "gs") {
-                            val l = (if (t == "gf") g?.film else g?.serie).orEmpty()
-                            if (g != null && l.isEmpty()) BrowseEmpty()
-                            val tint = remember(l) { genreColors(l.map { it.name }) }
-                            l.withIndex().chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (i, x) -> GenreTile(x, w, tint[i]) { onList("$t-${x.id}", x.name) } } } }
-                        } else {
-                            val l = (if (t == "st") s?.studios else s?.sender).orEmpty()
-                            if (s != null && l.isEmpty()) BrowseEmpty()
-                            l.chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { x -> LogoTile(x, w) { onList("$t-${x.id}", x.name) } } } }
-                        }
-                    }
-                }
-            }
+            item(key = "head") { PageHead(title, null, back, Modifier.padding(bottom = 20.dp), end) }
+            item(key = "raster") { body(cols, gap, w) }
         }
     }
+}
+
+/** Bilder für die Kacheln unter „Stöbern“ */
+@Immutable
+data class BrowseArt(val best: List<String> = emptyList(), val genres: SeerrGenres? = null, val sender: SeerrSender? = null)
+
+/**
+ * „Stöbern“ auf der Anfragen-Seite: vier gleich gebaute Kacheln – oben ein Mosaik aus dem, was drinsteckt (Poster, Szenen in der
+ * Farbe ihres Genres, Logos), das nach unten ausläuft, darunter der Name.
+ */
+@Composable
+internal fun BrowseTiles(art: BrowseArt, onOpen: (Route) -> Unit) {
+    val wide = Rs.layout.wide
+    val gap = if (wide) RsLayout.GAP else 12.dp
+    val inner = if (wide) Rs.layout.inner else at.romeserver.nativ.platform.screenDp().width - Rs.layout.pad * 2
+    val cols = if (wide && inner > 1000.dp) 4 else 2
+    val w = at.romeserver.nativ.design.colDp(inner, gap, cols)
+    val films = art.genres?.film.orEmpty()
+    val tints = remember(films) { genreColors(films.map { it.name }) }
+    val tiles = listOf<Triple<String, Route, @Composable (Int, Modifier) -> Unit>>(
+        Triple("Bestbewertet", Route.Best) { i, m -> RsImage(art.best.getOrNull(i), m) },
+        Triple("Genres", Route.Genres) { i, m -> films.getOrNull(i)?.let { GenrePic(it, tints[i], m) } },
+        Triple("Studios", Route.Studios) { i, m -> LogoPic(art.sender?.studios?.getOrNull(i), m) },
+        Triple("Sender", Route.Senders) { i, m -> LogoPic(art.sender?.sender?.getOrNull(i), m) },
+    )
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        ChapterHeader("Stöbern")
+        Column(Modifier.padding(horizontal = Rs.layout.pad), verticalArrangement = Arrangement.spacedBy(gap)) {
+            tiles.chunked(cols).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(gap)) { r.forEach { (t, go, pic) -> BrowseTile(t, w, posters = go == Route.Best, pic) { onOpen(go) } } } }
+        }
+    }
+}
+
+@Composable
+private fun BrowseTile(title: String, w: androidx.compose.ui.unit.Dp, posters: Boolean, pic: @Composable (Int, Modifier) -> Unit, onClick: () -> Unit) {
+    val c = Rs.colors
+    val wide = Rs.layout.wide
+    val seam = 3.dp
+    // Poster stehen in einer Reihe, Szenen und Logos in zweien: in beiden Fällen gleich hoch
+    val cols = if (posters) (if (wide) 4 else 3) else (if (wide) 3 else 2)
+    val cw = (w - seam * (cols - 1)) / cols
+    val tall = if (posters) cw * 1.5f else (cw * 9f / 16f) * 2 + seam
+    val foot = if (wide) 58.dp else 48.dp
+    val high = w * (if (wide) 0.40f else 0.62f)
+    Box(Modifier.width(w).height(high + foot * 0.55f).clip(RsShapes.card).background(c.surface).rsPressable(onClick)) {
+        Box(Modifier.fillMaxWidth().height(high).clipToBounds()) {
+            Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(seam)) {
+                // reicht das Mosaik nicht ganz hinunter, wächst es mit – unten läuft es ohnehin aus
+                val grow = (high / tall).coerceAtLeast(1f)
+                val rows = if (posters) 1 else 2
+                repeat(rows) { y -> Row(horizontalArrangement = Arrangement.spacedBy(seam)) { repeat(cols) { x -> Box(Modifier.width(cw).height((if (posters) cw * 1.5f else cw * 9f / 16f) * grow).background(c.surface2)) { pic(y * cols + x, Modifier.fillMaxSize()) } } } }
+            }
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to c.surface.copy(alpha = 0f), 0.82f to c.surface.copy(alpha = 0.82f), 1f to c.surface)))
+        }
+        RsText(title, Rs.type.sectionTitle.copy(fontSize = if (wide) 20.sp else 17.sp, lineHeight = if (wide) 26.sp else 22.sp), c.text, Modifier.align(Alignment.BottomStart).padding(start = if (wide) 18.dp else 14.dp, bottom = if (wide) 15.dp else 12.dp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun LogoPic(l: at.romeserver.nativ.data.SeerrLogo?, m: Modifier) {
+    if (l?.logo != null) coil3.compose.AsyncImage(l.logo, null, m.padding(horizontal = 14.dp, vertical = 10.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit, filterQuality = at.romeserver.nativ.design.imageQuality())
 }
 
 @Composable
