@@ -1,0 +1,17 @@
+{
+  "version": "3.5",
+  "date": "2026-12-29",
+  "size": 142191808,
+  "notes": [
+    "Wertungen kommen jetzt von IMDb, auch bei Bestbewertet und den Folgen (braucht den neuen Zusatz am Server); unter den übrigen Postern steht nur noch das Jahr",
+    "Staffeln einer Serie ohne zweites Poster",
+    "Staffeln bei Anfragen: Staffel wählen, Folgen mit Bild, Datum und Wertung",
+    "Gerade angesagt ruhiger, ohne Zahlen und Wertung; Stöbern mit neuen Kacheln",
+    "Einstellungen schlichter: eine Zeile je Einstellung, dazu eine Suche",
+    "Empfehlungen bleiben einen Tag lang gleich, Titel in fremder Schrift kommen nicht mehr vor",
+    "Personen: neue Seite für Regie und Schauspiel",
+    "Übersicht am Ende einer Folge, der Abspann läuft klein weiter",
+    "Kalender mit Tagesleiste, Downloads ruhiger und übersichtlicher",
+    "Anfragen, Kalender und Downloads nutzen die Breite mit zwei Spalten"
+  ]
+}
