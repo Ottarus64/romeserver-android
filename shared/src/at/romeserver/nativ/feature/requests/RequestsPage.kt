@@ -104,9 +104,10 @@ internal fun RequestsPage(
 
     // Abgeleitetes nur neu rechnen, wenn sich seine Quelle ändert (nicht bei jedem Fortschritt der Downloads)
     val picks = remember(st.picks, st.pick) { st.picks.ifEmpty { listOfNotNull(st.pick) } }
-    val spots = remember(picks) { picks.map { it.spot() } }
+    val scores = LocalScores.current
+    val spots = remember(picks, scores) { picks.map { it.spot(scores) } }
     val byId = remember(picks) { picks.associateBy { it.spotId() } }
-    val parts = remember(st.fy, st.rankFilme, st.rankSerien, st.gaps, picks) { split(st, picks) }
+    val parts = remember(st.fy, st.rankFilme, st.rankSerien, st.gaps, picks, wide) { split(st, picks, if (wide) 5 else 10) }
     val way = remember(rq, st.arrived) { underway(rq, st.arrived) }
 
     val list = pageListState()
@@ -168,7 +169,7 @@ internal fun RequestsPage(
             val w = if (wide) tileW(4, 300.dp) else at.romeserver.nativ.platform.screenDp().width * 0.7f
             WideShelf(shelf.title, parts.shelf, key = { it.spotId() }, arrowY = w * 9 / 32, caption = shelf.caption) { _, x -> SceneCard(x, w) { onItem(x) } }
         }
-        if (parts.films.isNotEmpty() || parts.series.isNotEmpty()) item(key = "rank") { Ranks(parts.films, parts.series, st.rank, onRank, onItem, onAdd) }
+        if (parts.films.isNotEmpty() || parts.series.isNotEmpty()) item(key = "rank") { Ranks(parts.films, parts.series, st.rank, onRank, onItem) }
         else if (st.rankFilme == null) item(key = "rank") { SkeletonRow(CardStyle.POSTER) }
         if (parts.gaps.isNotEmpty()) item(key = "fehlt") {
             WideShelf("Fehlt in deiner Sammlung", parts.gaps, key = { it.item.spotId() }, arrowY = pw * 0.75f, caption = if (wide) "Neue Staffeln und fehlende Teile" else null) { _, g -> SeerrCard(g.item.copy(status = ""), pw, note = g.note) { onGap(g.item) } }
@@ -186,12 +187,12 @@ internal class Gap(val item: SeerrItem, val note: String)
 internal class PageParts(val fy: List<SeerrItem>, val shelf: List<SeerrItem>, val films: List<SeerrItem>, val series: List<SeerrItem>, val gaps: List<Gap>)
 
 /** verteilt die Titel auf die Bereiche: jeder steht nur einmal da – wer zuerst dran ist, behält ihn */
-internal fun split(st: RequestsState, picks: List<SeerrItem>): PageParts {
+internal fun split(st: RequestsState, picks: List<SeerrItem>, ranks: Int = 5): PageParts {
     val seen = picks.map { it.spotId() }.toHashSet()
     fun open(x: SeerrItem) = x.jf == null && x.status != "verfuegbar" && x.status != "teilweise"
     // die Rangliste ist die Reihenfolge der Woche und geht deshalb vor; „Für dich“ hat genug andere Titel
-    val films = st.rankFilme.orEmpty().filter { open(it) && it.spotId() !in seen }.take(5)
-    val series = st.rankSerien.orEmpty().filter { open(it) && it.spotId() !in seen }.take(5)
+    val films = st.rankFilme.orEmpty().filter { open(it) && it.spotId() !in seen }.take(ranks)
+    val series = st.rankSerien.orEmpty().filter { open(it) && it.spotId() !in seen }.take(ranks)
     (films + series).forEach { seen += it.spotId() }
     val fy = st.fy?.items.orEmpty().filter { seen.add(it.spotId()) }.take(20)
     val shelf = st.fy?.reihe?.items.orEmpty().filter { seen.add(it.spotId()) }
@@ -209,8 +210,9 @@ internal fun underway(rq: at.romeserver.nativ.data.RsRequests?, arrived: List<Rs
     return arrived + rq?.eintraege.orEmpty().filter { it.id !in new && it.status !in setOf("verfuegbar", "teilweise", "abgelehnt", "geloescht") }.sortedWith(compareBy({ rank(it) }, { if (it.status == "demnaechst") it.erscheint ?: Long.MAX_VALUE else 0L }))
 }
 
-/** „2016 · Science-Fiction“ */
-internal fun SeerrItem.line(): String = listOfNotNull(jahr, genres.firstNotNullOfOrNull { at.romeserver.nativ.data.TMDB_GENRES[it] }).joinToString(" · ")
+/** „2016 · ★ 7.9“ – das Genre nur, solange es keine Wertung gibt (für beides ist unter einem Poster kein Platz) */
+@Composable
+internal fun SeerrItem.line(): String = listOfNotNull(jahr, stars() ?: genres.firstNotNullOfOrNull { at.romeserver.nativ.data.TMDB_GENRES[it] }).joinToString(" · ")
 
 /** [n] Kacheln über die ganze Breite, aber nie schmaler als [least] */
 @Composable
@@ -300,9 +302,9 @@ private fun SceneCard(x: SeerrItem, w: Dp, onClick: () -> Unit) {
     }
 }
 
-/** „Gerade angesagt“: am Rechner Filme und Serien nebeneinander, am Handy eine Liste mit Umschalter */
+/** „Gerade angesagt“: am Rechner Filme und Serien nebeneinander, am Handy große Poster mit ihrem Platz, zum Wischen */
 @Composable
-private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String, onKind: (String) -> Unit, onItem: (SeerrItem) -> Unit, onAdd: (SeerrItem) -> Unit) {
+private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String, onKind: (String) -> Unit, onItem: (SeerrItem) -> Unit) {
     val pad = Rs.layout.pad
     Column(Modifier.fillMaxWidth().padding(bottom = 38.dp)) {
         if (Rs.layout.wide) {
@@ -311,7 +313,7 @@ private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String,
                 listOf("Filme" to films, "Serien" to series).filter { it.second.isNotEmpty() }.forEach { (n, l) ->
                     Column(Modifier.weight(1f)) {
                         RsText(n, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), Rs.colors.textDim, Modifier.padding(bottom = 4.dp))
-                        l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex, { onAdd(x) }) { onItem(x) } }
+                        l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex) { onItem(x) } }
                     }
                 }
             }
@@ -320,26 +322,50 @@ private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String,
             ChapterHeader("Gerade angesagt") { if (both) Segmented(listOf("film" to "Filme", "serie" to "Serien"), kind, onKind) }
             AnimatedContent(if (!both) (if (films.isEmpty()) "serie" else "film") else kind, transitionSpec = { fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140)) }, label = "art") { k ->
                 val l = if (k == "serie") series else films
-                Column(Modifier.padding(horizontal = pad)) { l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex, { onAdd(x) }) { onItem(x) } } }
+                val row = rowListState()
+                LazyRow(state = row, contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed(l, key = { _, x -> x.spotId() }) { i, x -> RankCard(i + 1, x) { onItem(x) } }
+                }
+            }
+        }
+    }
+}
+
+/** ein Platz der Rangliste am Handy: großes Poster, darunter die Zahl und daneben Titel, Jahr, Wertung. Anfragen geht auf der Seite oder mit langem Drücken */
+@Composable
+private fun RankCard(n: Int, x: SeerrItem, onClick: () -> Unit) {
+    val c = Rs.colors
+    val warm = LocalSeerrWarm.current
+    val menu = LocalSeerrMenu.current
+    Column(Modifier.width(176.dp).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
+            RsImage(x.poster, Modifier.fillMaxSize())
+            if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(8.dp))
+        }
+        Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText("$n", Rs.type.pageTitle.copy(fontSize = 34.sp, lineHeight = 40.sp), c.text, maxLines = 1)
+            Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.92f), maxLines = 1)
+                RsText(listOfNotNull(x.jahr, x.stars()).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
-private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onAdd: () -> Unit, onClick: () -> Unit) {
+private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
     val menu = LocalSeerrMenu.current
     Row(Modifier.fillMaxWidth().rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        RsText("$n", Rs.type.cardTitle.copy(fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.textDim, Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
+        RsText("$n", Rs.type.cardTitle.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold), c.textDim, Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
         RsImage(x.poster, Modifier.padding(start = 6.dp).size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(c.surface))
         Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
             RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
             RsText(listOfNotNull(x.jahr, x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, maxLines = 1)
         }
         if (x.status.isNotEmpty()) StatusPill(x.status)
-        else at.romeserver.nativ.design.RowButton(Icons.Rounded.Add, "Anfragen", onClick = onAdd)
+        else x.stars()?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim) }
     }
     if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
 }
@@ -380,14 +406,22 @@ private fun SeerrItem.big() = copy(hinter = at.romeserver.nativ.design.heroUrl(h
 internal fun SeerrItem.spotId() = "$art:$tmdb"
 
 /**
- * Bestenliste: echte Klassiker statt Neues mit wenigen Stimmen, nur was noch fehlt; kein Anime/Fernes, nach bereinigter
- * Bewertung. Reicht es nicht für zehn, etwas lockerer.
+ * Bestenliste: echte Klassiker statt Neues mit wenigen Stimmen, nur was noch fehlt; kein Anime/Fernes. Gereiht nach IMDb – so,
+ * wie IMDb selbst seine Bestenliste rechnet (wenige Stimmen ziehen zur Mitte). Kennt der Vermittler für zu wenige Titel eine
+ * IMDb-Wertung (Serien ohne den Zusatz), gilt die von TMDB; reicht es nicht für zehn, etwas lockerer.
  */
-internal fun bestOf(l: List<SeerrItem>?, most: Int = 20): List<SeerrItem> {
+internal fun bestOf(l: List<SeerrItem>?, most: Int = 20, scores: Map<String, at.romeserver.nativ.data.Score> = emptyMap()): List<SeerrItem> {
     if (l.isNullOrEmpty()) return emptyList()
     val base = l.distinctBy { it.tmdb }.filter { it.status.isEmpty() && it.jf == null && it.poster != null && !ForYou.farAway(it) && !ForYou.isAnime(it) && it.genres.none { g -> g in ForYou.JUNK } }
     fun pick(votes: Int, adj: Double) = base.filter { it.stimmen >= votes && ForYou.adj(it) >= adj }.sortedByDescending { ForYou.adj(it) }
     val serie = l.first().art == "serie"
+    val imdb = base.mapNotNull { x -> scores[x.art + x.tmdb]?.let { s -> s.w?.let { w -> Triple(x, w, s.n) } } }
+    if (imdb.size >= 10 && imdb.size * 2 >= base.size) {
+        val m = if (serie) 15_000.0 else 25_000.0
+        // Stimmen fehlen, wenn die Wertung von Seerr kommt – dort gelten die von TMDB als Maß für die Bekanntheit
+        fun rated(t: Triple<SeerrItem, Double, Int>) = (if (t.third > 0) t.third.toDouble() else t.first.stimmen * 40.0).let { v -> (v * t.second + m * 7.0) / (v + m) }
+        return imdb.map { it.first to rated(it) }.filter { it.second >= 7.6 }.sortedByDescending { it.second }.map { it.first }.take(most)
+    }
     return (pick(if (serie) 1500 else 4000, 7.4).takeIf { it.size >= 10 } ?: pick(if (serie) 600 else 1500, 7.0)).take(most)
 }
 

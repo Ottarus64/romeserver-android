@@ -223,8 +223,7 @@ private fun StepCard(st: OfflineStep, open: Boolean, onToggle: () -> Unit, onCha
             Icon(Icons.Rounded.ExpandMore, null, Modifier.size(22.dp).graphicsLayer { rotationZ = turn }, tint = c.textDim)
         }
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-            Small("Auflösung")
-            Chips(listOf("3840" to "4K", "1920" to "1080p", "1280" to "720p"), st.maxW.toString()) { onChange(st.copy(maxW = it.toInt())) }
+            Values("Auflösung", listOf("3840" to "4K", "1920" to "1080p", "1280" to "720p"), st.maxW.toString()) { onChange(st.copy(maxW = it.toInt())) }
             Row(verticalAlignment = Alignment.Bottom) {
                 Small("Bild-Datenrate", Modifier.weight(1f))
                 RsText(OfflineSpec.mbit(st.videoBps), Rs.type.button.copy(fontSize = 15.sp), c.accentText, Modifier.padding(bottom = 6.dp))
@@ -235,14 +234,10 @@ private fun StepCard(st: OfflineStep, open: Boolean, onToggle: () -> Unit, onCha
                 valueRange = 1f..40f,
                 colors = androidx.compose.material.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accentFill, inactiveTrackColor = c.button),
             )
-            Small("Bild-Codec")
-            Chips(listOf("auto" to "Automatisch", "h264" to "H.264", "hevc" to "HEVC", "av1" to "AV1"), st.videoCodec) { onChange(st.copy(videoCodec = it)) }
-            Small("Ton-Codec")
-            Chips(listOf("aac" to "AAC", "ac3" to "AC3", "eac3" to "E-AC3", "opus" to "Opus"), st.audioCodec) { onChange(st.copy(audioCodec = it)) }
-            Small("Ton")
-            Chips(listOf("2" to "Stereo", "6" to "5.1"), st.channels.toString()) { onChange(st.copy(channels = it.toInt())) }
-            Small("Ton-Datenrate")
-            Chips(listOf("128000" to "128", "192000" to "192", "256000" to "256", "384000" to "384", "640000" to "640"), st.audioBps.toString()) { onChange(st.copy(audioBps = it.toInt())) }
+            Values("Bild-Codec", listOf("auto" to "Automatisch", "h264" to "H.264", "hevc" to "HEVC", "av1" to "AV1"), st.videoCodec) { onChange(st.copy(videoCodec = it)) }
+            Values("Ton-Codec", listOf("aac" to "AAC", "ac3" to "AC3", "eac3" to "E-AC3", "opus" to "Opus"), st.audioCodec) { onChange(st.copy(audioCodec = it)) }
+            Values("Ton", listOf("2" to "Stereo", "6" to "5.1"), st.channels.toString()) { onChange(st.copy(channels = it.toInt())) }
+            Values("Ton-Datenrate", listOf("128000", "192000", "256000", "384000", "640000").map { it to "${it.toInt() / 1000} kbit/s" }, st.audioBps.toString()) { onChange(st.copy(audioBps = it.toInt())) }
         }
     }
 }
@@ -258,16 +253,9 @@ private fun summary(st: OfflineStep) = listOf(
 private fun Small(t: String, modifier: Modifier = Modifier) =
     RsText(t, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), Rs.colors.textDim, modifier.padding(top = 14.dp, bottom = 7.dp))
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(opts: List<Pair<String, String>>, cur: String, onPick: (String) -> Unit) {
-    val c = Rs.colors
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        opts.forEach { (k, l) ->
-            at.romeserver.nativ.design.Chip(l, k == cur, onCard = true) { onPick(k) }
-        }
-    }
-}
+private fun Values(title: String, opts: List<Pair<String, String>>, cur: String, onPick: (String) -> Unit) =
+    at.romeserver.nativ.design.ValueRow(title, opts.map { at.romeserver.nativ.design.Opt(it.first, it.second) }, cur, onPick = onPick)
 
 @Composable
 private fun Toggle(title: String, sub: String, on: Boolean, onClick: () -> Unit) {

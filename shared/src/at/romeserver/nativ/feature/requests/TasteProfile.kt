@@ -152,7 +152,9 @@ class TasteProfile(val seen: List<Watched>, library: List<Set<String>> = emptyLi
      * Filmreihe, gleiches Thema) unwahrscheinlicher. [rnd] sorgt dafür, dass nicht jedes Mal dieselben drankommen.
      */
     fun seeds(n: Int, rnd: kotlin.random.Random): List<Watched> {
-        val left = seen.associateWith { it.weight.pow(0.6) * (0.6 + 0.8 * rnd.nextDouble()) }.toMutableMap()
+        // der Zufall hängt am Titel, nicht an seiner Stelle im Verlauf: ein neu gesehener Film würfelt nicht alle anderen um
+        val salt = rnd.nextInt()
+        val left = seen.associateWith { it.weight.pow(0.6) * (0.6 + 0.8 * kotlin.random.Random(it.key.hashCode() * 31L + salt).nextDouble()) }.toMutableMap()
         val used = HashMap<String, Int>()
         fun marks(w: Watched) = buildList {
             plainGenres(w.genres).take(2).forEach { add("g$it" to 0.86) }

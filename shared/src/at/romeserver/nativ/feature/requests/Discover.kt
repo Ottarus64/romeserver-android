@@ -32,11 +32,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.NotInterested
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.sp
 import at.romeserver.nativ.design.RsImage
@@ -104,12 +107,13 @@ fun seerrMenu(graph: AppGraph, x: SeerrItem, openSeerr: (SeerrRef) -> Unit, toas
 @Immutable
 data class BestState(val films: List<SeerrItem>? = null, val series: List<SeerrItem>? = null, val kind: String = "film")
 
+/** Platzhalter, bis klar ist, was gilt; Gemerktes steht sofort da */
 class BestViewModel(private val graph: AppGraph) : ViewModel() {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<BestState> = _state
 
     private fun path(k: String, p: Int) = "/seerr/entdecken?liste=$k&sort=bewertung" + if (p > 1) "&seite=$p" else ""
-    private fun open(l: List<SeerrItem>, art: String) = graph.nope.list.value.map { it.key }.toSet().let { no -> bestOf(l.map { it.copy(art = art) }, 60).filter { it.art + it.tmdb !in no } }.takeIf { it.isNotEmpty() }
+    private fun open(l: List<SeerrItem>, art: String) = graph.nope.list.value.map { it.key }.toSet().let { no -> bestOf(l.map { it.copy(art = art) }, 60, graph.scores.map.value).filter { it.art + it.tmdb !in no } }.takeIf { it.isNotEmpty() }
     /** gemerkte Seiten: sofort da */
     private fun load() = BestState(
         open((1..PAGES).flatMap { graph.rs.peek<SeerrList>(path("filme", it))?.first?.ergebnisse.orEmpty() }, "film"),
@@ -119,7 +123,11 @@ class BestViewModel(private val graph: AppGraph) : ViewModel() {
     init {
         viewModelScope.launch {
             // oben stehen bei TMDB auch Neues mit wenigen Stimmen und Anime – nach dem Aussieben sollen genug echte Klassiker bleiben
-            suspend fun all(k: String, art: String) = (1..PAGES).map { p -> async { runCatching { graph.rs.kept<SeerrList>(path(k, p), 12 * 3600_000L) }.getOrNull()?.ergebnisse.orEmpty() } }.awaitAll().flatten().let { open(it, art) }
+            suspend fun all(k: String, art: String) = (1..PAGES).map { p -> async { runCatching { graph.rs.kept<SeerrList>(path(k, p), 12 * 3600_000L) }.getOrNull()?.ergebnisse.orEmpty() } }.awaitAll().flatten().let { l ->
+                    // erst die IMDb-Wertungen, dann zeigen: sonst sortierte sich die Seite vor den Augen um
+                    graph.scores.fill(l.map { it.copy(art = art) }.filter(ForYou::familiar), 12_000, deep = true)
+                    open(l, art)
+                }
             val f = async { all("filme", "film") }; val s = async { all("serien", "serie") }
             _state.value = _state.value.copy(films = f.await() ?: _state.value.films ?: emptyList())
             _state.value = _state.value.copy(series = s.await() ?: _state.value.series ?: emptyList())
@@ -151,7 +159,7 @@ fun BestContent(st: BestState, onKind: (String) -> Unit, onItem: (SeerrItem) -> 
             horizontalArrangement = Arrangement.spacedBy(gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(gridGap(18.dp)),
         ) {
             item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
-                PageHead("Bestbewertet", null, back, Modifier.padding(bottom = 6.dp)) { Segmented(listOf("film" to "Filme", "serie" to "Serien"), st.kind, onKind) }
+                PageHead("Bestbewertet", "Nach IMDb", back, Modifier.padding(bottom = 6.dp)) { Segmented(listOf("film" to "Filme", "serie" to "Serien"), st.kind, onKind) }
             }
             if (l == null) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
             else items(l, key = { it.art + it.tmdb }) { x -> BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(x, maxWidth, note = listOfNotNull(x.jahr, x.stars()).joinToString(" · ")) { onItem(x) } } }
@@ -226,8 +234,8 @@ private fun TilePage(title: String, back: () -> Unit, end: @Composable () -> Uni
 data class BrowseArt(val best: List<String> = emptyList(), val genres: SeerrGenres? = null, val sender: SeerrSender? = null)
 
 /**
- * „Stöbern“ auf der Anfragen-Seite: vier gleich gebaute Kacheln – oben ein Mosaik aus dem, was drinsteckt (Poster, Szenen in der
- * Farbe ihres Genres, Logos), das nach unten ausläuft, darunter der Name.
+ * „Stöbern“ auf der Anfragen-Seite: vier gleich gebaute Kacheln – ein kleiner Fächer aus drei Karten (Poster, Szenen in der Farbe
+ * ihres Genres, Logos) und darunter der Name.
  */
 @Composable
 internal fun BrowseTiles(art: BrowseArt, onOpen: (Route) -> Unit) {
@@ -241,7 +249,7 @@ internal fun BrowseTiles(art: BrowseArt, onOpen: (Route) -> Unit) {
     val tiles = listOf<Triple<String, Route, @Composable (Int, Modifier) -> Unit>>(
         Triple("Bestbewertet", Route.Best) { i, m -> RsImage(art.best.getOrNull(i), m) },
         Triple("Genres", Route.Genres) { i, m -> films.getOrNull(i)?.let { GenrePic(it, tints[i], m) } },
-        Triple("Studios", Route.Studios) { i, m -> LogoPic(art.sender?.studios?.getOrNull(i), m) },
+        Triple("Studios", Route.Studios) { i, m -> LogoPic(art.sender?.studios?.getOrNull(if (i == 0) 3 else i), m) },
         Triple("Sender", Route.Senders) { i, m -> LogoPic(art.sender?.sender?.getOrNull(i), m) },
     )
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
@@ -256,26 +264,32 @@ internal fun BrowseTiles(art: BrowseArt, onOpen: (Route) -> Unit) {
 private fun BrowseTile(title: String, w: androidx.compose.ui.unit.Dp, posters: Boolean, pic: @Composable (Int, Modifier) -> Unit, onClick: () -> Unit) {
     val c = Rs.colors
     val wide = Rs.layout.wide
-    val seam = 3.dp
-    // Poster stehen in einer Reihe, Szenen und Logos in zweien: in beiden Fällen gleich hoch
-    val cols = if (posters) (if (wide) 4 else 3) else (if (wide) 3 else 2)
-    val cw = (w - seam * (cols - 1)) / cols
-    val tall = if (posters) cw * 1.5f else (cw * 9f / 16f) * 2 + seam
-    val foot = if (wide) 58.dp else 48.dp
-    val high = w * (if (wide) 0.40f else 0.62f)
-    Box(Modifier.width(w).height(high + foot * 0.55f).clip(RsShapes.card).background(c.surface).rsPressable(onClick)) {
-        Box(Modifier.fillMaxWidth().height(high).clipToBounds()) {
-            Column(Modifier.wrapContentHeight(Alignment.Top, unbounded = true), verticalArrangement = Arrangement.spacedBy(seam)) {
-                // reicht das Mosaik nicht ganz hinunter, wächst es mit – unten läuft es ohnehin aus
-                val grow = (high / tall).coerceAtLeast(1f)
-                val rows = if (posters) 1 else 2
-                repeat(rows) { y -> Row(horizontalArrangement = Arrangement.spacedBy(seam)) { repeat(cols) { x -> Box(Modifier.width(cw).height((if (posters) cw * 1.5f else cw * 9f / 16f) * grow).background(c.surface2)) { pic(y * cols + x, Modifier.fillMaxSize()) } } } }
+    val high = w * (if (wide) 0.62f else 0.80f)
+    // Poster hochkant, Szenen und Logos quer – beide füllen etwa gleich viel
+    val cw = w * (if (posters) (if (wide) 0.25f else 0.30f) else (if (wide) 0.42f else 0.48f))
+    val ch = if (posters) cw * 1.5f else cw * 0.62f
+    Column(Modifier.width(w).height(high).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).background(c.surface).rsPressable(onClick)) {
+        Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), contentAlignment = Alignment.Center) {
+            // hinten links und rechts, vorne die Mitte
+            for (i in listOf(1, 2, 0)) {
+                val side = when (i) { 1 -> -1f; 2 -> 1f; else -> 0f }
+                Box(
+                    Modifier.graphicsLayer {
+                        translationX = side * cw.toPx() * (if (posters) 0.74f else 0.40f); translationY = if (side == 0f) 0f else ch.toPx() * 0.06f
+                        rotationZ = side * 9f; val s = if (side == 0f) 1f else 0.88f; scaleX = s; scaleY = s
+                    }.size(cw, ch).shadow(if (side == 0f) 10.dp else 3.dp, androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).clip(androidx.compose.foundation.shape.RoundedCornerShape(9.dp)).background(LOGO_CARD),
+                ) {
+                    pic(i, Modifier.fillMaxSize())
+                    if (side != 0f) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = if (posters) 0.36f else 0.22f)))
+                }
             }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.42f to c.surface.copy(alpha = 0f), 0.82f to c.surface.copy(alpha = 0.82f), 1f to c.surface)))
         }
-        RsText(title, Rs.type.sectionTitle.copy(fontSize = if (wide) 20.sp else 17.sp, lineHeight = if (wide) 26.sp else 22.sp), c.text, Modifier.align(Alignment.BottomStart).padding(start = if (wide) 18.dp else 14.dp, bottom = if (wide) 15.dp else 12.dp), maxLines = 1)
+        RsText(title, Rs.type.groupTitle.copy(fontSize = if (wide) 19.sp else 17.sp, lineHeight = if (wide) 25.sp else 22.sp), c.text, Modifier.padding(start = 16.dp, end = 12.dp, bottom = 13.dp), maxLines = 1)
     }
 }
+
+/** Grund einer Logokarte: etwas heller als die Kachel, damit der Fächer sich abhebt */
+private val LOGO_CARD = androidx.compose.ui.graphics.Color(0xFF343944)
 
 @Composable
 private fun LogoPic(l: at.romeserver.nativ.data.SeerrLogo?, m: Modifier) {

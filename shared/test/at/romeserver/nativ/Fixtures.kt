@@ -265,6 +265,13 @@ internal val seriesD = seerrFilm.copy(
     ),
 )
 
+internal val seerrEps = (1..7).map { at.romeserver.nativ.data.SeerrEpisode(it, listOf("Lang, lang ist's her", "Infiziert", "Ellie", "Bitte halt meine Hand", "Durchhalten", "Verwandte", "Zurückgelassen")[it - 1], "2025-04-${10 + it}",
+    "Joel und Ellie müssen sich einer Entscheidung stellen, die alles verändert – und die Stadt ist nicht so sicher, wie sie scheint.", if (it < 5) "img://${20 + it}" else null, null, 8.1 + it / 10.0) }
+internal val seriesUi = at.romeserver.nativ.feature.requests.SeerrUi(
+    ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = seriesD, sel = setOf(2, 3),
+    seasons = mapOf(2 to at.romeserver.nativ.data.SeerrSeasonInfo(2, "Staffel 2", "Fünf Jahre später: Joel und Ellie haben sich in Jackson ein neues Leben aufgebaut.", "img://8", seerrEps)), similar = seerrRow,
+)
+
 internal val dl = at.romeserver.nativ.data.RsDownloads(
     tempo = 48_300_000, pausiert = false, frei = 3_400_000_000_000,
     eintraege = listOf(

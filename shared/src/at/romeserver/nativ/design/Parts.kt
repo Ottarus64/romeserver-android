@@ -2,6 +2,7 @@ package at.romeserver.nativ.design
 
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.semantics.stateDescription
@@ -363,6 +364,49 @@ fun PickPill(label: String, active: Boolean, options: List<Pair<String, String>>
                     if (k == current) Icon(Icons.Rounded.Check, "Gewählt", tint = c.accentText, modifier = Modifier.padding(start = 16.dp).size(19.dp))
                 }
             }
+        }
+    }
+}
+
+/** eine Möglichkeit in [ValueRow]; [hint] erklärt sie, wo der Name allein nicht reicht */
+class Opt<T>(val value: T, val label: String, val hint: String? = null)
+
+/**
+ * Einstellung in einer ruhigen Zeile: links der Name, rechts, was gerade gilt. Antippen öffnet die Möglichkeiten gleich daneben –
+ * dort steht auch die Erklärung, damit die Seite selbst kurz bleibt.
+ */
+@Composable
+fun <T> ValueRow(title: String, options: List<Opt<T>>, current: T, hint: String? = null, onPick: (T) -> Unit) {
+    val c = Rs.colors
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clickable { open = true }.heightIn(min = 55.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 26.sp), c.text, Modifier.weight(1f).padding(end = 12.dp), maxLines = 2)
+        Box {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RsText(options.firstOrNull { it.value == current }?.label.orEmpty(), Rs.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp), c.textDim, maxLines = 1)
+                Icon(Icons.Rounded.UnfoldMore, null, tint = c.textDim.copy(alpha = 0.7f), modifier = Modifier.padding(start = 5.dp).size(18.dp))
+            }
+            RsMenu(open, { open = false }, Modifier.heightIn(max = 460.dp).widthIn(max = 320.dp)) { ValueChoices(options, current, hint) { open = false; if (it != current) onPick(it) } }
+        }
+    }
+}
+
+/** Inhalt des Menüs von [ValueRow] */
+@Composable
+fun <T> ValueChoices(options: List<Opt<T>>, current: T, hint: String?, onPick: (T) -> Unit) {
+    val c = Rs.colors
+    if (hint != null) {
+        RsText(hint, Rs.type.cardSub.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp), maxLines = 5)
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+    }
+    options.forEach { o ->
+        Row(Modifier.fillMaxWidth().clickable { onPick(o.value) }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                RsText(o.label, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp), if (o.value == current) c.accentText else c.text)
+                o.hint?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, maxLines = 3) }
+            }
+            // Platz für den Haken ist immer da – sonst wäre die Zeile der Wahl schmaler als die anderen
+            Box(Modifier.padding(start = 14.dp).size(19.dp)) { if (o.value == current) Icon(Icons.Rounded.Check, "Gewählt", tint = c.accentText) }
         }
     }
 }

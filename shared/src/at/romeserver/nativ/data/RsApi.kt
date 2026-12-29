@@ -114,8 +114,8 @@ data class SeerrEpisode(val nr: Int = 0, val name: String = "", val datum: Strin
 data class SeerrRole(
     val art: String = "film", val tmdb: Int = 0, val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
     val status: String = "", val jf: String? = null, val bewertung: Double? = null, val stimmen: Int = 0, val beliebt: Double = 0.0, val rolle: String = "",
-    val datum: String? = null, val genres: List<Int> = emptyList(), val jobs: List<String> = emptyList(),
-) { fun item() = SeerrItem(art, tmdb, titel, jahr, poster, hinter, status, jf, bewertung, stimmen, beliebt) }
+    val datum: String? = null, val genres: List<Int> = emptyList(), val jobs: List<String> = emptyList(), val sprache: String? = null, val original: String? = null,
+) { fun item() = SeerrItem(art, tmdb, titel, jahr, poster, hinter, status, jf, bewertung, stimmen, beliebt, original = original, sprache = sprache) }
 @Serializable
 data class SeerrPersonInfo(
     val id: Int = 0, val name: String = "", val bio: String = "", val bild: String? = null, val geboren: String? = null, val gestorben: String? = null,

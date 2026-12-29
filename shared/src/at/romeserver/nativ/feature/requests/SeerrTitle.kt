@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -163,6 +164,10 @@ data class SeerrUi(
     /** Anfrage-Blatt offen */
     val sheet: Boolean = false,
     val season: SeasonUi? = null,
+    /** gewählte Staffel auf der Seite (null: siehe [firstSeason]) und was von den Staffeln schon geladen ist */
+    val pick: Int? = null,
+    val seasons: Map<Int, SeerrSeasonInfo> = emptyMap(),
+    val seasonErr: Map<Int, String> = emptyMap(),
 )
 
 class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
@@ -174,20 +179,25 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
         set(v) { _ui.value = v }
     private val art = if (ref.art == "serie") "serie" else "film"
     private val path = "/seerr/titel/$art/${ref.tmdb}"
+    /** Staffeln, die gerade laden – muss vor init stehen: bei vorgeladenen Seiten geht es dort sofort los */
+    private val seasonJobs = HashSet<Int>()
 
     init {
         // gemerkt (vorgeladen beim Antippen oder vom letzten Besuch): sofort zeigen, still erneuern
         val known = graph.rs.peek<SeerrTitle>(path)
         val cached = known?.first
         if (cached != null) st = st.copy(d = cached, sel = preselect(cached, false))
+        // die Wertung zugleich holen, damit sie mit den Angaben zusammen dasteht
+        val mark = viewModelScope.launch { graph.scores.fill(listOf(SeerrItem(art = art, tmdb = ref.tmdb)), 1_500) }
         viewModelScope.launch {
             // läuft das Vorladen noch, dessen Antwort nehmen; eben erst geholt: nicht noch einmal fragen
             runCatching {
                 if (cached != null && known.second < at.romeserver.nativ.data.SeerrWarm.FRESH) cached
                 else (if (cached == null) graph.seerrWarm.start(ref.art, ref.tmdb).await() else null) ?: graph.rs.get<SeerrTitle>(path)
             }
-                .onSuccess { d -> st = st.copy(d = d, err = null, sel = if (st.d == null || st.done != null) preselect(d, st.k4) else st.sel) }
+                .onSuccess { d -> if (st.d == null) mark.join(); st = st.copy(d = d, err = null, sel = if (st.d == null || st.done != null) preselect(d, st.k4) else st.sel) }
                 .onFailure { e -> if (st.d == null) st = st.copy(err = e.message ?: "Seerr antwortet gerade nicht") }
+            st.d?.let { d -> graph.scores.learn(d); firstSeason(d.staffeln.orEmpty())?.let { if (st.pick == null) pickSeason(it) } }
             // „+“ in der Suche: gleich anfragen
             if (ref.request && st.d?.let { canRequest(it, st.k4) } == true) st = st.copy(sheet = true)
         }
@@ -195,9 +205,10 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
             // beide zugleich holen; gezeigt wird zusammen (sonst schöbe sich die erste Reihe nachträglich vor die zweite)
             val pe = "/seerr/aehnlich/$art/${ref.tmdb}?typ=empfehlung"; val pa = "/seerr/aehnlich/$art/${ref.tmdb}?typ=aehnlich"
             fun show(e: SeerrList?, a: SeerrList?) {
-                val sim = e?.ergebnisse.orEmpty().filter { it.poster != null }.take(20)
+                val sim = near(e?.ergebnisse.orEmpty()).take(20)
                 val seen = sim.map { it.art + it.tmdb }.toSet()
-                st = st.copy(similar = sim, alike = a?.ergebnisse.orEmpty().filter { it.poster != null && it.art + it.tmdb !in seen }.take(20))
+                st = st.copy(similar = sim, alike = near(a?.ergebnisse.orEmpty()).filter { it.art + it.tmdb !in seen }.take(20))
+                viewModelScope.launch { graph.scores.fill(st.similar + st.alike, 1) }
             }
             val ce = graph.rs.peek<SeerrList>(pe); val ca = graph.rs.peek<SeerrList>(pa)
             if (ce != null) show(ce.first, ca?.first)
@@ -346,24 +357,46 @@ class SeerrViewModel(private val graph: AppGraph, ref: SeerrRef) : ViewModel() {
         }
     }
 
-    /** Staffel antippen: Folgen ansehen */
+    /** Staffel auf der Seite wählen; Nachbarn gleich mit, damit der nächste Tipp sofort etwas zeigt */
+    fun pickSeason(nr: Int) {
+        st = st.copy(pick = nr)
+        val all = st.d?.staffeln.orEmpty().map { it.nr }
+        val i = all.indexOf(nr)
+        viewModelScope.launch { loadSeason(nr); listOfNotNull(all.getOrNull(i + 1), all.getOrNull(i - 1)).forEach { loadSeason(it) } }
+    }
+
+    private suspend fun loadSeason(nr: Int) {
+        val d = st.d ?: return
+        if (nr in st.seasons || !seasonJobs.add(nr)) return
+        val p = "/seerr/staffel/${d.tmdb}/$nr"
+        kotlinx.coroutines.coroutineScope {
+            // Wertungen gleich dazu, sonst sprängen die Schildchen nach
+            val marks = async { kotlinx.coroutines.withTimeoutOrNull(3_000) { graph.scores.episodes(d.tmdb, nr) }.orEmpty() }
+            runCatching { graph.rs.kept<SeerrSeasonInfo>(p, 6 * 3600_000L) }
+                .onSuccess { i -> val m = marks.await(); st = st.copy(seasons = st.seasons + (nr to rated(i, m)), seasonErr = st.seasonErr - nr) }
+                .onFailure { e -> marks.cancel(); st = st.copy(seasonErr = st.seasonErr + (nr to (e.message ?: "Folgen nicht erreichbar"))) }
+        }
+        seasonJobs.remove(nr)
+    }
+
+    /** Folge antippen: das Blatt mit allen Folgen der Staffel */
     fun openSeason(nr: Int) {
         val d = st.d ?: return
         val s = d.staffeln.orEmpty().firstOrNull { it.nr == nr } ?: return
-        val p = "/seerr/staffel/${d.tmdb}/$nr"
-        st = st.copy(season = SeasonUi(nr, s.name, s.poster ?: d.poster, graph.rs.peek<SeerrSeasonInfo>(p)?.first))
-        viewModelScope.launch {
-            runCatching { graph.rs.get<SeerrSeasonInfo>(p) }
-                .onSuccess { i -> if (st.season?.nr == nr) st = st.copy(season = st.season?.copy(info = i)) }
-                .onFailure { e -> if (st.season?.nr == nr && st.season?.info == null) st = st.copy(season = st.season?.copy(err = e.message ?: "Folgen nicht erreichbar")) }
-        }
+        st = st.copy(season = SeasonUi(nr, s.name, s.poster ?: d.poster, st.seasons[nr], st.seasonErr[nr]))
     }
 
     fun closeSeason() { st = st.copy(season = null) }
     fun clearMsg() { st = st.copy(msg = null) }
 }
 
+/** Ähnliches ohne Fernes – außer der Titel kommt selbst von dort, dann ist fast alles Ähnliche fern und gehört gezeigt */
+internal fun near(l: List<SeerrItem>): List<SeerrItem> = l.filter { it.poster != null }.let { p -> p.filter(ForYou::familiar).takeIf { it.size * 2 >= p.size } ?: p }
+
 /** Radarr (Filme) bzw. Sonarr (Serien) */
+/** IMDb-Wertung je Folge, sonst die von Seerr – mit TheTVDB als Quelle steht dort überall eine leere „1“ */
+internal fun rated(i: SeerrSeasonInfo, imdb: Map<Int, Double>) = i.copy(folgen = i.folgen.map { e -> e.copy(wert = imdb[e.nr] ?: e.wert?.takeIf { it > 1.0 }) })
+
 fun arrName(d: SeerrTitle?) = d?.arr?.dienst?.let { if (it == "sonarr") "Sonarr" else "Radarr" } ?: if (d?.art == "serie") "Sonarr" else "Radarr"
 
 /** Darf man (noch) etwas anfragen? */
@@ -421,7 +454,7 @@ fun SeerrRoute(graph: AppGraph, route: Route.Seerr, open: (Route) -> Unit, back:
                 }
             },
             onManage = vm::manage,
-            onSeason = vm::openSeason,
+            onSeason = vm::openSeason, onSeasonPick = vm::pickSeason,
             onPerson = { p -> p.id.toIntOrNull()?.let { open(Route.SeerrPerson(it, p.name, p.imageUrl)) } },
             onCollection = { s -> open(Route.SeerrCollection(s.id, s.name, s.poster, s.hinter)) },
             onItem = { x -> open(x.ref().route()) },
@@ -475,6 +508,7 @@ fun SeerrPageContent(
     onMenu: (String) -> Unit,
     onManage: (Int, String) -> Unit,
     onSeason: (Int) -> Unit,
+    onSeasonPick: (Int) -> Unit = {},
     onPerson: (PersonCard) -> Unit,
     onCollection: (at.romeserver.nativ.data.SeerrCollRef) -> Unit,
     onItem: (SeerrItem) -> Unit,
@@ -539,7 +573,7 @@ fun SeerrPageContent(
       }
     }
     val head: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { posterTop ->
-        val meta = seerrMeta(d, serie)
+        val meta = seerrMeta(d, serie, LocalScores.current[r.art + r.tmdb]?.w)
         val label = when {
             st.isEmpty() -> "Nicht in deiner Bibliothek"
             st == "verfuegbar" -> "In deiner Bibliothek"
@@ -599,21 +633,9 @@ fun SeerrPageContent(
             d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
                 item(key = "seasons") {
                     Box(Modifier.then(if (wide) Modifier else Modifier.animateItem(fadeInSpec = tween(240), placementSpec = null, fadeOutSpec = null))) {
-                    Section("Staffeln") {
-                        if (wide) SeasonGrid(ss, d.poster, onSeason) else ss.forEachIndexed { i, s ->
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onSeason(s.nr) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.width(44.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(c.surface2)) { RsImage(s.poster ?: d.poster, Modifier.fillMaxSize()) }
-                                Spacer(Modifier.width(14.dp))
-                                Column(Modifier.weight(1f)) {
-                                    RsText(s.name, Rs.type.button.copy(fontSize = 15.5.sp), c.text)
-                                    RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-                                }
-                                if (s.st.isNotEmpty()) StatusPill(s.st)
-                            }
-                        }
+                        SeasonsPart(ui, ss, onPick = onSeasonPick, onOpen = onSeason)
                     }
-                                    }
-}
+                }
             }
             // Regie bzw. Erfinder vorne, dann die Besetzung (gleiche Person nur einmal)
             val cast = (d.regiePersonen + d.besetzung).distinctBy { it.id }
@@ -656,45 +678,110 @@ private fun InfoWaits(modifier: Modifier) {
     }
 }
 
-/** Infozeile wie auf der Detailseite: Jahr, Laufzeit, ★ (IMDb, sonst TMDB), Tomate, Freigabe */
-fun seerrMeta(d: SeerrTitle?, serie: Boolean): List<Meta> {
+/** Infozeile wie auf der Detailseite: Jahr, Laufzeit, ★ (dieselbe wie auf den Karten: [imdb], sonst Seerr, sonst TMDB), Tomate, Freigabe */
+fun seerrMeta(d: SeerrTitle?, serie: Boolean, imdb: Double? = null): List<Meta> {
     if (d == null) return emptyList()
     val out = ArrayList<Meta>()
     d.jahr?.let { out += Meta.Text(it) }
     d.laufzeit?.let { m -> out += Meta.Text(at.romeserver.nativ.data.dauer(m)) }
-    val stars = d.bewertungen.imdb?.wert ?: d.bewertung?.takeIf { it > 0 }
+    val stars = imdb ?: d.bewertungen.imdb?.wert ?: d.bewertung?.takeIf { it > 0 }
     if (stars != null) out += Meta.Stars(stars.toFloat())
     d.bewertungen.rt?.kritik?.let { out += Meta.Critics(it) }
     d.fsk?.let { out += Meta.Badge(it) }
     return out
 }
 
-/** Staffeln am Rechner: als Poster nebeneinander, so groß wie in der Bibliothek – ein Klick zeigt die Folgen */
+/** Welche Staffel zuerst: die erste, die noch fehlt – ist nichts oder alles da, die erste */
+internal fun firstSeason(ss: List<at.romeserver.nativ.data.SeerrSeason>): Int? =
+    (if (ss.any { it.st == "verfuegbar" }) ss.firstOrNull { it.st.isEmpty() && it.folgen > 0 } else null)?.nr ?: ss.firstOrNull { it.nr > 0 }?.nr ?: ss.firstOrNull()?.nr
+
+/** Schnitt der Folgen – erst sinnvoll, wenn die meisten eine Wertung haben */
+internal fun seasonStars(l: List<at.romeserver.nativ.data.SeerrEpisode>): Double? =
+    l.mapNotNull { it.wert }.takeIf { it.isNotEmpty() && it.size * 2 >= l.size }?.average()
+
+/**
+ * Staffeln wie auf der Detailseite der Bibliothek: oben die Auswahl, darunter in einer Zeile, was für die Staffel gilt, und ihre
+ * Folgen als Bilder zum Wischen. Antippen öffnet das Blatt mit allen Folgen samt Text.
+ */
 @Composable
-private fun SeasonGrid(all: List<at.romeserver.nativ.data.SeerrSeason>, fallback: String?, onSeason: (Int) -> Unit) {
+private fun SeasonsPart(ui: SeerrUi, all: List<at.romeserver.nativ.data.SeerrSeason>, onPick: (Int) -> Unit, onOpen: (Int) -> Unit) {
     val c = Rs.colors
-    val gap = 20.dp
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cols = at.romeserver.nativ.design.gridCols(maxWidth)
-        val one = at.romeserver.nativ.design.colDp(maxWidth, gap, cols)
-        Column(verticalArrangement = Arrangement.spacedBy(26.dp)) {
-            all.chunked(cols).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    row.forEach { s ->
-                        Column(Modifier.width(one).rsPressable { onSeason(s.nr) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(at.romeserver.nativ.design.RsShapes.card).background(c.surface2)) {
-                                RsImage(s.poster ?: fallback, Modifier.fillMaxSize())
-                                if (s.st.isNotEmpty()) StatusMark(s.st, Modifier.align(Alignment.TopStart).padding(8.dp))
-                            }
-                            RsText(s.name, Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp), c.text.copy(alpha = 0.9f), Modifier.padding(top = 10.dp))
-                            RsText(listOfNotNull(if (s.folgen > 0) "${s.folgen} Folgen" else null, s.jahr).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim)
-                        }
-                    }
+    val pad = Rs.layout.pad
+    val nr = ui.pick ?: firstSeason(all) ?: return
+    val s = all.firstOrNull { it.nr == nr } ?: return
+    val info = ui.seasons[nr]
+    Column(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
+        at.romeserver.nativ.design.SectionHeader(if (all.size == 1) s.name else "Staffeln")
+        if (all.size > 1) {
+            val row = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = all.indexOfFirst { it.nr == nr }.let { if (it > 2) it - 1 else 0 })
+            androidx.compose.foundation.lazy.LazyRow(state = row, contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                items(all.size, key = { all[it].nr }) { i -> SeasonChip(all[i], all[i].nr == nr) { onPick(all[i].nr) } }
+            }
+        }
+        // immer gleich hoch – beim Wechseln verrutscht nichts
+        Row(Modifier.padding(horizontal = pad).height(26.dp), verticalAlignment = Alignment.CenterVertically) {
+            val n = info?.folgen?.size?.takeIf { it > 0 } ?: s.folgen
+            val st = Rs.type.cardSub.copy(fontSize = if (Rs.layout.wide) 15.5.sp else 14.5.sp, lineHeight = 20.sp)
+            RsText(listOfNotNull(if (n == 1) "1 Folge" else if (n > 1) "$n Folgen" else "Noch keine Folgen", s.jahr, info?.let { seasonStars(it.folgen) }?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString(" · "), st, c.textDim)
+            if (s.st.isNotEmpty()) RsText("  ·  " + (seerrStatusText(s.st) ?: ""), st.copy(fontWeight = FontWeight.SemiBold), stateColor(s.st, c.accentText))
+        }
+        val w = at.romeserver.nativ.feature.detail.episodeCardWidth()
+        androidx.compose.animation.AnimatedContent(
+            nr to (info != null || ui.seasonErr[nr] != null), Modifier.padding(top = 10.dp),
+            transitionSpec = { androidx.compose.animation.fadeIn(tween(220, 40)) togetherWith androidx.compose.animation.fadeOut(tween(140)) }, label = "folgen",
+        ) { (k, _) ->
+            val l = ui.seasons[k]?.folgen
+            when {
+                l == null && ui.seasonErr[k] != null || l != null && l.isEmpty() || s.folgen == 0 && l == null ->
+                    if (ui.seasonErr[k] != null) RsText(ui.seasonErr[k]!!, Rs.type.body, c.textDim, Modifier.padding(horizontal = pad, vertical = 14.dp), maxLines = 3) else Spacer(Modifier.height(1.dp))
+                else -> androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(16.dp), userScrollEnabled = l != null) {
+                    if (l == null) items(3) { SeasonWait(w) } else items(l.size, key = { l[it].nr }) { i -> SeasonEpisode(l[i], w) { onOpen(k) } }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun SeasonChip(s: at.romeserver.nativ.data.SeerrSeason, on: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    val bg by androidx.compose.animation.animateColorAsState(if (on) c.text.copy(alpha = 0.92f) else Color.White.copy(alpha = 0.07f), tween(180), label = "chip")
+    Row(Modifier.height(38.dp).clip(RoundedCornerShape(19.dp)).background(bg).rsPressable(onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        // schon da oder unterwegs: ein kleiner Punkt in der Farbe des Stands
+        if (s.st.isNotEmpty()) { Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(stateColor(s.st, c.accentText))); Spacer(Modifier.width(8.dp)) }
+        RsText(s.name, Rs.type.button.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), if (on) c.bg else c.text.copy(alpha = 0.85f), maxLines = 1)
+    }
+}
+
+/** Folge wie in der Bibliothek, nur ohne Abspielen */
+@Composable
+private fun SeasonEpisode(e: at.romeserver.nativ.data.SeerrEpisode, w: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val c = Rs.colors
+    Column(Modifier.width(w).rsPressable(onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+            RsText(e.nr.toString(), Rs.type.pageTitle, c.textDim.copy(alpha = 0.35f))
+            if (e.bild != null) RsImage(e.bild, Modifier.fillMaxSize())
+            e.wert?.let { at.romeserver.nativ.feature.detail.RatingBadge(it.toFloat(), Modifier.align(Alignment.TopEnd).padding(8.dp)) }
+        }
+        RsText(e.name.ifBlank { "Folge ${e.nr}" }, Rs.type.cardTitle.copy(fontSize = 16.4.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.9f), Modifier.padding(top = 11.dp), maxLines = 1)
+        RsText(listOfNotNull("Folge ${e.nr}", e.laenge?.let { at.romeserver.nativ.data.dauer(it) }, e.datum?.let(::dayMid)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 1.dp), maxLines = 1)
+    }
+}
+
+@Composable
+private fun SeasonWait(w: androidx.compose.ui.unit.Dp) {
+    val c = Rs.colors
+    Column(Modifier.width(w)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface))
+        Box(Modifier.padding(top = 11.dp).height(21.dp), contentAlignment = Alignment.CenterStart) { Box(Modifier.width(w * 0.6f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(c.surface)) }
+        Box(Modifier.padding(top = 1.dp).height(20.dp), contentAlignment = Alignment.CenterStart) { Box(Modifier.width(w * 0.4f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c.surface)) }
+    }
+}
+
+/** „5. Mai 2023“ */
+private fun dayMid(iso: String): String = runCatching {
+    java.time.LocalDate.parse(iso.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d. MMM yyyy", java.util.Locale.GERMAN))
+}.getOrDefault(iso)
 
 /** Abschnitt: Überschrift wie die Reihen, Inhalt auf einer ruhigen Fläche */
 @Composable

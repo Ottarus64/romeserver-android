@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
@@ -91,9 +94,12 @@ import at.romeserver.nativ.update.UpdateState
 import at.romeserver.nativ.design.HeaderCircle
 import at.romeserver.nativ.design.Palette
 import at.romeserver.nativ.design.Rs
+import at.romeserver.nativ.design.Opt
+import at.romeserver.nativ.design.ValueRow
 import at.romeserver.nativ.design.RsButton
 import at.romeserver.nativ.design.RsImage
 import at.romeserver.nativ.design.RsText
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
 import at.romeserver.nativ.design.rsPressable
 
@@ -401,6 +407,7 @@ fun SettingsContent(
     onWhatsNew: () -> Unit = {},
     /** Rechner: Downloads als Bereich rechts (sonst öffnet [onDevice] die eigene Seite) */
     devicePane: (@Composable () -> Unit)? = null,
+    startFind: String = "",
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -430,7 +437,7 @@ fun SettingsContent(
                 }
                 if (notes == null) Spacer(Modifier.height(12.dp))
                 if (notes != null) NotesPart(notes, onNotes, onNotesAllow, updateNotify, onUpdateNotify)
-                else Card(pad = 16.dp) { ToggleRow("Hinweis bei neuer Version", "Beim Öffnen der App melden", updateNotify) { onUpdateNotify(!updateNotify) } }
+                else Card(tight = true) { ToggleRow("Hinweis bei neuer Version", null, updateNotify) { onUpdateNotify(!updateNotify) } }
                 Section("Hilfe")
                 Card {
                     RsText("Fehlerbericht senden", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
@@ -444,7 +451,11 @@ fun SettingsContent(
             }
         }
     }
-    val overview: @Composable () -> Unit = { Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin) }
+    // Suche über alle Einstellungen: bleibt stehen, wenn man von einem Treffer zurückkommt
+    var find by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(startFind) }
+    val overview: @Composable () -> Unit = {
+        FindField(find, { find = it }, Modifier.padding(start = 14.dp, end = 14.dp, top = 20.dp))
+        if (find.isNotBlank()) Found(find, { onPage(it) }, onDevice) else Overview(look, accounts, avatarUrl, conn, play, lang, update, onPage, onDeviceSub, onDevice, onAdmin) }
     if (Rs.layout.wide) {
         // Rechner: die Hauptleiste bleibt, wie sie ist; statt einer zweiten Leiste führen Kacheln in die Bereiche. Deren
         // Inhalt ist eine Stufe kleiner als die übrige App: hier wird gelesen und geklickt, nicht aus der Ferne geschaut
@@ -458,12 +469,15 @@ fun SettingsContent(
             ) { p ->
               // Kopf wechselt mit: sonst stünde kurz der neue Titel über dem alten Inhalt
               Column(Modifier.fillMaxSize()) {
-                if (p == null) RsText("Einstellungen", Rs.type.pageTitle, c.text, Modifier.padding(start = pad, top = 26.dp, bottom = 18.dp))
+                if (p == null) Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 22.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RsText("Einstellungen", Rs.type.pageTitle, c.text, Modifier.weight(1f))
+                    FindField(find, { find = it }, Modifier.width(320.dp))
+                }
                 else Row(Modifier.padding(start = pad, top = 22.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     at.romeserver.nativ.design.HeaderCircle({ onPage(null) }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Zurück", tint = Color.White, modifier = Modifier.size(24.dp)) }
                     RsText(SettingsPage.title(p), Rs.type.pageTitle, c.text, Modifier.padding(start = 14.dp))
                 }
-                if (p == null) TileMenu(look, accounts, avatarUrl, conn, play, lang, update, onPage, toDevice, onAdmin)
+                if (p == null) TileMenu(look, accounts, avatarUrl, conn, play, lang, update, onPage, toDevice, onAdmin, find)
                 else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * 0.86f, d.fontScale)) {
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         // bündig mit der Überschrift: die Karten bringen selbst 14 dp mit
@@ -511,11 +525,72 @@ private fun Head(title: String, onBack: () -> Unit) {
     }
 }
 
+/** eine Einstellung für die Suche: Name, Bereich und Wörter, unter denen man sie auch suchen würde */
+internal class Find(val title: String, val page: String, val words: String = "")
+
+internal val FINDS = listOf(
+    Find("Akzentfarbe", SettingsPage.LOOK, "farben aussehen rot blau"), Find("Farbstimmung", SettingsPage.LOOK, "farben adaptiv"), Find("Hintergrund", SettingsPage.LOOK, "schwarz grau dunkel oled"),
+    Find("Reihen der Startseite", SettingsPage.LOOK, "ordnen sortieren reihenfolge ausblenden home"), Find("Spotlight der Startseite", SettingsPage.LOOK, "großes bild banner wechseln merkliste"),
+    Find("Spotlight bei Anfragen", SettingsPage.LOOK, "großes bild banner empfehlungen beliebt seerr"), Find("Zwischen Geräten abgleichen", SettingsPage.LOOK, "sync synchronisieren weiter ansehen handy pc"),
+    Find("Romeserver-Intro", SettingsPage.PLAY, "vorfilm kino"), Find("Nächste Folge automatisch", SettingsPage.PLAY, "autoplay weiter"), Find("Zufällig nur Ungesehenes", SettingsPage.PLAY, "shuffle würfel zufall"),
+    Find("Vorspann überspringen", SettingsPage.PLAY, "intro skip"), Find("Abspann", SettingsPage.PLAY, "outro ende credits übersicht skip"), Find("Vor- und Zurückspringen", SettingsPage.PLAY, "doppeltippen spulen sekunden pfeiltasten"),
+    Find("Qualität", SettingsPage.PLAY, "datenrate mbit original unterwegs zu hause mobil bitrate"), Find("Player in der Farbe des Titels", SettingsPage.PLAY, "farbe"),
+    Find("Sprache und Untertitel wählen", SettingsPage.LANG, "ton audio deutsch englisch regel"), Find("Wahl je Serie merken", SettingsPage.LANG, "ton untertitel vergessen"),
+    Find("Aussehen der Untertitel", SettingsPage.LANG, "größe schrift hintergrund helligkeit"),
+    Find("Downloads", SettingsPage.DEVICE, "offline speicher laden wlan codec stufen"), Find("Verbindung", SettingsPage.CONN, "server adresse heimnetz tailscale vermittler rs-api ip"),
+    Find("Quick Connect", SettingsPage.QUICK, "code fernseher tv gerät anmelden"), Find("Benutzer wechseln", SettingsPage.USERS, "konto profil hinzufügen anmelden"), Find("Abmelden", SettingsPage.USERS, "konto logout"),
+    Find("Nach Updates suchen", SettingsPage.APP, "version aktualisieren neu"), Find("Was ist neu", SettingsPage.APP, "neuerungen version"), Find("Benachrichtigungen", SettingsPage.APP, "hinweis mitteilung neue folgen anfragen"),
+    Find("Fehlerbericht senden", SettingsPage.APP, "hilfe protokoll absturz problem"),
+) + if (at.romeserver.nativ.platform.AppInfo.desktop) listOf(
+    Find("Größe der Oberfläche", SettingsPage.LOOK, "zoom kleiner größer prozent"), Find("Fenster und Vollbild", SettingsPage.LOOK, "maximiert f11"), Find("Bildberechnung", SettingsPage.PLAY, "ruckelt grafik"),
+) else listOf(Find("Wischgesten im Player", SettingsPage.PLAY, "helligkeit lautstärke halten tempo schneller"), Find("Widget", SettingsPage.LOOK, "startbildschirm weiter ansehen"))
+
+/** Treffer: jedes Wort muss vorkommen; steht es im Namen, zuerst */
+internal fun findSettings(q: String): List<Find> {
+    val w = q.trim().lowercase().split(' ').filter { it.isNotEmpty() }
+    return FINDS.filter { f -> w.all { it in (f.title + " " + f.words + " " + SettingsPage.title(f.page)).lowercase() } }.sortedByDescending { f -> w.count { it in f.title.lowercase() } }
+}
+
+@Composable
+private fun Found(q: String, onPage: (String) -> Unit, onDevice: () -> Unit) {
+    val c = Rs.colors
+    val l = remember(q) { findSettings(q) }
+    if (l.isEmpty()) { RsText("Dazu gibt es keine Einstellung.", Rs.type.body, c.textDim, Modifier.padding(start = 20.dp, top = 26.dp)); return }
+    Card(Modifier.padding(top = 14.dp), tight = true) {
+        l.forEachIndexed { i, f ->
+            if (i > 0) Divider()
+            Row(Modifier.fillMaxWidth().clickable { if (f.page == SettingsPage.DEVICE) onDevice() else onPage(f.page) }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    RsText(f.title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+                    if (f.title != SettingsPage.title(f.page)) RsText(SettingsPage.title(f.page), Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                }
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = c.textDim, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FindField(q: String, onQ: (String) -> Unit, modifier: Modifier) {
+    val c = Rs.colors
+    Row(modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(14.dp)).background(c.surface).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.Search, null, tint = c.textDim, modifier = Modifier.size(21.dp))
+        Box(Modifier.weight(1f).padding(start = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (q.isEmpty()) RsText("Einstellung suchen", Rs.type.body.copy(fontSize = 16.sp), c.textDim)
+            androidx.compose.foundation.text.BasicTextField(
+                q, onQ, Modifier.fillMaxWidth(), singleLine = true, textStyle = Rs.type.body.copy(fontSize = 16.sp, color = c.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            )
+        }
+        if (q.isNotEmpty()) SmallIcon(Icons.Rounded.Close, "Löschen") { onQ("") }
+    }
+}
+
 /** Rechner: Übersicht aus Kacheln, jede mit dem, was gerade gilt; sie füllen die Höhe, ohne riesig zu werden */
 @Composable
 private fun TileMenu(
     look: LookPrefs, accounts: List<AccountUi>, avatarUrl: String?, conn: ConnUi, play: PlaySettings, lang: at.romeserver.nativ.player.LangMemory.Prefs, update: UpdateState,
-    onPage: (String?) -> Unit, onDevice: () -> Unit, onAdmin: (() -> Unit)?,
+    onPage: (String?) -> Unit, onDevice: () -> Unit, onAdmin: (() -> Unit)?, find: String = "",
 ) {
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
@@ -539,6 +614,7 @@ private fun TileMenu(
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val h = ((maxHeight - 28.dp - gap * (rows.size - 1)) / rows.size).coerceIn(136.dp, 216.dp)
         val sc = rememberScrollState()
+        if (find.isNotBlank()) { Column(Modifier.fillMaxSize().verticalScroll(sc).padding(horizontal = Rs.layout.pad - 14.dp).widthIn(max = 900.dp)) { Found(find, { onPage(it) }, onDevice) }; return@BoxWithConstraints }
         Column(Modifier.fillMaxSize().wheel(sc).verticalScroll(sc).padding(start = Rs.layout.pad, end = Rs.layout.pad, bottom = 28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) {
             rows.forEach { r -> Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap)) { r.forEach { t ->
                 val hue = at.romeserver.nativ.design.Palette.tile(t.hue)
@@ -570,7 +646,7 @@ private fun Overview(
     val c = Rs.colors
     val me = accounts.firstOrNull { it.current }
     // Konto: nur das aktuelle Profil – weitere Benutzer, Wechseln und Abmelden auf der eigenen Seite
-    Card(Modifier.padding(top = 22.dp), pad = 6.dp) {
+    Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPage(SettingsPage.USERS) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(me?.name.orEmpty(), avatarUrl ?: me?.image, 62.dp)
             Spacer(Modifier.width(14.dp))
@@ -584,9 +660,9 @@ private fun Overview(
 
     // Bereiche: je eine Zeile mit dem, was gerade gilt – alles in einem Block, Aussehen zuerst
     Card(Modifier.padding(top = 14.dp), pad = 6.dp) {
-        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "${look.accent} · Farbstimmung ${look.mood.label.lowercase()} · Startseite") { onPage(SettingsPage.LOOK) }
+        NavRow(Icons.Rounded.Palette, at.romeserver.nativ.design.Palette.tile(32), "Aussehen", "Farben, Startseite, Spotlight") { onPage(SettingsPage.LOOK) }
         NavRow(Icons.Rounded.PlayCircle, at.romeserver.nativ.design.Palette.tile(155), "Wiedergabe",
-            listOf(if (play.skipIntro == SkipMode.AUTO) "Intro überspringen automatisch" else "Intro: ${play.skipIntro.label}", if (play.autoNext) "Nächste Folge automatisch" else null).filterNotNull().joinToString(" · ")) { onPage(SettingsPage.PLAY) }
+            "Überspringen, Qualität, Gesten") { onPage(SettingsPage.PLAY) }
         NavRow(Icons.Rounded.Translate, at.romeserver.nativ.design.Palette.tile(235), "Sprache & Untertitel",
             lang.rules.firstOrNull()?.let { r -> at.romeserver.nativ.player.LangMemory.langName(r.audio) + ", " + at.romeserver.nativ.player.LangMemory.subName(r.sub) + if (lang.rules.size > 1) " (+${lang.rules.size - 1})" else "" }
                 ?: "Wie der Server · pro Serie merken: " + if (lang.learn) "an" else "aus") { onPage(SettingsPage.LANG) }
@@ -788,54 +864,50 @@ private fun NavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: 
 
 @Composable
 private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
-    val c = Rs.colors
+    val wide = Rs.layout.wide
     Section("Abspielen")
-    Card {
-        Pick("Romeserver-Intro", "Läuft davor, wenn du von Anfang an schaust", at.romeserver.nativ.data.IntroFor.entries.map { it to it.label }, play.introFor) { onPlay(play.copy(introFor = it)) }
+    Card(tight = true) {
+        ValueRow("Romeserver-Intro", at.romeserver.nativ.data.IntroFor.entries.map { Opt(it, it.label) }, play.introFor, "Läuft davor, wenn du von Anfang an schaust.") { onPlay(play.copy(introFor = it)) }
         Divider()
-        ToggleRow("Nächste Folge automatisch", "Am Ende zählt es 15 Sekunden herunter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
+        ToggleRow("Nächste Folge automatisch", null, play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
         Divider()
-        ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
+        ToggleRow("Zufällig nur Ungesehenes", null, play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
     }
     Section("Überspringen")
-    Card {
-        val modes = SkipMode.entries.map { it to it.label }
-        Pick("Intro", "Vorspann von Serien und Filmen", modes, play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
+    Card(tight = true) {
+        ValueRow("Vorspann", listOf(Opt(SkipMode.AUS, "Nie"), Opt(SkipMode.KNOPF, "Mit Knopf"), Opt(SkipMode.AUTO, "Von selbst")), play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
         Divider()
-        Pick("Abspann", "Übersicht: das Bild wird klein, daneben steht, was kommt", listOf(SkipMode.KNOPF to "Übersicht", SkipMode.AUS to "Ganz ansehen", SkipMode.AUTO to "Überspringen"), play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
+        ValueRow("Abspann", listOf(
+            Opt(SkipMode.KNOPF, "Übersicht", "Das Bild wird klein, daneben steht, was kommt"), Opt(SkipMode.AUS, "Ganz ansehen"), Opt(SkipMode.AUTO, "Überspringen", "Gleich weiter zur nächsten Folge"),
+        ), play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
         Divider()
-        Pick(if (Rs.layout.wide) "Zurückspringen" else "Doppeltippen links", if (Rs.layout.wide) "Pfeiltaste links im Player" else null, listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
+        ValueRow(if (wide) "Pfeiltaste links" else "Doppeltippen links", listOf(5_000, 10_000, 15_000, 30_000).map { Opt(it, "${it / 1000} Sekunden") }, play.backMs) { onPlay(play.copy(backMs = it)) }
         Divider()
-        Pick(if (Rs.layout.wide) "Vorspringen" else "Doppeltippen rechts", if (Rs.layout.wide) "Pfeiltaste rechts im Player" else null, listOf(10_000, 15_000, 30_000, 60_000).map { it to "${it / 1000} s" }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
+        ValueRow(if (wide) "Pfeiltaste rechts" else "Doppeltippen rechts", listOf(10_000, 15_000, 30_000, 60_000).map { Opt(it, "${it / 1000} Sekunden") }, play.fwdMs) { onPlay(play.copy(fwdMs = it)) }
     }
     Section("Qualität")
-    Card {
-        Pick("Zu Hause", "Höchste Datenrate im Heimnetz (Mbit/s)", listOf(-1 to "Original", 40_000_000 to "40", 20_000_000 to "20", 10_000_000 to "10"), if (play.qHome == 0) -1 else play.qHome) { onPlay(play.copy(qHome = it)) }
+    Card(tight = true) {
+        val orig = Opt(-1, "Original", "Die Datei unverändert")
+        ValueRow("Zu Hause", listOf(orig, Opt(40_000_000, "40 Mbit/s"), Opt(20_000_000, "20 Mbit/s"), Opt(10_000_000, "10 Mbit/s")), if (play.qHome == 0) -1 else play.qHome, "Höchstens so viel im Heimnetz. Darunter wandelt der Server um.") { onPlay(play.copy(qHome = it)) }
         Divider()
-        Pick(
-            "Unterwegs", "Über Tailscale (Mbit/s), „Auto“ misst die Leitung",
-            listOf(0 to "Auto", -1 to "Original", 15_000_000 to "15", 8_000_000 to "8", 4_000_000 to "4"), play.qAway,
-        ) { onPlay(play.copy(qAway = it)) }
+        ValueRow("Unterwegs", listOf(Opt(0, "Automatisch", "Misst die Leitung"), orig, Opt(15_000_000, "15 Mbit/s"), Opt(8_000_000, "8 Mbit/s"), Opt(4_000_000, "4 Mbit/s")), play.qAway, "Höchstens so viel über Tailscale.") { onPlay(play.copy(qAway = it)) }
     }
-    RsText(
-        "„Original“ spielt die Datei unverändert, darunter wandelt der Server um. Gilt für dieses Gerät.",
-        Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
-    )
+    Hint("Gilt nur für dieses Gerät.")
     Section("Im Player")
-    Card {
+    Card(tight = true) {
         // Wischgesten gibt es nur am Handy
-        if (!Rs.layout.wide) {
-        ToggleRow("Helligkeit und Lautstärke wischen", "Links auf und ab: Helligkeit · rechts: Lautstärke", play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
-        Divider()
-        ToggleRow("Seitlich wischen zum Spulen", "Nach links oder rechts ziehen springt im Film", play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
-        Divider()
-        ToggleRow("Halten für schneller", "Gedrückt halten spielt kurz doppelt so schnell", play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
-        Divider()
-        }
-        ToggleRow("Player in Titelfarbe", "Zeitleiste, Knöpfe und Menüs in der Farbe des Titels", play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
-        if (Rs.layout.wide && at.romeserver.nativ.platform.AppInfo.desktop) {
+        if (!wide) {
+            ToggleRow("Helligkeit und Lautstärke wischen", null, play.swipeLevels) { onPlay(play.copy(swipeLevels = !play.swipeLevels)) }
             Divider()
-            Pick("Bildberechnung", "Automatisch rechnet einfacher, wenn ein Film sonst ruckelt", listOf(0 to "Automatisch", 1 to "Schön", 2 to "Sparsam"), play.picture) { onPlay(play.copy(picture = it)) }
+            ToggleRow("Seitlich wischen zum Spulen", null, play.swipeSeek) { onPlay(play.copy(swipeSeek = !play.swipeSeek)) }
+            Divider()
+            ToggleRow("Halten für doppeltes Tempo", null, play.holdSpeed) { onPlay(play.copy(holdSpeed = !play.holdSpeed)) }
+            Divider()
+        }
+        ToggleRow("Player in der Farbe des Titels", null, play.playerMood) { onPlay(play.copy(playerMood = !play.playerMood)) }
+        if (wide && at.romeserver.nativ.platform.AppInfo.desktop) {
+            Divider()
+            ValueRow("Bildberechnung", listOf(Opt(0, "Automatisch", "Rechnet einfacher, wenn ein Film sonst ruckelt"), Opt(1, "Schön"), Opt(2, "Sparsam")), play.picture) { onPlay(play.copy(picture = it)) }
         }
     }
 }
@@ -855,13 +927,9 @@ private fun LangPage(
     var newAudio by remember { mutableStateOf("deu") }
     var newSub by remember { mutableStateOf(L.SUB_NONE) }
     Section("Ton und Untertitel wählen")
-    Card {
-        RsText(
-            "Es gilt die erste Regel, deren Sprache der Titel hat, sonst die Vorgabe des Servers.",
-            Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, maxLines = 4,
-        )
+    Card(tight = true) {
         lang.rules.forEachIndexed { i, r ->
-            Divider()
+            if (i > 0) Divider()
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(26.dp).clip(CircleShape).background(c.surface2), contentAlignment = Alignment.Center) {
                     RsText("${i + 1}", Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold), c.accentText)
@@ -875,7 +943,7 @@ private fun LangPage(
                 SmallIcon(Icons.Rounded.Close, "Entfernen") { onRules(lang.rules.filterIndexed { j, _ -> j != i }) }
             }
         }
-        Divider()
+        if (lang.rules.isNotEmpty()) Divider()
         if (!adding) {
             Row(Modifier.fillMaxWidth().clickable(enabled = lang.rules.size < 8) { adding = true }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Add, null, tint = c.accentText, modifier = Modifier.size(22.dp))
@@ -883,9 +951,9 @@ private fun LangPage(
                 RsText(if (lang.rules.isEmpty()) "Erste Regel anlegen" else "Regel hinzufügen", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.accentText)
             }
         } else {
-            Pick("Ton", null, L.LANGS.take(8).map { it.first to it.second }, newAudio) { newAudio = it }
-            Pick("Untertitel", null, listOf(L.SUB_NONE to "Aus", L.SUB_FORCED to "Nur erzwungene") + L.LANGS.take(4).map { it.first to it.second }, newSub) { newSub = it }
-            Row(Modifier.padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ValueRow("Ton", L.LANGS.take(8).map { Opt(it.first, it.second) }, newAudio) { newAudio = it }
+            ValueRow("Untertitel", listOf(Opt(L.SUB_NONE, "Aus"), Opt(L.SUB_FORCED, "Nur erzwungene", "Nur wenn jemand eine andere Sprache spricht")) + L.LANGS.take(4).map { Opt(it.first, it.second) }, newSub) { newSub = it }
+            Row(Modifier.padding(top = 6.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 RsButton("Hinzufügen", Modifier.weight(1f)) {
                     onRules(lang.rules.filterNot { it.audio == newAudio } + at.romeserver.nativ.player.LangMemory.Rule(newAudio, newSub))
                     adding = false
@@ -894,9 +962,10 @@ private fun LangPage(
             }
         }
     }
-    Section("Pro Serie merken")
-    Card {
-        ToggleRow("Wahl pro Serie merken", "Wechselst du in einer Folge Ton oder Untertitel, starten die nächsten Folgen dieser Serie genauso", lang.learn) { onLearn(!lang.learn) }
+    Hint("Es gilt die erste Regel, deren Sprache der Titel hat, sonst die Vorgabe des Servers.")
+    Section("Pro Serie")
+    Card(tight = true) {
+        ToggleRow("Wahl je Serie merken", "Die nächsten Folgen starten mit demselben Ton und Untertitel", lang.learn) { onLearn(!lang.learn) }
         if (lang.learned > 0) {
             Divider()
             Row(Modifier.fillMaxWidth().clickable(onClick = onForget).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -909,11 +978,11 @@ private fun LangPage(
     Card {
         SubPreview(play.subSize, play.subBg, play.subLight)
         Spacer(Modifier.height(4.dp))
-        Pick("Größe", null, listOf(80 to "Klein", 100 to "Normal", 125 to "Groß", 150 to "Sehr groß"), play.subSize) { onPlay(play.copy(subSize = it)) }
+        ValueRow("Größe", listOf(Opt(80, "Klein"), Opt(100, "Normal"), Opt(125, "Groß"), Opt(150, "Sehr groß")), play.subSize) { onPlay(play.copy(subSize = it)) }
         Divider()
-        Pick("Hintergrund", null, listOf(0 to "Aus", 35 to "Leicht", 75 to "Kräftig"), play.subBg) { onPlay(play.copy(subBg = it)) }
+        ValueRow("Hintergrund", listOf(Opt(0, "Aus"), Opt(35, "Leicht"), Opt(75, "Kräftig")), play.subBg) { onPlay(play.copy(subBg = it)) }
         Divider()
-        Pick("Helligkeit", null, listOf(60 to "Gedämpft", 78 to "Weich", 100 to "Weiß"), play.subLight) { onPlay(play.copy(subLight = it)) }
+        ValueRow("Helligkeit", listOf(Opt(60, "Gedämpft"), Opt(78, "Weich"), Opt(100, "Weiß")), play.subLight) { onPlay(play.copy(subLight = it)) }
     }
 }
 
@@ -970,18 +1039,19 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
     LookPreview()
     if (Rs.layout.wide) {
         Section("Größe und Fenster")
-        Card {
+        Card(tight = true) {
             Step("Größe der Oberfläche", "Auch mit Strg und Plus, Minus oder 0", at.romeserver.nativ.design.RsLayout.ZOOMS, look.zoom) { onLook(look.copy(zoom = it)) }
             if (window != null) {
                 Divider()
-                Pick("Beim Öffnen", "F11 wechselt jederzeit ins Vollbild und zurück", listOf("zuletzt" to "Wie zuletzt", "max" to "Maximiert", "voll" to "Vollbild"), window.start) { onWindow(window.copy(start = it)) }
+                ValueRow("Beim Öffnen", listOf(Opt("zuletzt", "Wie zuletzt"), Opt("max", "Maximiert"), Opt("voll", "Vollbild")), window.start, "F11 wechselt jederzeit ins Vollbild und zurück.") { onWindow(window.copy(start = it)) }
                 Divider()
-                ToggleRow("Filme im Vollbild starten", "Danach steht das Fenster wieder wie vorher", window.filmFull) { onWindow(window.copy(filmFull = !window.filmFull)) }
+                ToggleRow("Filme im Vollbild starten", null, window.filmFull) { onWindow(window.copy(filmFull = !window.filmFull)) }
             }
         }
     }
-    Section("Akzentfarbe")
-    Card(pad = 10.dp) {
+    Section("Farben")
+    Card(pad = 0.dp) {
+      Box(Modifier.padding(10.dp)) {
         // drei je Reihe, jede mit Namen – so weiß man vor dem Antippen, was man wählt
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val per = if (Rs.layout.wide && !LocalTight.current) 5 else 3
@@ -1007,84 +1077,69 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
                 }
             }
         }
+      }
+      Column(Modifier.padding(horizontal = 16.dp)) {
+        Divider()
+        ValueRow("Farbstimmung", MoodMode.entries.map { Opt(it, it.label, it.hint) }, look.mood) { onLook(look.copy(mood = it)) }
+        Divider()
+        ValueRow("Hintergrund", Palette.grounds.map { Opt(it.key, it.label) }, look.ground) { onLook(look.copy(ground = it)) }
+      }
     }
-    Section("Farbstimmung")
-    Card {
-        MoodMode.entries.forEachIndexed { i, m -> Choice(m.label, m.hint, m == look.mood, i < MoodMode.entries.lastIndex) { onLook(look.copy(mood = m)) } }
-    }
-    Section("Hintergrund")
-    Card {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Palette.grounds.forEach { g ->
-                val sel = g.key == look.ground
-                val bc by animateColorAsState(if (sel) c.accent else c.border, tween(200), label = "b")
-                Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).border(2.dp, bc, RoundedCornerShape(14.dp)).background(g.bg)
-                        .clickable { onLook(look.copy(ground = g.key)) }.padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(7.dp)).background(g.surface2))
-                    RsText(g.label, Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), if (sel) c.accentText else c.text, Modifier.padding(top = 8.dp))
-                }
-            }
+    Section("Startseite")
+    Card(tight = true) {
+        Fold("Reihen", "${rows.count { k -> JellyfinRepo.ALL.any { it.first == k } }} von ${JellyfinRepo.ALL.size}") {
+            RowOrder(rows, onRows, bare = true)
+            DragHint("Am Griff ziehen ändert die Reihenfolge.")
         }
-    }
-    if (onWidget != null) {
-        Section("Widget")
-        Card(pad = 16.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    RsText("Weiter ansehen", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
-                    RsText("Auf dem Startbildschirm", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
-                }
+        Divider()
+        // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
+        Fold("Im Spotlight", "${look.spotFrom.size} von ${SPOT_NAMES.size}") {
+            RowOrder(look.spotFrom, { onLook(look.copy(spotFrom = it)) }, SPOT_NAMES.map { it.first to it.second }, SPOT_NAMES.associate { it.first to it.third }, least = 1, bare = true)
+            DragHint("Was oben steht, kommt zuerst und bekommt mehr Plätze.")
+        }
+        Divider()
+        ToggleRow("Spotlight wechselt von selbst", null, look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
+        if (onWidget != null) {
+            Divider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                RsText("Widget „Weiter ansehen“", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text, Modifier.weight(1f).padding(end = 12.dp))
                 at.romeserver.nativ.feature.requests.SmallButton("Hinzufügen", onClick = onWidget)
             }
         }
     }
-    Section("Startseite")
-    Card(pad = 6.dp) {
-        Box(Modifier.padding(horizontal = 10.dp)) {
-            ToggleRow("Spotlight wechselt automatisch", "Oben auf der Startseite alle paar Sekunden zum nächsten Titel", look.spotAuto) { onLook(look.copy(spotAuto = !look.spotAuto)) }
-        }
-    }
-    Section("Im Spotlight auf der Startseite")
-    // mindestens eine Quelle bleibt an – sonst wäre das Spotlight leer
-    RowOrder(look.spotFrom, { onLook(look.copy(spotFrom = it)) }, SPOT_NAMES.map { it.first to it.second }, SPOT_NAMES.associate { it.first to it.third }, least = 1)
-    Hint("Was oben steht, kommt zuerst und bekommt mehr Plätze. Am Griff ziehen, um die Reihenfolge zu ändern.")
-    Section("Im Spotlight bei Anfragen")
-    Card {
-        ReqSpot.entries.forEachIndexed { i, m -> Choice(m.label, m.hint, m == look.reqSpot, i < ReqSpot.entries.lastIndex) { onLook(look.copy(reqSpot = m)) } }
-    }
+    Section("Anfragen")
+    Card(tight = true) { ValueRow("Im Spotlight", ReqSpot.entries.map { Opt(it, if (it == ReqSpot.ERST) "Beliebtes zuerst" else it.label, it.hint) }, look.reqSpot) { onLook(look.copy(reqSpot = it)) } }
     Section("Zwischen deinen Geräten")
-    Card(pad = 6.dp) {
-        Column(Modifier.padding(horizontal = 10.dp)) {
-            ToggleRow("Weiter ansehen abgleichen", "Was du am Handy oder PC schaust, erscheint hier von selbst, auch im Spotlight", look.live) { onLook(look.copy(live = !look.live)) }
-            Divider()
-            ToggleRow("Einstellungen abgleichen", "Aussehen, Startseite, Sprache und Untertitel auf allen Geräten gleich", look.share) { onLook(look.copy(share = !look.share)) }
-        }
+    Card(tight = true) {
+        ToggleRow("„Weiter ansehen“ abgleichen", null, look.live) { onLook(look.copy(live = !look.live)) }
+        Divider()
+        ToggleRow("Einstellungen abgleichen", null, look.share) { onLook(look.copy(share = !look.share)) }
     }
     Hint("Beides gilt nur für dieses Gerät. Wo du aufgehört hast, merkt sich der Server immer.")
-    Section("Reihen auf der Startseite")
-    RowOrder(rows, onRows)
-    Hint("Am Griff ziehen, um die Reihenfolge zu ändern.")
 }
 
-/** eine von mehreren Möglichkeiten: Kreis, Name, kurze Erklärung */
+/** Zeile, die sich an Ort und Stelle öffnet – für Listen, die sonst die halbe Seite füllten */
 @Composable
-private fun Choice(label: String, hint: String, on: Boolean, line: Boolean, onClick: () -> Unit) {
+private fun Fold(title: String, value: String, content: @Composable () -> Unit) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(22.dp).clip(CircleShape).border(2.dp, if (on) c.accent else c.textDim, CircleShape), contentAlignment = Alignment.Center) {
-            if (on) Box(Modifier.size(11.dp).clip(CircleShape).background(c.accent))
+    val first = LocalFoldsOpen.current
+    var open by remember { mutableStateOf(first) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(220), label = "pfeil")
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable { open = !open }.heightIn(min = 55.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 26.sp), c.text, Modifier.weight(1f))
+            RsText(value, Rs.type.body.copy(fontSize = 16.sp, lineHeight = 22.sp), c.textDim)
+            Icon(Icons.Rounded.ExpandMore, null, tint = c.textDim.copy(alpha = 0.7f), modifier = Modifier.padding(start = 3.dp).size(20.dp).graphicsLayer { rotationZ = turn })
         }
-        Spacer(Modifier.width(14.dp))
-        Column {
-            RsText(label, Rs.type.button, c.text)
-            RsText(hint, Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 2)
-        }
+        androidx.compose.animation.AnimatedVisibility(open, enter = androidx.compose.animation.expandVertically(tween(240)) + androidx.compose.animation.fadeIn(tween(240)), exit = androidx.compose.animation.shrinkVertically(tween(200)) + androidx.compose.animation.fadeOut(tween(120))) { Column { content() } }
     }
-    if (line) Divider()
 }
+
+/** nur für die Fotos: Listen gleich aufgeklappt zeigen */
+val LocalFoldsOpen = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+private fun DragHint(t: String) = RsText(t, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), Rs.colors.textDim, Modifier.padding(top = 4.dp, bottom = 14.dp), maxLines = 2)
 
 /** kleine Erklärung unter einer Karte */
 @Composable
@@ -1104,6 +1159,8 @@ private fun RowOrder(
     subs: Map<String, String> = emptyMap(),
     /** so viele bleiben mindestens eingeschaltet */
     least: Int = 0,
+    /** steht schon in einer Karte: ohne eigene, die Griffe bündig mit den übrigen Zeilen */
+    bare: Boolean = false,
 ) {
     val c = Rs.colors
     val labels = remember(all) { all.toMap() }
@@ -1117,7 +1174,11 @@ private fun RowOrder(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val from = drag?.let { on.indexOf(it) } ?: -1
     val to = if (from < 0) -1 else (from + (dy.value / hPx).roundToInt()).coerceIn(0, on.lastIndex)
-    Card(pad = 6.dp) {
+    val box: @Composable (@Composable () -> Unit) -> Unit = { x -> if (bare) Column(Modifier.layout { m, cs ->
+        // Griff und Schalter haben eigenen Rand – um den ragt die Liste hinaus, damit alles in einer Flucht steht
+        val o = 10.dp.roundToPx(); val pl = m.measure(cs.copy(minWidth = 0, maxWidth = cs.maxWidth + 2 * o)); layout(cs.maxWidth, pl.height) { pl.place(-o, 0) }
+    }) { x() } else Card(pad = 6.dp) { x() } }
+    box {
         on.forEachIndexed { i, k ->
             androidx.compose.runtime.key(k) {
                 val lifted = k == drag
@@ -1256,19 +1317,22 @@ data class NotesUi(val on: at.romeserver.nativ.data.NewsPrefs, val allowed: Bool
 private fun NotesPart(n: NotesUi, onSet: (at.romeserver.nativ.data.NewsPrefs) -> Unit, onAllow: () -> Unit, update: Boolean, onUpdate: (Boolean) -> Unit) {
     val c = Rs.colors
     Section("Benachrichtigungen")
-    Card(pad = 16.dp) {
+    Card(tight = true) {
         if (!n.allowed) {
-            Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Android zeigt sie noch nicht an", Rs.type.body.copy(fontSize = 15.5.sp, lineHeight = 21.sp), Status.warn, Modifier.weight(1f).padding(end = 12.dp), maxLines = 2)
                 at.romeserver.nativ.feature.requests.SmallButton("Erlauben", primary = true, onClick = onAllow)
             }
         }
         Column(Modifier.graphicsLayer { alpha = if (n.allowed) 1f else 0.5f }) {
-            ToggleRow("Deine Anfragen", "Sobald etwas da ist, das du angefragt hast", n.on.da) { onSet(n.on.copy(da = !n.on.da)) }
+            ToggleRow("Deine Anfragen", "Sobald sie da sind", n.on.da) { onSet(n.on.copy(da = !n.on.da)) }
+            Divider()
             ToggleRow("Neue Folgen", "Nur wenn du alle bisherigen gesehen hast", n.on.folge) { onSet(n.on.copy(folge = !n.on.folge)) }
+            if (n.admin) Divider()
             if (n.admin) ToggleRow("Anfragen von anderen", "Mit einem Knopf zum Genehmigen", n.on.antrag) { onSet(n.on.copy(antrag = !n.on.antrag)) }
         }
-        ToggleRow("Neue Version", "Hinweis beim Öffnen der App", update) { onUpdate(!update) }
+        Divider()
+        ToggleRow("Neue Version", null, update) { onUpdate(!update) }
     }
     RsText("Nachgesehen wird etwa jede halbe Stunde. Zwischen 23 und 8 Uhr bleibt es still.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), maxLines = 4)
 }
@@ -1276,57 +1340,12 @@ private fun NotesPart(n: NotesUi, onSet: (at.romeserver.nativ.data.NewsPrefs) ->
 @Composable
 private fun ToggleRow(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 55.dp).padding(vertical = if (sub == null) 6.dp else 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
+            RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = if (sub == null) 26.sp else 23.sp), c.text, maxLines = 2)
             sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
         }
         at.romeserver.nativ.design.RsSwitch(on)
-    }
-}
-
-/** Auswahl in einer Reihe: dieselben Kapseln wie überall (gefüllter Akzent bleibt den Knöpfen vorbehalten) */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> Pick(title: String, sub: String?, options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
-    val c = Rs.colors
-    // Rechner: Auswahl rechts neben dem Titel, wie bei den Schaltern – ruhige Zeilen statt Stapel
-    if (Rs.layout.wide) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 24.dp)) {
-                RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
-                sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 3) }
-            }
-            if (options.size <= 5) Segments(options, current, onPick)
-            else FlowRow(Modifier.weight(1.35f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { (v, label) -> at.romeserver.nativ.design.Chip(label, v == current, onCard = true) { onPick(v) } }
-            }
-        }
-        return
-    }
-    Column(Modifier.fillMaxWidth().padding(vertical = 13.dp)) {
-        RsText(title, Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text)
-        sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2) }
-        FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (v, label) ->
-                at.romeserver.nativ.design.Chip(label, v == current, onCard = true) { onPick(v) }
-            }
-        }
-    }
-}
-
-/** Auswahl am Rechner: ein Feld, darin die Möglichkeiten nebeneinander, die gewählte hell hinterlegt */
-@Composable
-private fun <T> Segments(options: List<Pair<T, String>>, current: T, onPick: (T) -> Unit) {
-    val c = Rs.colors
-    Row(Modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(c.bg.copy(alpha = 0.55f)).padding(3.dp)) {
-        options.forEach { (v, label) ->
-            val on = v == current
-            val bg by animateColorAsState(if (on) c.accent.copy(alpha = 0.24f) else Color.Transparent, tween(160), label = "feld")
-            Box(Modifier.fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(bg).clickable { onPick(v) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                RsText(label, Rs.type.cardTitle.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (on) c.accentText else c.textDim)
-            }
-        }
     }
 }
 
@@ -1475,7 +1494,7 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Card(modifier: Modifier = Modifier, pad: androidx.compose.ui.unit.Dp = 16.dp, content: @Composable () -> Unit) {
-    Column(modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface).padding(pad)) { content() }
+private fun Card(modifier: Modifier = Modifier, pad: androidx.compose.ui.unit.Dp = 16.dp, /** nur Zeilen darin: die haben oben und unten selbst Luft */ tight: Boolean = false, content: @Composable () -> Unit) {
+    Column(modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface).padding(horizontal = pad, vertical = if (tight) 2.dp else pad)) { content() }
 }
 

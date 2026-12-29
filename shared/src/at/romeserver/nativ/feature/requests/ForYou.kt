@@ -16,7 +16,7 @@ import kotlinx.serialization.Serializable
  *  1. gut zwanzig Titel quer durch den Verlauf, zu jedem die Empfehlungsliste von TMDB – ein einzelner Titel bestimmt nie,
  *  2. gewertet werden Nähe, Genres, Schlagworte, Regie und Qualität (siehe [Chooser]); „Nicht interessiert“ drückt Ähnliches,
  *  3. ausgewählt wird bunt: höchstens zwei Titel zum selben Thema.
- * Was zuletzt oben stand, rutscht nach hinten. Neu gerechnet alle zwei Stunden und nach dem Schauen.
+ * Einen Tag lang bleibt die Auswahl im Kern gleich (nur Gesehenes und Angefragtes geht), am nächsten rückt sanft Neues nach.
  */
 object ForYou {
     /** eine wechselnde Reihe mit einem klaren Grund: Regie, Thema oder „Ähnlich wie …“ */
@@ -25,12 +25,13 @@ object ForYou {
     @Serializable data class Result(val items: List<SeerrItem> = emptyList(), val reihe: Shelf? = null, val wegen: Map<String, String> = emptyMap())
     @Serializable private data class Stored(val user: String, val t: Long, val r: Result)
     /** was zuletzt oben stand (Schlüssel → wie oft, klingt ab) und welche Reihen es waren */
-    @Serializable private data class Shown(val user: String, val seen: Map<String, Double> = emptyMap(), val reihen: List<String> = emptyList())
+    @Serializable private data class Shown(val user: String, val seen: Map<String, Double> = emptyMap(), val reihen: List<String> = emptyList(), /** Tag, an dem es gemerkt wurde, und was davor galt */ val day: Long = 0,
+        val before: Map<String, Double> = emptyMap(), val reihenBefore: List<String> = emptyList())
 
-    private const val KEY = "rs-foryou6"
-    private const val SHOWN = "rs-fy-zuletzt2"
-    // alle 2 Stunden neu (und nach dem Schauen, siehe Anfragen) – jedes Mal mit anderen Titeln vorn
-    private const val TTL = 2 * 3600_000L
+    private const val KEY = "rs-foryou7"
+    private const val SHOWN = "rs-fy-zuletzt3"
+    // alle 6 Stunden neu (und nach dem Schauen, siehe Anfragen) – am selben Tag mit demselben Würfel, also kaum anders
+    private const val TTL = 6 * 3600_000L
     private const val DAY = 86_400_000L
 
     private fun read(graph: AppGraph): Stored? = runCatching {
@@ -49,11 +50,18 @@ object ForYou {
         if (k in own || x.status.isNotEmpty() || x.jf != null || x.poster == null) return false
         val y = x.jahr?.take(4)?.toIntOrNull() ?: year
         val minVotes = when { y < 1975 -> 4000; y < 1995 -> 1500; else -> 400 }
-        // fremdsprachig (nicht Europa/USA) nur, wenn es wirklich viele kennen; Anime nur sehr Bekanntes (Ghibli o. Ä.)
-        val minFar = if (isAnime(x)) 5000 else if (farAway(x)) 1500 else 0
-        if (x.genres.any { it in JUNK }) return false
-        return (x.bewertung ?: 0.0) >= 6.6 && x.stimmen >= maxOf(minVotes, minFar) && adj(x) >= 6.7
+        if (!familiar(x) || x.genres.any { it in JUNK }) return false
+        return (x.bewertung ?: 0.0) >= 6.6 && x.stimmen >= minVotes && adj(x) >= 6.7
     }
+
+    /**
+     * Gehört in eine Liste, die von selbst entsteht (Empfehlungen, Angesagtes, Genres, Ähnliches). Nie mit einer Schrift im Titel, die
+     * hier niemand liest; aus Fernost und Co. nur, was wirklich alle kennen („Parasite“, „Squid Game“, Ghibli). Die Suche siebt nicht.
+     */
+    internal fun familiar(x: SeerrItem): Boolean = !strange(x.titel) && (!farAway(x) || x.stimmen >= 5000)
+
+    /** Dämpfung für alles, was in den letzten Tagen schon oben stand: spürbar, aber nie so viel, dass Schwaches vor Gutem landet */
+    internal fun tired(seen: Double): Double = Math.pow(0.88, seen)
 
     /** Kinder, Nachrichten, Reality, Seifenoper, Talk – gehört nicht in Empfehlungen */
     internal val JUNK = setOf(10762, 10763, 10764, 10766, 10767)
@@ -142,7 +150,9 @@ object ForYou {
         val s = graph.sessions.session.value ?: return null
         val rs = graph.rs
         val year = java.time.LocalDate.now().year
-        val rnd = kotlin.random.Random(System.currentTimeMillis() / 60_000L)
+        // ein Würfel je Tag und Person: wer die Seite dreimal öffnet, sieht dreimal dasselbe
+        val today = java.time.LocalDate.now().toEpochDay()
+        val rnd = kotlin.random.Random(today * 31 + s.userId.hashCode())
         val prev = runCatching { graph.prefs.getString(SHOWN, null)?.let { rs.json.decodeFromString(Shown.serializer(), it) } }.getOrNull()?.takeIf { it.user == s.userId }
         val nope = graph.nope.list.value
 
@@ -172,23 +182,25 @@ object ForYou {
 
         // 3 · Vorauswahl nach dem, was ohne weitere Abfrage bekannt ist; nur für diese die Schlagworte holen
         val book = FactBook(graph)
-        val far = prev?.seen.orEmpty()
+        // was heute gemerkt wurde, dämpft erst ab morgen
+        val rows = prev?.let { if (it.day == today) it.reihenBefore else it.reihen }.orEmpty()
+        val far = prev?.let { if (it.day == today) it.before else it.seen }.orEmpty()
         fun rate(x: SeerrItem, f: Facts?): Double =
-            Chooser.score(x, near[x.art + x.tmdb], f, me, year) * Chooser.damp(x, f?.tags.orEmpty(), nope) * Math.pow(0.6, far[x.art + x.tmdb] ?: 0.0)
+            Chooser.score(x, near[x.art + x.tmdb], f, me, year) * Chooser.damp(x, f?.tags.orEmpty(), nope) * tired(far[x.art + x.tmdb] ?: 0.0)
         val first = pool.sortedByDescending { rate(it, book.map[it.art + it.tmdb]) }.take(56)
         book.all(first)
         val rated = first.mapNotNull { x ->
             val f = book.map[x.art + x.tmdb]
             // Fortsetzungen nur, wenn man die Reihe schon kennt
             if (f != null && f.reihe != null && f.tags.any { it == "sequel" } && !me.knows(f.reihe)) return@mapNotNull null
-            Pick(x, rate(x, f) * (0.9 + 0.2 * rnd.nextDouble()), Themes.of(f?.tags.orEmpty(), x.plain()), f, Chooser.why(x, near[x.art + x.tmdb], f, me))
+            Pick(x, rate(x, f) * (0.94 + 0.12 * kotlin.random.Random((x.art + x.tmdb).hashCode() * 31L + today).nextDouble()), Themes.of(f?.tags.orEmpty(), x.plain()), f, Chooser.why(x, near[x.art + x.tmdb], f, me))
         }
         val top = Chooser.choose(rated, 28)
         if (top.isEmpty()) return null
 
         // 4 · die wechselnde Reihe
         val used = top.take(12).map { it.key }.toHashSet() + own
-        val reihe = runCatching { shelf(graph, me, seeds, lists, book, used, nope, prev?.reihen.orEmpty(), year, rnd) }.getOrNull()
+        val reihe = runCatching { shelf(graph, me, seeds, lists, book, used, nope, rows, year, rnd) }.getOrNull()
         val r = Result(top.map { it.x }, reihe, top.mapNotNull { p -> p.why?.let { p.key to it } }.toMap())
         book.save()
         runCatching {
@@ -197,7 +209,7 @@ object ForYou {
             top.take(12).forEach { p -> now.merge(p.key, 1.0, Double::plus) }
             graph.prefs.edit()
                 .putString(KEY, rs.json.encodeToString(Stored.serializer(), Stored(s.userId, System.currentTimeMillis(), r)))
-                .putString(SHOWN, rs.json.encodeToString(Shown.serializer(), Shown(s.userId, now, (listOfNotNull(reihe?.title) + prev?.reihen.orEmpty()).distinct().take(6))))
+                .putString(SHOWN, rs.json.encodeToString(Shown.serializer(), Shown(s.userId, now, (listOfNotNull(reihe?.title) + rows).distinct().take(6), today, far, rows)))
                 .apply()
         }
         r
@@ -208,7 +220,7 @@ object ForYou {
         graph: AppGraph, me: TasteProfile, seeds: List<Watched>, lists: List<Pair<Watched, List<SeerrItem>>>, book: FactBook,
         used: Set<String>, nope: List<Nope>, before: List<String>, year: Int, rnd: kotlin.random.Random,
     ): Shelf? {
-        fun ok(x: SeerrItem) = x.art + x.tmdb !in used && x.status.isEmpty() && x.jf == null && x.hinter != null && x.poster != null && x.stimmen >= 300 && (x.bewertung ?: 0.0) >= 6.3 &&
+        fun ok(x: SeerrItem) = familiar(x) && x.art + x.tmdb !in used && x.status.isEmpty() && x.jf == null && x.hinter != null && x.poster != null && x.stimmen >= 300 && (x.bewertung ?: 0.0) >= 6.3 &&
             x.genres.none { it in JUNK } && (x.jahr?.take(4)?.toIntOrNull() ?: 0) <= year
         /** Rollen einer Person kommen ohne Genres – aus den Angaben nachtragen */
         suspend fun full(l: List<SeerrItem>) = l.also { book.all(it) }.map { x -> if (x.genres.isEmpty()) x.copy(genres = book.map[x.art + x.tmdb]?.genres.orEmpty()) else x }

@@ -335,12 +335,34 @@ class LinuxAll : DesktopShots() {
     }
 
     @Test fun seerrSeason() = shot("m61-staffel-blatt") {
-        val eps = (1..7).map { at.romeserver.nativ.data.SeerrEpisode(it, listOf("Lang, lang ist's her", "Infiziert", "Ellie", "Bitte halt meine Hand", "Durchhalten", "Verwandte", "Zurückgelassen")[it - 1], "2025-04-${10 + it}",
-            "Joel und Ellie müssen sich einer Entscheidung stellen, die alles verändert – und die Stadt ist nicht so sicher, wie sie scheint.", if (it < 4) "img://${20 + it}" else null, 52 + it, 8.1 + it / 10.0) }
         seerrPage(at.romeserver.nativ.feature.requests.SeerrUi(
             ref = at.romeserver.nativ.feature.requests.SeerrRef("serie", 2, "The Last of Us", "img://7", "img://21"), d = seriesD,
-            season = at.romeserver.nativ.feature.requests.SeasonUi(2, "Staffel 2", "img://8", at.romeserver.nativ.data.SeerrSeasonInfo(2, "Staffel 2", "Fünf Jahre später: Joel und Ellie haben sich in Jackson ein neues Leben aufgebaut.", "img://8", eps)),
+            season = at.romeserver.nativ.feature.requests.SeasonUi(2, "Staffel 2", "img://8", at.romeserver.nativ.data.SeerrSeasonInfo(2, "Staffel 2", "Fünf Jahre später: Joel und Ellie haben sich in Jackson ein neues Leben aufgebaut.", "img://8", seerrEps)),
         ))
+    }
+
+    /** Staffeln der Seerr-Seite: Auswahl, Stand, Folgen mit Wertung */
+    @Test fun seerrSeasons() = shot("m61b-staffeln", h = 1900) { seerrPage(seriesUi) }
+    @Test fun seerrSeasonsPhone() = shot("61b-staffeln-handy", w = 824, h = 3300, scale = 2f) { seerrPage(seriesUi) }
+    @Test fun requestsPhone() = shot("57b-anfragen-handy", w = 824, h = 5000, scale = 2f) {
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.feature.requests.LocalScores provides mapOf("film201" to at.romeserver.nativ.data.Score(7.9, 100_000))) { requestsPage(reqMany) }
+    }
+    /** Menü einer Einstellung und die Suche darin */
+    @Test fun settingsMenu() = shot("65b-einstellung-menue", w = 640, h = 560, scale = 2f) {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(at.romeserver.nativ.design.Rs.colors.surface2)) {
+            at.romeserver.nativ.design.ValueChoices(at.romeserver.nativ.data.MoodMode.entries.map { at.romeserver.nativ.design.Opt(it, it.label, it.hint) }, at.romeserver.nativ.data.MoodMode.ADAPTIV, null) {}
+        }
+    }
+    @Test fun settingsFind() = shot("m65c-einstellung-suche") {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, onAdmin = {}, startFind = "untertitel")
+    }
+    @Test fun settingsPhone() = shot("65d-einstellungen-handy", w = 824, h = 2600, scale = 2f) {
+        androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.feature.settings.LocalFoldsOpen provides true) {
+            SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "aussehen", onWidget = {})
+        }
+    }
+    @Test fun settingsPlayPhone() = shot("65e-einstellungen-handy-wiedergabe", w = 824, h = 1900, scale = 2f) {
+        SettingsContent(LookPrefs(accent = "Stahlblau"), accts, null, JellyfinRepo.DEFAULT, {}, {}, {}, {}, page = "wiedergabe")
     }
 
     @Test fun seerrCollection() = shot("m62-sammlung") {

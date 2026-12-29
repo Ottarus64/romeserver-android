@@ -415,6 +415,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalToast provides { t -> toast = t },
         at.romeserver.nativ.design.LocalViaTailscale provides viaTs,
         at.romeserver.nativ.design.LocalNetEpoch provides netEpoch,
+        at.romeserver.nativ.feature.requests.LocalScores provides graph.scores.map.collectAsState().value,
         at.romeserver.nativ.feature.requests.LocalSeerrWarm provides { art: String, tmdb: Int, hinter: String?, poster: String? -> graph.seerrWarm.page(art, tmdb, hinter, poster); Unit },
         at.romeserver.nativ.feature.requests.LocalSeerrMenu provides { x: at.romeserver.nativ.data.SeerrItem -> cardMenu = at.romeserver.nativ.feature.requests.seerrMenu(graph, x, openSeerr) { toast = it } },
     ) {

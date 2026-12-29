@@ -114,6 +114,7 @@ import at.romeserver.nativ.design.animated
 import at.romeserver.nativ.design.rsPressable
 import at.romeserver.nativ.feature.detail.AccentLink
 import at.romeserver.nativ.feature.detail.CastRow
+import at.romeserver.nativ.feature.detail.MediaTiles
 import at.romeserver.nativ.data.MediaInfo
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.layout.onSizeChanged
@@ -459,6 +460,10 @@ fun EpisodeContent(
                     if (d != null) {
                         Spacer(Modifier.height(22.dp))
                         EpisodeActions(d, onPlay, onPlayed, onLiked, onFromStart, onSeries)
+                        // Technik vor der Beschreibung; Sprachen/Untertitel wählt man ohnehin im Player
+                        d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
+                            MediaTiles(t.map { it.second }, Modifier.padding(top = 22.dp))
+                        }
                         d.overview?.let {
                             ExpandableText(
                                 it, Modifier.padding(top = 20.dp), lines = 4,
@@ -466,8 +471,6 @@ fun EpisodeContent(
                                 linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                             )
                         }
-                        // Technik ganz ruhig zum Schluss; Sprachen/Untertitel wählt man ohnehin im Player
-                        TechLine(d.media, Modifier.padding(top = 16.dp))
                     } else if (st.error != null) {
                         RsText("Konnte nicht geladen werden: ${st.error}", Rs.type.body, c.textDim, Modifier.padding(top = 22.dp), maxLines = 3)
                     } else {
@@ -524,7 +527,9 @@ private fun WideEpisode(
                                     linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                                 )
                             }
-                            TechLine(d.media, Modifier.padding(top = 18.dp))
+                            d.media?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.takeIf { it.isNotEmpty() }?.let { t ->
+                                MediaTiles(t.map { it.second }, Modifier.padding(top = 26.dp))
+                            }
                         }
                     },
                     ratio = 16f / 9f, imageH = (screenH * 0.27f).coerceIn(200.dp, 260.dp), onImage = if (d != null) onPlay else null,
@@ -562,14 +567,6 @@ private fun WideEpisode(
             }
         }
     }
-}
-
-/** „4K · Dolby Vision · Dolby Digital+ 5.1 · 6,1 GB“ – da, wenn man es sucht, sonst fällt es nicht auf */
-@Composable
-private fun TechLine(m: MediaInfo?, modifier: Modifier) {
-    val t = m?.tiles?.filter { it.first != MediaInfo.LANG && it.first != MediaInfo.SUBS }?.map { it.second }?.takeIf { it.isNotEmpty() } ?: return
-    // geschützte Leerzeichen: umbrochen wird nur zwischen zwei Angaben
-    RsText(t.joinToString("  ·  ") { it.replace(' ', '\u00A0') }, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 21.sp), Rs.colors.textDim, modifier, maxLines = 3)
 }
 
 /**

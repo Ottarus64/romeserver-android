@@ -69,6 +69,8 @@ class AppGraph(
     /** nach der ersten Anfrage: jetzt ergibt die Frage nach Benachrichtigungen Sinn */
     val askNotes = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val seerrWarm = at.romeserver.nativ.data.SeerrWarm(this)
+    /** IMDb-Wertungen für alles aus Seerr */
+    val scores by lazy { at.romeserver.nativ.data.Scores(this) }
 
     /** Downloads aufs Gerät (auch umgewandelt, kleiner) – offline abspielbar */
     val offline by lazy { at.romeserver.nativ.data.OfflineStore(platform, this) }

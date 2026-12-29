@@ -117,10 +117,10 @@ data class RequestsState(
     val fyDone: Boolean = false,
 )
 
-/** Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten; ohne Shows und schwach Bewertetes */
+/** Rangliste: erst die Trends dieser Art, dann – falls zu wenige – die beliebtesten; ohne Shows, Fernes und schwach Bewertetes */
 fun rankOf(trend: List<SeerrItem>, popular: List<SeerrItem>, art: String): List<SeerrItem> =
     (trend.filter { it.art == art } + popular.map { it.copy(art = art) }).filter { x ->
-        x.poster != null && x.genres.none { it in ForYou.JUNK } && (x.stimmen < 50 || (x.bewertung ?: 0.0) >= 6.0)
+        x.poster != null && ForYou.familiar(x) && x.genres.none { it in ForYou.JUNK } && (x.stimmen < 50 || (x.bewertung ?: 0.0) >= 6.0)
     }.distinctBy { it.tmdb }.take(20)
 
 class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
@@ -262,6 +262,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
                 }
             }
             jobs.awaitAll()
+            if (m.dienste.seerr) launch { _state.value.let { s -> graph.scores.fill(s.fy?.items.orEmpty() + s.fy?.reihe?.items.orEmpty() + s.rankFilme.orEmpty() + s.rankSerien.orEmpty(), 1, deep = true) } }
             // was oben steht, schon vorbereiten – beim Antippen ist die Seite dann sofort vollständig
             if (m.dienste.seerr) _state.value.let { s -> graph.seerrWarm.ahead(top.items + s.fy?.items.orEmpty().take(6) + s.rankFilme.orEmpty().take(3) + s.rankSerien.orEmpty().take(3)) }
         }
@@ -388,11 +389,11 @@ fun RequestsContent(
 }
 
 /** Seerr-Titel als Bild im Startbild: Titel, Jahr · ★ · Film/Serie, Genres */
-internal fun SeerrItem.spot() = at.romeserver.nativ.data.SpotItem(
+internal fun SeerrItem.spot(scores: Map<String, at.romeserver.nativ.data.Score> = emptyMap()) = at.romeserver.nativ.data.SpotItem(
     id = "$art:$tmdb", title = titel, backdropUrl = at.romeserver.nativ.design.heroUrl(hinter), logoUrl = null,
     meta = listOfNotNull(
         jahr?.let { at.romeserver.nativ.data.Meta.Text(it) },
-        bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { at.romeserver.nativ.data.Meta.Stars(it.toFloat()) },
+        score(scores)?.let { at.romeserver.nativ.data.Meta.Stars(it.toFloat()) },
         at.romeserver.nativ.data.Meta.Badge(if (art == "serie") "Serie" else "Film"),
     ),
     genres = genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(3).joinToString(" • ").ifEmpty { null },
@@ -421,9 +422,15 @@ class SeerrListViewModel(private val graph: AppGraph, private val key: String) :
             val n = s.page + 1
             runCatching { graph.rs.get<SeerrList>("/seerr/entdecken?liste=$key&seite=$n" + (if (s.sort.isNotEmpty()) "&sort=${s.sort}" else "")) }
                 .onSuccess { l ->
+                    // die Wertungen gleich dazu, sonst stünden sie erst nach und nach unter den Postern
+                    val fit = l.ergebnisse.filter(ForYou::familiar)
+                    graph.scores.fill(fit, 1_500)
                     if (g != gen) return@onSuccess
                     val seen = _state.value.items.map { it.art + it.tmdb }.toHashSet()
-                    _state.value = _state.value.copy(items = _state.value.items + l.ergebnisse.filter { seen.add(it.art + it.tmdb) }, page = n, pages = l.seiten.coerceAtLeast(1), loading = false, sortable = l.sortierbar || _state.value.sortable)
+                    val new = fit.filter { seen.add(it.art + it.tmdb) }
+                    _state.value = _state.value.copy(items = _state.value.items + new, page = n, pages = l.seiten.coerceAtLeast(1), loading = false, sortable = l.sortierbar || _state.value.sortable)
+                    // fast alles ausgesiebt: gleich weiter, sonst stößt das Scrollen nichts mehr an
+                    if (new.size < 6 && n < l.seiten) more()
                 }
                 .onFailure { e -> if (g == gen) _state.value = _state.value.copy(loading = false, err = e.message) }
         }

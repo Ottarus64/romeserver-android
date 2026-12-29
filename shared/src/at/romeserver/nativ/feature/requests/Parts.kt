@@ -101,8 +101,15 @@ fun StatusPill(status: String, modifier: Modifier = Modifier, text: String? = nu
     }
 }
 
-/** Bewertung kurz („★ 7,3“) – erst ab ein paar Stimmen aussagekräftig */
-fun SeerrItem.stars(): String? = bewertung?.takeIf { it > 0 && stimmen >= 15 }?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }
+/** IMDb-Wertungen, die schon bekannt sind – kommen aus Root (siehe Scores) */
+val LocalScores = androidx.compose.runtime.compositionLocalOf<Map<String, at.romeserver.nativ.data.Score>> { emptyMap() }
+
+/** dieselbe Zahl wie auf der Seite des Titels: IMDb, sonst TMDB (erst ab ein paar Stimmen aussagekräftig) */
+fun SeerrItem.score(scores: Map<String, at.romeserver.nativ.data.Score>): Double? = scores[art + tmdb]?.w ?: bewertung?.takeIf { it > 0 && stimmen >= 15 }
+
+/** kurz: „★ 7.3“ */
+@Composable
+fun SeerrItem.stars(): String? = score(LocalScores.current)?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }
 
 /** Poster eines Seerr-Titels: wie die Poster der Startseite, Stand als Marke oben links, darunter Titel und Jahr */
 @Composable
@@ -122,7 +129,7 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? 
         Spacer(Modifier.height(9.dp))
         RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
         // Begründung („wie Severance“) statt Jahr – sie sagt mehr, warum die Karte hier steht
-        val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
+        val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr, x.stars()).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
