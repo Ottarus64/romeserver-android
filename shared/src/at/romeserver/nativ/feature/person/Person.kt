@@ -168,7 +168,7 @@ fun PersonContent(
     val pad = at.romeserver.nativ.design.gridPad(18.dp)
     LazyVerticalGrid(
         columns = if (wide) GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)) else GridCells.Fixed(1), state = grid, modifier = Modifier.fillMaxSize().wheel(grid),
-        contentPadding = PaddingValues(start = pad, end = pad, top = top + 16.dp, bottom = bottom + if (wide) 24.dp else 96.dp),
+        contentPadding = PaddingValues(start = pad, end = pad, top = top + 16.dp, bottom = bottom + 24.dp),
         horizontalArrangement = Arrangement.spacedBy(at.romeserver.nativ.design.gridGap(12.dp)), verticalArrangement = Arrangement.spacedBy(if (wide) at.romeserver.nativ.design.gridGap(18.dp) else 0.dp),
     ) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
@@ -223,6 +223,8 @@ fun PersonContent(
             RsText(if (st.works.isEmpty()) "Zu dieser Person gibt es keine Titel." else "Nichts in dieser Auswahl.", Rs.type.body, c.textDim, Modifier.padding(top = 24.dp).height(40.dp))
         }
     }
+    // unter der Uhrzeit: die Liste läuft weich aus statt durch sie hindurch
+    if (top > 0.dp) Box(Modifier.fillMaxWidth().height(top + 14.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to c.bg, 1f to c.bg.copy(alpha = 0f))))
 }
 
 /** Handy: Reihe zum Wischen bis an den Rand; am Rechner so viele, wie nebeneinander passen */

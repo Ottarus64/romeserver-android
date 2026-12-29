@@ -88,6 +88,8 @@ class EndGate {
 
     fun credits(id: String) { since = id }
     fun watchCredits(id: String) { full = id }
+    /** wer den Abspann sehen will, braucht auch keinen Knopf zum Überspringen */
+    fun watching(id: String) = full == id
 
     /**
      * [hasNext]: mit nächster Folge bleibt die Übersicht stehen, auch wenn der Abspann vor der Folge endet. Mit Vorschlägen allein geht das

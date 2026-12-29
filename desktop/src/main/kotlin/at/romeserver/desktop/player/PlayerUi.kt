@@ -259,7 +259,8 @@ internal fun PlayerScreen(
     val inCredits = ctl.settled && segment?.type == MediaSegmentType.OUTRO && mode == SkipMode.KNOPF
     LaunchedEffect(inCredits, ctl.currentId) { if (inCredits) gate.credits(ctl.currentId) }
     var ideas by remember(ctl) { mutableStateOf<List<at.romeserver.nativ.data.MediaCard>>(emptyList()) }
-    val late = ctl.ended || dur > 0 && pos > dur * 7 / 10
+    // früh genug holen: der Abspann mancher Filme beginnt lange vor dem Ende
+    val late = ctl.ended || ctl.settled && pos > 15_000
     LaunchedEffect(ctl.currentId, late, nx == null) {
         ideas = emptyList()
         val key = ctl.artKey ?: return@LaunchedEffect
@@ -374,7 +375,7 @@ internal fun PlayerScreen(
         }
 
         // Abschnitt überspringen (Intro, Rückblick …)
-        val skip = segment?.takeIf { !endOpen && mode == SkipMode.KNOPF }
+        val skip = segment?.takeIf { !endOpen && !(it.type == MediaSegmentType.OUTRO && gate.watching(ctl.currentId)) && mode == SkipMode.KNOPF }
         at.romeserver.nativ.player.SkipButton(
             skip?.let { it.startMs to it.label }, controls, low = 48.dp, high = 150.dp, Modifier.align(Alignment.BottomEnd), inner = Modifier.padding(end = 36.dp),
         ) { skip?.let { ctl.seek(it.endMs) } }
@@ -395,7 +396,7 @@ internal fun PlayerScreen(
         // Ende: bleibt beim Ausblenden, was es war (die nächste Folge ist dann schon eine andere)
         var ahead by remember { mutableStateOf<EndNext?>(null) }
         if (endOpen) { val n = nx?.ahead(); if (n != ahead) ahead = n }
-        AnimatedVisibility(endOpen, Modifier.matchParentSize(), enter = fadeIn(tween(320, delayMillis = 160)), exit = fadeOut(tween(160))) {
+        AnimatedVisibility(endOpen, Modifier.matchParentSize(), enter = fadeIn(tween(300, delayMillis = 400)), exit = fadeOut(tween(140))) {
             EndContent(
                 ahead, ctl.shuffle > 0, left.takeIf { pp.autoNext }, ideas, ctl.videoAspect, ctl.filled,
                 onPlay = { ctl.playNext() }, onOther = if (ctl.shuffle > 0) ({ ctl.reroll() }) else null,
