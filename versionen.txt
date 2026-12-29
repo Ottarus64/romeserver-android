@@ -1,0 +1,40 @@
+androidx.compose.ui:ui:1.0.1 -> 1.12.1
+androidx.compose.ui:ui:1.10.0 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.11.0 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.12.0 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.12.1 (*)
+androidx.compose.ui:ui:1.12.1 (c)
+androidx.compose.ui:ui:1.6.0 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.7.0 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.7.0 -> 1.12.1 (c)
+androidx.compose.ui:ui:1.8.2 -> 1.12.1 (*)
+androidx.compose.ui:ui:1.9.2 -> 1.12.1 (*)
+io.coil-kt.coil3:coil-android:3.6.3
+io.coil-kt.coil3:coil-compose-android:3.6.3
+io.coil-kt.coil3:coil-compose-core-android:3.6.3
+io.coil-kt.coil3:coil-compose-core:3.6.3
+io.coil-kt.coil3:coil-compose:3.6.3
+io.coil-kt.coil3:coil-core-android:3.6.3
+io.coil-kt.coil3:coil-core:3.6.3
+io.coil-kt.coil3:coil-core:3.6.3 (*)
+io.coil-kt.coil3:coil-network-core-android:3.6.3
+io.coil-kt.coil3:coil-network-core:3.6.3
+io.coil-kt.coil3:coil-network-okhttp-android:3.6.3
+io.coil-kt.coil3:coil-network-okhttp:3.6.3
+io.coil-kt.coil3:coil-test-android:3.6.3
+io.coil-kt.coil3:coil-test:3.6.3
+io.coil-kt.coil3:coil:3.6.3
+org.jellyfin.sdk:jellyfin-core-android-debug:1.8.12
+org.jellyfin.sdk:jellyfin-core:1.8.12
+org.jetbrains.compose.ui:ui:1.12.0
+org.jetbrains.compose.ui:ui:1.12.0 (*)
+org.jetbrains.compose.ui:ui:1.12.0 (c)
+org.robolectric:annotations:4.19-beta-1
+org.robolectric:annotations:4.19-beta-1 (*)
+org.robolectric:junit:4.19-beta-1
+org.robolectric:nativeruntime-dist-compat:1.0.20
+org.robolectric:nativeruntime:4.19-beta-1
+org.robolectric:pluginapi:4.19-beta-1
+org.robolectric:pluginapi:4.19-beta-1 (*)
+org.robolectric:plugins-maven-dependency-resolver:4.19-beta-1
+org.robolectric:resources:4.19-beta-1
