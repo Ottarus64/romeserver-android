@@ -26,14 +26,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddCircle
-import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -65,35 +65,29 @@ class Feature(val icon: ImageVector, val hue: Int, val title: String, val text: 
  * `VERSION` passt; kleine Ausgaben (3.4.1) behalten sie.
  */
 object WhatsNew {
-    const val ID = "3.4"
-    const val INTRO = "Das Wichtigste aus 3.4, 3.3 und 3.2"
+    const val ID = "3.5"
+    const val INTRO = "Das Wichtigste aus 3.5"
 
-    private val soon = Feature(Icons.Rounded.Schedule, 210, "Bald da und Demnächst", "Demnächst zeigt neue Folgen deiner Serien und deine Anfragen, die erst noch erscheinen. Bald da zeigt, was gerade lädt, wenn du Downloads sehen darfst.")
-    private val taste = Feature(Icons.Rounded.Favorite, 345, "Empfehlungen, die zu dir passen", "Wähl gleich mindestens drei Titel, die du magst. Die Auswahl gehört zu deinem Profil und gilt am Handy und am PC.")
-    private val works = Feature(Icons.Rounded.Movie, 48, "Filmografie als Zeitstrahl", "Alle Filme und Serien von Regie und Schauspiel nach Jahren, mit Filtern. Was in der Bibliothek fehlt, ist blasser und lässt sich anfragen.")
-    private val mine = Feature(Icons.Rounded.AddCircle, 155, "Meine Anfragen", "Anfragen und Downloads stehen auf einer Seite, jeder Titel nur einmal.")
-    private val calendar = Feature(Icons.Rounded.DateRange, 20, "Kalender mit viel mehr Inhalt", "Kinostarts und neue Serien als Poster nach Monaten, bis zu ein Jahr voraus.")
-    private val browse = Feature(Icons.Rounded.Widgets, 272, "Stöbern", "Neue Kacheln und eigene Seiten für Genres, Studios und Sender.")
+    private val marks = Feature(Icons.Rounded.Star, 45, "Überall die IMDb-Wertung", "Karten, Seiten und Folgen zeigen dieselbe Zahl, und Bestbewertet richtet sich danach. Dafür braucht der Server den neuen Zusatz, sonst gelten die Wertungen von TMDB.")
+    private val seasons = Feature(Icons.Rounded.VideoLibrary, 210, "Staffeln auf einen Blick", "Bei Serien, die du anfragen kannst: Staffel wählen, darunter die Folgen mit Bild, Datum und Wertung.")
+    private val ranks = Feature(Icons.Rounded.Widgets, 272, "Angesagt und Stöbern", "Große Poster mit ihrem Platz und neue Kacheln für Bestbewertet, Genres, Studios und Sender.")
+    private val taste = Feature(Icons.Rounded.Favorite, 345, "Ruhigere Empfehlungen", "Deine Auswahl bleibt einen Tag lang gleich, danach rückt Neues nach. Titel in fremder Schrift kommen nicht mehr vor.")
+    private val settings = Feature(Icons.Rounded.Tune, 155, "Einstellungen, die man findet", "Eine Zeile je Einstellung, rechts steht, was gilt. Oben kannst du suchen.")
+    private val person = Feature(Icons.Rounded.Movie, 20, "Neue Seite für Regie und Schauspiel", "Bekanntes zuerst, auch aus deiner Bibliothek, darunter alle Filme und Serien.")
+    private val end = Feature(Icons.Rounded.SkipNext, 235, "Am Ende einer Folge", "Das Bild wird klein, daneben steht, was als Nächstes kommt. Den Abspann kannst du trotzdem ganz ansehen.")
+    private val calendar = Feature(Icons.Rounded.DateRange, 32, "Kalender mit Tagesleiste", "Oben die Tage zum Wischen, darunter, was an dem Tag kommt.")
 
-    val android = listOf(soon, taste, works, mine, calendar, browse)
-    val linux = listOf(
-        soon, taste, works,
-        Feature(Icons.Rounded.Speed, 32, "4K und HDR ohne Ruckeln", "Unter Wayland entschlüsselt jetzt die Grafikkarte das Video. Ist der PC trotzdem zu langsam, wird das Bild von selbst einfacher berechnet."),
-        mine, calendar, browse,
-        Feature(Icons.Rounded.Computer, 235, "Einstellungen als Kacheln", "Alle Bereiche auf einen Blick, ohne zweite Seitenleiste."),
-    )
+    val android = listOf(marks, seasons, ranks, taste, settings, person, end, calendar)
+    val linux = android
 
     private val fixesBoth = listOf(
-        "Anmelden in zwei Schritten: zuerst der Server, dann Passwort oder Quick Connect",
-        "Offline bleibt die Startseite vom letzten Mal stehen, oben geht es zu den Downloads",
-        "Knopf in der Leiste noch einmal antippen: die Seite gleitet nach oben",
-        "Die Anfragen beginnen nach einer längeren Pause wieder oben",
-        "Keine Titel mit fremder Schrift und keine Anime mehr im Kalender",
-        "Genres, Studios und Sender zeigen nichts mehr von der vorigen Seite",
-        "Fertig Geladenes verschwindet von selbst aus Bald da",
+        "Downloads zeigen alle Folgen einer Serie in einer ruhigen Liste",
+        "Gerade angesagt ohne Plus auf den Postern: anfragen geht auf der Seite oder mit langem Drücken",
+        "Ähnliches, Genres und Reihen zeigen nur noch, was hier bekannt ist",
+        "Der Hinweis zum Zufallsmodus kommt nur noch bei der ersten Folge",
     )
-    val androidFixes = listOf("Der Bildschirm sperrt sich nicht mehr mitten im Film") + fixesBoth
-    val linuxFixes = listOf("Unter Wiedergabe lässt sich die Bildberechnung fest einstellen") + fixesBoth
+    val androidFixes = fixesBoth
+    val linuxFixes = listOf("Anfragen, Kalender und Downloads nutzen die Breite mit zwei Spalten") + fixesBoth.map { it.replace("langem Drücken", "der rechten Maustaste") }
 }
 
 /** Handy: Blatt von unten, eine Spalte; Rechner: Fenster in der Mitte, zwei Spalten. Der Knopf bleibt unten immer sichtbar. */

@@ -1,13 +1,11 @@
-3.4
-- Demnächst auf der Startseite: neue Folgen deiner Serien und Angefragtes, das erst erscheint
-- Bald da zeigt nur noch, was gerade lädt, und nur mit Rechten für Downloads
-- „Was gefällt dir?“ kommt einmal zu Beginn: mindestens drei Titel, dann passen die Empfehlungen
-- Filmografie für Regie und Schauspiel: alle Filme und Serien als Zeitstrahl, mit Filtern
-- Anmelden in zwei Schritten: zuerst der Server, dann Passwort oder Quick Connect
-- Quick Connect in den Einstellungen mit sechs Kästchen, die danach wieder leer sind
-- Offline bleibt die Startseite vom letzten Mal stehen, oben geht es zu den Downloads
-- Knopf in der Leiste noch einmal antippen: die Seite gleitet nach oben
-- Android: der Bildschirm sperrt sich nicht mehr mitten im Film
-- Linux: 4K und HDR laufen über die Grafikkarte statt über den Prozessor (Wayland)
-- Linux: auf schwachen Rechnern wird das Bild von selbst einfacher berechnet, damit nichts ruckelt
-- Linux: Bildberechnung einstellbar unter Wiedergabe
+3.5
+- Überall dieselbe Wertung: IMDb auf Karten, Seiten und bei den Folgen (braucht den neuen Zusatz am Server)
+- Bestbewertet richtet sich nach IMDb
+- Staffeln bei Anfragen: Staffel wählen, Folgen mit Bild, Datum und Wertung
+- Gerade angesagt mit großen Postern, Stöbern mit neuen Kacheln
+- Einstellungen schlichter: eine Zeile je Einstellung, dazu eine Suche
+- Empfehlungen bleiben einen Tag lang gleich, Titel in fremder Schrift kommen nicht mehr vor
+- Personen: neue Seite für Regie und Schauspiel
+- Übersicht am Ende einer Folge, der Abspann läuft klein weiter
+- Kalender mit Tagesleiste, Downloads ruhiger und übersichtlicher
+- Linux: Anfragen, Kalender und Downloads nutzen die Breite mit zwei Spalten

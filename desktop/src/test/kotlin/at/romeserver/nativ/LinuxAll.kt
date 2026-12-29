@@ -342,7 +342,9 @@ class LinuxAll : DesktopShots() {
     }
 
     /** Staffeln der Seerr-Seite: Auswahl, Stand, Folgen mit Wertung */
-    @Test fun seerrSeasons() = shot("m61b-staffeln", h = 1900) { seerrPage(seriesUi) }
+    @Test fun seerrSeasons() = shot("m61b-staffeln", h = 620) {
+        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(top = 40.dp)) { at.romeserver.nativ.feature.requests.SeasonsPart(seriesUi, seriesD.staffeln!!, {}, {}) }
+    }
     @Test fun seerrSeasonsPhone() = shot("61b-staffeln-handy", w = 824, h = 3300, scale = 2f) { seerrPage(seriesUi) }
     @Test fun requestsPhone() = shot("57b-anfragen-handy", w = 824, h = 5000, scale = 2f) {
         androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.feature.requests.LocalScores provides mapOf("film201" to at.romeserver.nativ.data.Score(7.9, 100_000))) { requestsPage(reqMany) }

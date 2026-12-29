@@ -704,7 +704,7 @@ internal fun seasonStars(l: List<at.romeserver.nativ.data.SeerrEpisode>): Double
  * Folgen als Bilder zum Wischen. Antippen öffnet das Blatt mit allen Folgen samt Text.
  */
 @Composable
-private fun SeasonsPart(ui: SeerrUi, all: List<at.romeserver.nativ.data.SeerrSeason>, onPick: (Int) -> Unit, onOpen: (Int) -> Unit) {
+internal fun SeasonsPart(ui: SeerrUi, all: List<at.romeserver.nativ.data.SeerrSeason>, onPick: (Int) -> Unit, onOpen: (Int) -> Unit) {
     val c = Rs.colors
     val pad = Rs.layout.pad
     val nr = ui.pick ?: firstSeason(all) ?: return
