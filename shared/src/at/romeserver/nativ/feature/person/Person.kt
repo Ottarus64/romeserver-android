@@ -235,7 +235,8 @@ private fun Known(l: List<Work>, pad: Dp, onCard: (MediaCard) -> Unit, onSeerr: 
         val gap = at.romeserver.nativ.design.gridGap(12.dp)
         // dieselben Spalten wie die Wand darunter
         val n = ((maxWidth + gap) / (at.romeserver.nativ.design.gridCell(108.dp) + gap)).toInt().coerceAtLeast(3)
-        val w = (maxWidth - gap * (n - 1)) / n
+        // auf ganze Pixel abrunden, sonst bleibt für das letzte Poster zu wenig Platz
+        val w = with(androidx.compose.ui.platform.LocalDensity.current) { ((constraints.maxWidth - gap.roundToPx() * (n - 1)) / n).toDp() }
         Row(horizontalArrangement = Arrangement.spacedBy(gap)) { l.take(n).forEach { WorkPoster(it, w, sub(it), onPlay, onCard, onSeerr) } }
     } else LazyRow(
         // über den Seitenrand hinaus, damit die Poster nicht mitten im Bild abgeschnitten werden
