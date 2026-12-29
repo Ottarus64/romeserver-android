@@ -110,6 +110,7 @@ internal fun RequestsPage(
     val way = remember(rq, st.arrived) { underway(rq, st.arrived) }
 
     val list = pageListState()
+    at.romeserver.nativ.ui.ToTop(at.romeserver.nativ.ui.Tab.ANFRAGEN, list)
     Box(Modifier.fillMaxSize()) {
     LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(bottom = if (wide) 40.dp else bottom + BarSpace + 16.dp)) {
         if (seerrOn) item(key = "hero") {

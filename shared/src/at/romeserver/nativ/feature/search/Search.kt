@@ -504,6 +504,7 @@ fun SearchContent(
             when (p) {
                 Pane.STOEBERN -> {
                     val list = rememberLazyListState()
+                    at.romeserver.nativ.ui.ToTop(at.romeserver.nativ.ui.Tab.SUCHE, list)
                     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) away() }
                     LazyColumn(state = list, modifier = Modifier.fillMaxSize().wheel(list), contentPadding = PaddingValues(top = 22.dp, bottom = bottom + BarSpace + 16.dp)) {
                         if (st.recent.isNotEmpty()) item(key = "rh") {
@@ -534,6 +535,7 @@ private fun Results(st: SearchState, bottom: Dp, onScroll: () -> Unit, onFilter:
     val wide = Rs.layout.wide
     val pad = Rs.layout.pad
     val list = rememberLazyListState()
+    at.romeserver.nativ.ui.ToTop(at.romeserver.nativ.ui.Tab.SUCHE, list)
     LaunchedEffect(list.isScrollInProgress) { if (list.isScrollInProgress) onScroll() }
     // neuer Begriff oder Filter: wieder oben anfangen
     LaunchedEffect(st.filter, SearchText.norm(st.query)) { list.scrollToItem(0) }

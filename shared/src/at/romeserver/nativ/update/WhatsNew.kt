@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Widgets
@@ -69,24 +70,29 @@ object WhatsNew {
 
     private val soon = Feature(Icons.Rounded.Schedule, 210, "Bald da und Demnächst", "Demnächst zeigt neue Folgen deiner Serien und deine Anfragen, die erst noch erscheinen. Bald da zeigt, was gerade lädt, wenn du Downloads sehen darfst.")
     private val taste = Feature(Icons.Rounded.Favorite, 345, "Empfehlungen, die zu dir passen", "Wähl gleich mindestens drei Titel, die du magst. Die Auswahl gehört zu deinem Profil und gilt am Handy und am PC.")
+    private val works = Feature(Icons.Rounded.Movie, 48, "Filmografie als Zeitstrahl", "Alle Filme und Serien von Regie und Schauspiel nach Jahren, mit Filtern. Was in der Bibliothek fehlt, ist blasser und lässt sich anfragen.")
     private val mine = Feature(Icons.Rounded.AddCircle, 155, "Meine Anfragen", "Anfragen und Downloads stehen auf einer Seite, jeder Titel nur einmal.")
     private val calendar = Feature(Icons.Rounded.DateRange, 20, "Kalender mit viel mehr Inhalt", "Kinostarts und neue Serien als Poster nach Monaten, bis zu ein Jahr voraus.")
     private val browse = Feature(Icons.Rounded.Widgets, 272, "Stöbern", "Neue Kacheln und eigene Seiten für Genres, Studios und Sender.")
 
-    val android = listOf(soon, taste, mine, calendar, browse)
+    val android = listOf(soon, taste, works, mine, calendar, browse)
     val linux = listOf(
-        soon, taste,
+        soon, taste, works,
         Feature(Icons.Rounded.Speed, 32, "4K und HDR ohne Ruckeln", "Unter Wayland entschlüsselt jetzt die Grafikkarte das Video. Ist der PC trotzdem zu langsam, wird das Bild von selbst einfacher berechnet."),
         mine, calendar, browse,
         Feature(Icons.Rounded.Computer, 235, "Einstellungen als Kacheln", "Alle Bereiche auf einen Blick, ohne zweite Seitenleiste."),
     )
 
     private val fixesBoth = listOf(
+        "Anmelden in zwei Schritten: zuerst der Server, dann Passwort oder Quick Connect",
+        "Offline bleibt die Startseite vom letzten Mal stehen, oben geht es zu den Downloads",
+        "Knopf in der Leiste noch einmal antippen: die Seite gleitet nach oben",
+        "Die Anfragen beginnen nach einer längeren Pause wieder oben",
         "Keine Titel mit fremder Schrift und keine Anime mehr im Kalender",
         "Genres, Studios und Sender zeigen nichts mehr von der vorigen Seite",
         "Fertig Geladenes verschwindet von selbst aus Bald da",
     )
-    val androidFixes = fixesBoth
+    val androidFixes = listOf("Der Bildschirm sperrt sich nicht mehr mitten im Film") + fixesBoth
     val linuxFixes = listOf("Unter Wiedergabe lässt sich die Bildberechnung fest einstellen") + fixesBoth
 }
 

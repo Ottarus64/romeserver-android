@@ -147,6 +147,12 @@ private enum class Panel { EPISODES, INFO }
 private fun showFrom(sg: Segment): Long =
     if (sg.type == MediaSegmentType.INTRO && sg.startMs < 15_000) maxOf(sg.startMs, 4_000L).coerceAtMost(sg.endMs - 4_000) else sg.startMs
 
+/**
+ * Player-Seite, der das Fenster gerade gehört. Beim Wechsel von einem Titel zum nächsten sind alte und neue Seite kurz zugleich da;
+ * räumte die alte beim Verschwinden auf, ginge der neuen das Wachhalten verloren und das Handy sperrte sich mitten im Film.
+ */
+private var windowOwner: Any? = null
+
 @Composable
 fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, audio: Int? = null, sub: Int? = null, shuffle: Int = 0, back: () -> Unit) {
     val ctx = LocalContext.current
@@ -157,6 +163,8 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
     val activity = ctx as? ComponentActivity
     var pip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     DisposableEffect(Unit) {
+        val me = Any()
+        windowOwner = me
         val win = activity?.window
         val bars = win?.let { WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -167,8 +175,10 @@ fun PlayerRoute(graph: AppGraph, itemId: String, fromStart: Boolean = false, aud
         activity?.addOnPictureInPictureModeChangedListener(pipListener)
         onDispose {
             activity?.removeOnPictureInPictureModeChangedListener(pipListener)
-            runCatching { activity?.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) }
             ctl.release()
+            if (windowOwner !== me) return@onDispose
+            windowOwner = null
+            runCatching { activity?.setPictureInPictureParams(PictureInPictureParams.Builder().setAutoEnterEnabled(false).build()) }
             bars?.show(WindowInsetsCompat.Type.systemBars())
             win?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             win?.attributes = win?.attributes?.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
@@ -354,6 +364,8 @@ private fun PlayerScreen(graph: AppGraph, ctl: PlayerController, pip: Boolean, b
                 PlayerView(c).apply {
                     useController = false
                     player = ctl.player
+                    // zusätzlich zum Fenster: solange das Bild zu sehen ist, bleibt der Bildschirm an, was auch immer das Fenster ändert
+                    keepScreenOn = true
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     subtitleView?.setBottomPaddingFraction(0.06f)
                     // Dämpfung nur über dem Bild (unter den Untertiteln): HDR, das auf SDR umgerechnet wird, etwas zurücknehmen

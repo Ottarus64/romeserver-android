@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,28 +43,30 @@ import at.romeserver.nativ.design.RsText
 import at.romeserver.nativ.design.rsPressable
 
 /*
- * Offline wie bei Afinity, im Romeserver-Aussehen: ruhig in der Mitte ein Zeichen, „Du bist offline“ und ein Satz dazu;
- * oben im Kopf eine Kapsel „Erneut versuchen“ und am Profilbild die rote Wolke. Die App prüft im Hintergrund weiter
+ * Offline bleibt die Startseite vom letzten Mal stehen; oben im Kopf sagt es eine Kapsel, am Profilbild die rote Wolke. Nur wenn
+ * es nichts zu zeigen gibt: ruhig in der Mitte ein Zeichen, „Du bist offline“ und ein Satz dazu. Die App prüft im Hintergrund weiter
  * (Heimnetz und Tailscale) und macht von selbst weiter, sobald der Server wieder antwortet.
  */
 
-/** Kapsel oben in der Mitte des Kopfs: Wolke mit Strich + „Erneut versuchen“; dreht sich kurz, während geprüft wird */
+/**
+ * Kapsel oben in der Mitte des Kopfs: „Offline“, antippen versucht es erneut (das Zeichen dreht sich, solange geprüft wird);
+ * daneben der Weg zu dem, was auch ohne Server geht. Die Breite bleibt beim Prüfen gleich.
+ */
 @Composable
-fun RetryPill(checking: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun OfflinePill(checking: Boolean, downloads: Int, onRetry: () -> Unit, onDownloads: () -> Unit, modifier: Modifier = Modifier) {
     val c = Rs.colors
-    Row(
-        modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(Color(0xB3232428)).rsPressable(onClick).padding(start = 14.dp, end = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (checking) {
-            val spin = rememberInfiniteTransition(label = "dreh")
-            val r by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(900)), label = "r")
-            Icon(Icons.Rounded.Refresh, null, tint = c.text, modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = r })
-        } else {
-            Icon(Icons.Rounded.CloudOff, null, tint = c.text, modifier = Modifier.size(20.dp))
+    val font = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Row(modifier.height(42.dp).clip(RoundedCornerShape(21.dp)).background(Color(0xD9232428)), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxHeight().rsPressable(onRetry).padding(start = 14.dp, end = if (downloads > 0) 12.dp else 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.CloudOff, null, tint = at.romeserver.nativ.design.Status.bad, modifier = Modifier.size(19.dp))
+            RsText("Offline", font, c.text, Modifier.padding(start = 9.dp, end = 9.dp))
+            val turn = if (checking) rememberInfiniteTransition(label = "dreh").animateFloat(0f, 360f, infiniteRepeatable(tween(900)), label = "r").value else 0f
+            Icon(Icons.Rounded.Refresh, "Erneut versuchen", tint = c.textDim, modifier = Modifier.size(19.dp).graphicsLayer { rotationZ = turn })
         }
-        Spacer(Modifier.width(9.dp))
-        RsText(if (checking) "Wird geprüft …" else "Erneut versuchen", TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, fontWeight = FontWeight.SemiBold), c.text)
+        if (downloads > 0) {
+            Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.14f)))
+            Box(Modifier.fillMaxHeight().rsPressable(onDownloads).padding(start = 13.dp, end = 17.dp), contentAlignment = Alignment.Center) { RsText("Downloads", font, c.accentText) }
+        }
     }
 }
 

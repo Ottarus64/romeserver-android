@@ -243,6 +243,18 @@ private fun rememberTasteDue(graph: AppGraph): Boolean {
 }
 
 /** Was gerade zu sehen ist – Bereich, Seite und Tiefe (für die Richtung des Übergangs) */
+/** War man länger nicht in einem Bereich? Danach zählt eine neue Runde, und die Seite beginnt wieder oben */
+class Idle(private val limit: Long = 5 * 60_000L, private val now: () -> Long = System::currentTimeMillis) {
+    var round by mutableStateOf(0)
+        private set
+    private var left = 0L
+    fun seen(here: Boolean) {
+        if (!here) { if (left == 0L) left = now(); return }
+        if (left > 0L && now() - left >= limit) round++
+        left = 0L
+    }
+}
+
 private data class Screen(val tab: Tab, val route: Route, val depth: Int)
 
 @Composable
@@ -260,6 +272,26 @@ fun MainScaffold(graph: AppGraph) {
         if (nav.tab == Tab.ANFRAGEN) { wasRequests = true; return@LaunchedEffect }
         if (wasRequests) { kotlinx.coroutines.delay(1_500); wasRequests = false; graph.requestsLeft.value++ }
     }
+    // länger nicht in den Anfragen gewesen (anderer Bereich oder App im Hintergrund): sie beginnen wieder oben. Gezählt wird
+    // schon beim Zusammensetzen – einen Moment später stünde kurz die alte Stelle da
+    val idle = remember { Idle() }
+    val requestsRound = remember(nav.tab) { idle.seen(nav.tab == Tab.ANFRAGEN) }.let { idle.round }
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(life) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (nav.tab == Tab.ANFRAGEN && nav.depth == 1) when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> idle.seen(false)
+                // oben gehört die Leiste dazu – beim Hinunterscrollen war sie weggefahren
+                androidx.lifecycle.Lifecycle.Event.ON_START -> { val n = idle.round; idle.seen(true); if (idle.round != n) bar.visible = true }
+                else -> Unit
+            }
+        }
+        life.lifecycle.addObserver(o)
+        onDispose { life.lifecycle.removeObserver(o) }
+    }
+    // Knopf des Bereichs, in dem man schon steht: dessen Seite gleitet nach oben
+    val toTop = remember { kotlinx.coroutines.flow.MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
+    val pick: (Tab) -> Unit = { t -> if (t == nav.tab && nav.depth == 1) toTop.tryEmit(t); nav.select(t) }
     // Folgen liegen als Blatt über der Seite darunter: die bleibt stehen und sichtbar (kein Wechsel im Hintergrund)
     val stack = nav.stack()
     val sheet = nav.top as? Route.Episode
@@ -366,6 +398,7 @@ fun MainScaffold(graph: AppGraph) {
         at.romeserver.nativ.design.LocalPrefetch provides prefetch, at.romeserver.nativ.design.LocalWarm provides warm,
         at.romeserver.nativ.design.LocalPlayWarm provides { id: String -> graph.playWarm.warm(id) },
         at.romeserver.nativ.design.LocalCardMenu provides { m -> cardMenu = m },
+        LocalToTop provides toTop,
         at.romeserver.nativ.feature.home.LocalEditHome provides { editHome = true },
         at.romeserver.nativ.feature.home.LocalSpotAuto provides spotAuto,
         at.romeserver.nativ.feature.offline.LocalOffline provides at.romeserver.nativ.feature.offline.OfflineUi(offMine) { dlAsk = it },
@@ -438,7 +471,7 @@ fun MainScaffold(graph: AppGraph) {
                     Route.Root -> when (sc.tab) {
                         Tab.START -> HomeRoute(graph, open, onTab = { nav.select(Tab.MERKLISTE) }, openSeerr = openSeerr)
                         Tab.MERKLISTE -> MerklisteRoute(graph, open, onRandom = openRandom)
-                        Tab.ANFRAGEN -> at.romeserver.nativ.feature.requests.RequestsRoute(graph, open, openSeerr, onSearch = { nav.select(Tab.SUCHE) })
+                        Tab.ANFRAGEN -> at.romeserver.nativ.feature.requests.RequestsRoute(graph, open, openSeerr, onSearch = { nav.select(Tab.SUCHE) }, round = requestsRound)
                         Tab.SUCHE -> at.romeserver.nativ.feature.search.SearchRoute(graph, active = nav.tab == Tab.SUCHE, open, openSeerr)
                     }
                 }
@@ -462,8 +495,8 @@ fun MainScaffold(graph: AppGraph) {
             ) {
                 SideRail(
                     selected = nav.tab,
-                    onSelect = { nav.select(it) },
-                    onHome = { nav.home() },
+                    onSelect = pick,
+                    onHome = { if (nav.tab == Tab.START && nav.depth == 1) toTop.tryEmit(Tab.START); nav.home() },
                     onRandom = openRandom,
                     onSettings = { if (screen.route is Route.Settings) settingsHome++ else openPrepared(Route.Settings) },
                     settingsActive = inSettings,
@@ -489,7 +522,7 @@ fun MainScaffold(graph: AppGraph) {
             BottomBar(
                 selected = nav.tab,
                 visible = bar.visible && barReady,
-                onSelect = { nav.select(it); bar.visible = true },
+                onSelect = { pick(it); bar.visible = true },
             )
         }
         // Folgen-Blatt: Grund dunkelt ab (Antippen schließt), das Blatt kommt von unten (wie bisher: 360 ms hinein, 250 ms

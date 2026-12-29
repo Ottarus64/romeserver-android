@@ -85,10 +85,11 @@ class FitShots : DesktopShots() {
         at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState((0..9).map { at.romeserver.nativ.data.CalEntry("e$it", at.romeserver.nativ.data.Kind.EPISODE, "Severance", "S3:E$it", "img://$it", t.plusDays((it / 3).toLong())) }, loading = false), {}, {}, {}, today = t)
     }
 
-    private val anmeldung = at.romeserver.nativ.feature.login.LoginState(server = "http://192.168.1.5:8096", user = "romeo", password = "geheimgeheim")
+    private val anmeldung = at.romeserver.nativ.feature.login.LoginState(server = "http://192.168.1.5:8096", url = "http://192.168.1.5:8096", serverName = "Wohnzimmer", user = "romeo", password = "geheimgeheim")
     @Test fun anmelden() = phone("p30-anmelden") { at.romeserver.nativ.feature.login.LoginContent(anmeldung, {}, {}, {}, {}) }
     @Test fun anmeldenLeer() = phone("p31-anmelden-leer") { at.romeserver.nativ.feature.login.LoginContent(at.romeserver.nativ.feature.login.LoginState(), {}, {}, {}, {}) }
     @Test fun anmeldenBreit() = shot("p32-anmelden-breit") { at.romeserver.nativ.feature.login.LoginContent(anmeldung, {}, {}, {}, {}) }
+    @Test fun anmeldenServerBreit() = shot("p32a-anmelden-server-breit") { at.romeserver.nativ.feature.login.LoginContent(at.romeserver.nativ.feature.login.LoginState(server = "192.168.1.5:8096"), {}, {}, {}, {}) }
     @Test fun anmeldenFehler() = shot("p33-anmelden-fehler") { at.romeserver.nativ.feature.login.LoginContent(anmeldung.copy(error = "Benutzername oder Passwort stimmt nicht."), {}, {}, {}, {}) }
 
     @Test fun zufall() = phone("p40-zufall") { at.romeserver.nativ.feature.random.RandomContent(rndIdle, {}, {}, {}, {}, {}) }

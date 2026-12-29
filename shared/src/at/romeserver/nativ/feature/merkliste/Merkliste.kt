@@ -106,6 +106,7 @@ fun MerklisteContent(st: MerklisteState, onFilter: (WlFilter) -> Unit, onHidePla
     val haptic = LocalHapticFeedback.current
     val shown = st.shown
     val grid = rememberLazyGridState()
+    at.romeserver.nativ.ui.ToTop(at.romeserver.nativ.ui.Tab.MERKLISTE, grid)
     LazyVerticalGrid(
         columns = GridCells.Adaptive(at.romeserver.nativ.design.gridCell(108.dp)),
         state = grid,

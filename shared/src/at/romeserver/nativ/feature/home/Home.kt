@@ -92,8 +92,6 @@ data class HomeState(
     val downloads: Int = 0,
     /** neue App-Version verfügbar → Punkt am Profilbild */
     val update: Boolean = false,
-    /** sicher offline (nicht nur ein kurzer Wechsel): statt der Reihen von vorhin das Offline-Bild mit den Downloads */
-    val offlineView: Boolean = false,
 )
 
 class HomeViewModel(private val graph: AppGraph) : ViewModel() {
@@ -102,15 +100,12 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     private var loadedAt = 0L
     private var liveAt = 0L
 
-    /** Rechner: Startseite vom letzten Mal, damit beim Öffnen sofort alles dasteht */
-    private val cache = if (graph.platform.isDesktop) at.romeserver.nativ.data.HomeCache(graph.platform) else null
+    /** Startseite vom letzten Mal: am Rechner steht sie beim Öffnen sofort da, am Handy springt sie ein, wenn man offline öffnet */
+    private val cache = at.romeserver.nativ.data.HomeCache(graph.platform)
+    private val instant = graph.platform.isDesktop
 
     init {
-        graph.sessions.session.value?.let { s -> cache?.read(s) }?.let { old ->
-            val keys = rows()
-            val by = old.sections.associateBy { it.key }
-            _state.value = HomeState(spotlight = old.spotlight, sections = keys.mapNotNull { by[it] }, loading = false)
-        }
+        if (instant) last()?.let { _state.value = it }
         load()
         // während der Player läuft, die Reihen schon im Hintergrund umstellen – beim Zurückkommen steht alles an seinem
         // Platz (sonst wanderte die Folge erst dann sichtbar von „Als Nächstes“ nach „Weiter ansehen“)
@@ -129,6 +124,13 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     private fun rows(): List<String> = graph.homeRows.value
+
+    /** Startseite vom letzten Mal (null = noch nie geladen) */
+    private fun last(): HomeState? {
+        val old = graph.sessions.session.value?.let(cache::read) ?: return null
+        val by = old.sections.associateBy { it.key }
+        return HomeState(spotlight = old.spotlight, sections = rows().mapNotNull { by[it] }, loading = false).takeIf { it.sections.isNotEmpty() }
+    }
 
     /** aus „Weiter ansehen“ entfernt – dann gehört es auch nicht ins Spotlight */
     private fun gone(c: at.romeserver.nativ.data.MediaCard) = graph.hide.hidden(graph.hide.state.value, "resume", c)
@@ -222,15 +224,15 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
             // steht schon etwas da (vom letzten Mal), wird es nur still erneuert; sonst erscheinen die Reihen nach und nach
             val first = _state.value.sections.isEmpty()
             val part: ((at.romeserver.nativ.data.HomeData) -> Unit)? =
-                if (cache != null && first) { d -> _state.value = _state.value.copy(spotlight = d.spotlight, sections = d.sections, loading = false, error = null) } else null
+                if (instant && first) { d -> _state.value = _state.value.copy(spotlight = d.spotlight, sections = d.sections, loading = false, error = null) } else null
             runCatching { graph.repo.home(s, rows(), graph.prefs, spotFrom = graph.look.look.value.spotFrom, hidden = ::gone, onPart = part) }
                 .onSuccess {
                     quick.cancel()
                     val again = loadedAt > 0
                     loadedAt = System.currentTimeMillis(); liveAt = loadedAt
                     // gemerkt wird immer das Frische (das nächste Öffnen zeigt so neue Zufallsreihen); gezeigt nur, was nicht springt
-                    cache?.let { c -> graph.scope.launch { c.write(s, it) } }
-                    val show = if ((keep && !first) || (cache != null && !first && !again)) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it, liveFrom()) else it
+                    graph.scope.launch { cache.write(s, it) }
+                    val show = if ((keep && !first) || (!first && !again)) at.romeserver.nativ.data.HomeCache.merge(at.romeserver.nativ.data.HomeData(_state.value.spotlight, _state.value.sections), it, liveFrom()) else it
                     sig = it.sections.firstOrNull { x -> x.key == "resume" }?.cards?.map(::mark)
                     _state.value = HomeState(spotlight = show.spotlight, sections = show.sections, loading = false)
                     graph.serverDown.value = false
@@ -246,7 +248,9 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     private fun fail(why: String) {
-        _state.value = _state.value.copy(loading = false, error = why)
+        // nichts da: lieber die Startseite vom letzten Mal als ein leeres Bild
+        val st = if (_state.value.sections.isEmpty()) last() ?: _state.value else _state.value
+        _state.value = st.copy(loading = false, error = why)
         graph.serverDown.value = true
     }
 
@@ -314,12 +318,11 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
     val net by graph.conn.net.collectAsStateWithLifecycle()
     var tapped by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val offline = !net || cs is at.romeserver.nativ.data.Connection.State.Offline || (raw.error != null && raw.sections.isEmpty() && !raw.loading)
-    // Offline-Bild erst, wenn es wirklich offline ist – ein Wechsel Heimnetz ↔ Tailscale oder WLAN → mobil dauert kurz
-    // und soll die Startseite nicht umblenden
+    // richtig offline (ein Wechsel Heimnetz ↔ Tailscale oder WLAN → mobil dauert nur kurz): danach lädt die Startseite neu
     val hardOff = !net || cs is at.romeserver.nativ.data.Connection.State.Offline
-    var offView by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var wasOff by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(hardOff) {
-        if (hardOff) { kotlinx.coroutines.delay(1_200); offView = true }
+        if (hardOff) { kotlinx.coroutines.delay(1_200); wasOff = true }
     }
     val upd by graph.updater.state.collectAsStateWithLifecycle()
     val offN = at.romeserver.nativ.feature.offline.LocalOffline.current.mine.count { it.done }
@@ -330,16 +333,14 @@ fun HomeRoute(graph: AppGraph, open: (Route) -> Unit, onTab: (String) -> Unit = 
         twoWays = graph.conn.local != null && graph.conn.tailscale != null,
         noNet = !net,
         downloads = offN,
-        offlineView = offView,
     )
-    // wieder erreichbar (Netz zurück, Server antwortet) → Reihen von vorhin sofort zurück und still neu laden
-    // (sie waren offline nicht mehr gültig: Bilder, Fortschritt); stand die Startseite leer, lädt sie ganz
+    // wieder erreichbar (Netz zurück, Server antwortet) → still neu laden (Fortschritt, Neues); stand die Startseite leer, lädt sie ganz
     val back = net && cs !is at.romeserver.nativ.data.Connection.State.Offline && cs !is at.romeserver.nativ.data.Connection.State.Probing
     LaunchedEffect(back) {
         if (!back) return@LaunchedEffect
-        val wasOff = offView
-        offView = false
-        if ((raw.error != null || wasOff) && !tapped) vm.load()
+        val off = wasOff
+        wasOff = false
+        if ((raw.error != null || off) && !tapped) vm.load()
     }
     // Splash: wartet auf die erste fertige Startseite (oder ihr Offline-Bild)
     LaunchedEffect(raw.loading) { if (!raw.loading) graph.homeReady.value = true }
@@ -467,18 +468,18 @@ fun HomeContent(
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val list = at.romeserver.nativ.design.pageListState()
+    at.romeserver.nativ.ui.ToTop(at.romeserver.nativ.ui.Tab.START, list)
     val screenH = at.romeserver.nativ.platform.screenDp().height
     // Spotlight wie bisher: die Leiste mit Info/Punkten/Abspielen liegt bei gut 60 % der Bildschirmhöhe
     val wide = Rs.layout.wide
     val spotH = if (wide) (screenH * 0.66f).coerceIn(480.dp, 880.dp) else (screenH * 0.61f + 36.dp).coerceAtLeast(470.dp)
     val spot = st.spotlight.isNotEmpty()
-    // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen)
+    // nichts zu zeigen und offline/Fehler: ruhiges Offline-Bild (steht still, nichts zu scrollen). Sonst bleibt die Startseite vom
+    // letzten Mal stehen, und oben im Kopf steht „Offline“ mit dem Weg zu den Downloads
     val empty = st.sections.isEmpty() && st.spotlight.isEmpty() && !st.loading && (st.error != null || st.offline)
-    // sicher offline: auch mit Reihen von vorhin das Offline-Bild (die Reihen bleiben im Hintergrund und kommen zurück)
-    val offView = empty || (st.offlineView && st.offline && !st.loading)
     Box(Modifier.fillMaxSize()) {
         androidx.compose.animation.AnimatedContent(
-            offView,
+            empty,
             transitionSpec = { fadeIn(tween(280, delayMillis = 60)) togetherWith fadeOut(tween(200)) },
             label = "offline",
         ) { off ->
@@ -541,7 +542,7 @@ fun HomeContent(
                     st.offline,
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.92f),
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
-                ) { RetryPill(st.checking, onRetry) }
+                ) { OfflinePill(st.checking, st.downloads, onRetry, onDownloads) }
             }
         } else
         Row(Modifier.fillMaxWidth().padding(top = top + 16.dp, start = 14.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -554,7 +555,7 @@ fun HomeContent(
                     st.offline,
                     enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.92f),
                     exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
-                ) { RetryPill(st.checking, onRetry) }
+                ) { OfflinePill(st.checking, st.downloads, onRetry, onDownloads) }
             }
             // Zufall: Würfel neben dem Profilbild (wie der Würfel in der bisherigen App)
             if (onRandom != null && !st.offline) {

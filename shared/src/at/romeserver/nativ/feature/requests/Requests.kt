@@ -312,7 +312,7 @@ class RequestsViewModel(private val graph: AppGraph) : ViewModel() {
 }
 
 @Composable
-fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, onSearch: () -> Unit) {
+fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) -> Unit, onSearch: () -> Unit, round: Int = 0) {
     val vm: RequestsViewModel = viewModel(factory = viewModelFactory { initializer { RequestsViewModel(graph) } })
     val desk = graph.platform.isDesktop
     val st by vm.shown.collectAsStateWithLifecycle()
@@ -334,7 +334,8 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
     }
     val colors = at.romeserver.nativ.design.animated(if (look.mood == at.romeserver.nativ.data.MoodMode.AUS) Rs.colors else Rs.colors.withMood(mood))
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors) {
-    RequestsContent(
+    // neue Runde (länger nicht hier gewesen): die Seite beginnt wieder oben
+    androidx.compose.runtime.key(round) { RequestsContent(
         st,
         onItem = { openSeerr(it.ref()) },
         onAdd = { openSeerr(it.ref().copy(request = true)) },
@@ -349,7 +350,7 @@ fun RequestsRoute(graph: AppGraph, open: (Route) -> Unit, openSeerr: (SeerrRef) 
         onGap = { x -> openSeerr(x.ref()) },
         onTaste = { open(Route.Taste) },
         onBrowse = { open(it) },
-    )
+    ) }
     }
 }
 

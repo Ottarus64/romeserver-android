@@ -114,11 +114,14 @@ data class SeerrEpisode(val nr: Int = 0, val name: String = "", val datum: Strin
 data class SeerrRole(
     val art: String = "film", val tmdb: Int = 0, val titel: String = "", val jahr: String? = null, val poster: String? = null, val hinter: String? = null,
     val status: String = "", val jf: String? = null, val bewertung: Double? = null, val stimmen: Int = 0, val beliebt: Double = 0.0, val rolle: String = "",
+    val datum: String? = null, val genres: List<Int> = emptyList(), val jobs: List<String> = emptyList(),
 ) { fun item() = SeerrItem(art, tmdb, titel, jahr, poster, hinter, status, jf, bewertung, stimmen, beliebt) }
 @Serializable
 data class SeerrPersonInfo(
     val id: Int = 0, val name: String = "", val bio: String = "", val bild: String? = null, val geboren: String? = null, val gestorben: String? = null,
     val ort: String? = null, val bereich: String? = null, val imdb: String? = null, val rollen: List<SeerrRole> = emptyList(),
+    /** vollständig und mit Aufgaben (rs-api mit personen.js); leer = ältere rs-api, dann gilt „rollen“ */
+    val werke: List<SeerrRole> = emptyList(),
 )
 @Serializable data class SeerrCollection(val id: Int = 0, val name: String = "", val text: String = "", val poster: String? = null, val hinter: String? = null, val teile: List<SeerrItem> = emptyList())
 

@@ -269,6 +269,12 @@ data class CalEntry(
 )
 
 @Immutable
+data class PersonWork(
+    val card: MediaCard, val series: Boolean, val tmdb: Int? = null, val date: String? = null,
+    /** Aufgaben in den Worten von TMDB/Jellyfin („Director“, „Actor“ …) */
+    val jobs: List<String> = emptyList(), val role: String? = null, val genres: Set<String> = emptySet(),
+)
+
 data class PersonInfo(
     val name: String = "",
     val imageUrl: String? = null,
@@ -276,9 +282,7 @@ data class PersonInfo(
     val born: String? = null,
     val died: String? = null,
     val place: String? = null,
-    val items: List<MediaCard> = emptyList(),
+    val works: List<PersonWork> = emptyList(),
     /** TMDB-Nummer der Person (für Seerr: was es von ihr sonst noch gibt) */
     val tmdb: Int? = null,
-    /** Jellyfin-Kennungen der Titel in der Bibliothek (damit Seerr-Titel nicht doppelt stehen) */
-    val ids: Set<String> = emptySet(),
 )

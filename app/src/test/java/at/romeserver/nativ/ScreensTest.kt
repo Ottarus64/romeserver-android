@@ -254,9 +254,9 @@ class ScreensTest {
         Box(Modifier.fillMaxSize()) { ConnectionPill("Tailscale", 2, Modifier.align(Alignment.TopCenter)) }
     }
 
-    // sicher offline, obwohl vorhin Reihen geladen waren: das Offline-Bild mit den Downloads statt veralteter Reihen
-    @Test fun homeOfflineMitReihen() = shot("79-start-offline-statt-reihen") {
-        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false, offline = true, offlineView = true, twoWays = true, downloads = 3), "Romeo", {}, {}, {}, {})
+    // offline mit Reihen von vorhin: sie bleiben stehen, oben „Offline“ mit dem Weg zu den Downloads
+    @Test fun homeOfflineMitReihen() = shot("79-start-offline-mit-downloads") {
+        HomeContent(HomeState(spotlight = spot, sections = sections, loading = false, offline = true, twoWays = true, downloads = 3), "Romeo", {}, {}, {}, {})
     }
 
     // Staffelkopf mit Gesehen-Knopf (gesehen = grün) und Zufall nur aus Ungesehenem (Punkt)
@@ -599,8 +599,10 @@ class ScreensTest {
             at.romeserver.nativ.feature.person.PersonState(at.romeserver.nativ.data.PersonInfo(
                 "Denis Villeneuve", "img://21",
                 "Denis Villeneuve ist ein kanadischer Filmregisseur und Drehbuchautor. Er wurde mit Filmen wie Incendies, Prisoners, Arrival und Dune international bekannt.",
-                "3. Oktober 1967", null, "Bécancour, Québec, Kanada", (3..8).map { card(it, "Titel $it", "${2010 + it}") },
-            ), loading = false, films = seerrRow.filter { it.art == "film" }, series = seerrRow.filter { it.art == "serie" }),
+                "3. Oktober 1967", null, "Bécancour, Québec, Kanada", (3..8).map { at.romeserver.nativ.data.PersonWork(card(it, "Titel $it", null), false, 900 + it * 2, "${2010 + it}", listOf("Director")) },
+            ), loading = false, works = emptyList()).let { s -> s.copy(works = at.romeserver.nativ.feature.person.Works.merge(s.info, at.romeserver.nativ.data.SeerrPersonInfo(werke = (0 until 30).map { n -> val d = n % 3 != 2
+                at.romeserver.nativ.data.SeerrRole(if (n % 6 == 4) "serie" else "film", 900 + n, seerrRow[n % seerrRow.size].titel, "${2027 - n / 2}", seerrRow[n % seerrRow.size].poster, null, if (n == 7) "angefragt" else "",
+                    rolle = if (d) "" else "Cobb", datum = if (n == 0) null else "${2027 - n / 2}-0${1 + n % 9}-10", genres = listOf(listOf(878, 18, 53)[n % 3]), jobs = if (d) listOf("Director", "Screenplay") else listOf("Actor")) }))) },
             onCard = {}, onSeerr = {}, back = {},
         )
     }
@@ -814,8 +816,12 @@ class ScreensTest {
         )
     }
 
+    @Test fun loginKonto() = shot("69a-anmelden-konto") {
+        LoginContent(LoginState(server = "192.168.1.5:8096", url = "http://192.168.1.5:8096", serverName = "Wohnzimmer", user = "benutzer"), {}, {}, {}, {})
+    }
+
     @Test fun loginQuick() = shot("69-anmelden-quickconnect") {
-        LoginContent(LoginState(server = "192.168.1.5:8096", quickCode = "482913"), {}, {}, {}, {})
+        LoginContent(LoginState(server = "192.168.1.5:8096", url = "http://192.168.1.5:8096", quickCode = "482913"), {}, {}, {}, {})
     }
 
     @Test fun loginError() = shot("06-anmelden-fehler") {

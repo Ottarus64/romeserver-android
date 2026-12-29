@@ -211,6 +211,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         quickUsers = if (admin && me != null) runCatching { graph.repo.users(me) }.getOrNull() else null
     }
     var quickMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var asFailed by remember { mutableStateOf<String?>(null) }
     val news by graph.news.on.collectAsStateWithLifecycle()
     val askNotes = at.romeserver.nativ.platform.LocalPlatformUi.current.rememberNotificationAsk()
     // zurück aus den System-Einstellungen: gleich der neue Stand
@@ -244,6 +245,7 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
         onAddUser = graph.sessions::startAdding,
         onLogout = { graph.logout() },
         quickMsg = quickMsg,
+        asFailed = asFailed,
         onRights = if (admin) onRights else null,
         quickUsers = quickUsers?.map { (id, name, img) -> QuickUser(id, name, img, all.any { it.userId == id && it.server == graph.sessions.session.value?.server }) },
         quickBusy = quickBusy,
@@ -269,10 +271,10 @@ fun SettingsRoute(graph: AppGraph, back: () -> Unit, start: String? = null, onRi
                 me == null || quickBusy != null -> Unit
                 known != null -> graph.requestSwitch(known)
                 else -> scope.launch {
-                    quickBusy = id; quickMsg = null
+                    quickBusy = id; asFailed = null
                     runCatching { graph.repo.loginAs(me, id) }
                         .onSuccess { s -> graph.sessions.add(s); graph.requestSwitch(s) }
-                        .onFailure { e -> quickMsg = false to (e.message ?: "Hat nicht geklappt") }
+                        .onFailure { e -> asFailed = e.message ?: "Hat nicht geklappt" }
                     quickBusy = null
                 }
             }
@@ -372,6 +374,8 @@ fun SettingsContent(
     /** Quick Connect: Code eines anderen Geräts bestätigen; Ergebnis (geklappt?, Text) */
     onQuick: (String) -> Unit = {},
     quickMsg: Pair<Boolean, String>? = null,
+    /** „Als Benutzer anmelden“ ging nicht: warum */
+    asFailed: String? = null,
     /** Admin: Rechte je Person (Downloads, Anfragen) */
     onRights: (() -> Unit)? = null,
     /** Admin: Benutzer des Servers (Id, Name, Bild, schon gemerkt?) – null = kein Admin */
@@ -405,7 +409,7 @@ fun SettingsContent(
     val area: @Composable (String) -> Unit = { p ->
         when (p) {
             SettingsPage.USERS -> UsersPage(accounts, avatarUrl, onSwitch, onAddUser, onLogout, onQuick, quickMsg, onRights)
-            SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs)
+            SettingsPage.QUICK -> QuickPage(onQuick, quickMsg, quickUsers, quickBusy, onLoginAs, asFailed)
             SettingsPage.PLAY -> PlayPage(play, onPlay)
             SettingsPage.LANG -> LangPage(lang, play, onPlay, onRules, onLearn, onForget)
             SettingsPage.LOOK -> LookPage(look, onLook, rows, onRows, onWidget, window, onWindow)
@@ -607,27 +611,10 @@ private fun Overview(
  * antippen, und die App meldet sich ohne Passwort als diese Person an (eigener Code, vom Admin bestätigt), danach Wechsel.
  */
 @Composable
-private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>?, users: List<QuickUser>?, busy: String?, onLoginAs: (String) -> Unit) {
+private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>?, users: List<QuickUser>?, busy: String?, onLoginAs: (String) -> Unit, failed: String? = null) {
     val c = Rs.colors
     Section("Gerät anmelden")
-    Card {
-        var code by remember { mutableStateOf("") }
-        RsText("Ein anderes Gerät anmelden: den Code eingeben, den es gerade zeigt.", Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.5.sp), c.textDim, maxLines = 2)
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                at.romeserver.nativ.feature.login.RsField(
-                    code, { v -> code = v.filter { it.isDigit() }.take(6) }, "Code (6 Ziffern)",
-                    androidx.compose.ui.text.input.KeyboardType.Number, androidx.compose.ui.text.input.ImeAction.Done,
-                    onDone = { onQuick(code) }, bg = c.surface2,
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            RsButton("Bestätigen", Modifier.width(132.dp), enabled = code.length == 6, onClick = { onQuick(code) })
-        }
-        androidx.compose.animation.AnimatedVisibility(quickMsg != null) {
-            RsText(quickMsg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), if (quickMsg?.first == true) Status.good else c.danger, Modifier.padding(top = 10.dp))
-        }
-    }
+    Card { QuickEnter(onQuick, quickMsg) }
     if (users != null) {
         Section("Als Benutzer anmelden")
         Card(pad = 6.dp) {
@@ -649,10 +636,71 @@ private fun QuickPage(onQuick: (String) -> Unit, quickMsg: Pair<Boolean, String>
                 }
             }
         }
+        if (failed != null) RsText(failed, Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.danger, Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp), maxLines = 3)
         RsText(
             "Nur für Admins. Die Person bleibt danach als Profil gemerkt; Quick Connect muss am Server eingeschaltet sein.",
             Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 8.dp), maxLines = 3,
         )
+    }
+}
+
+/**
+ * Code eines anderen Geräts bestätigen: geht mit der sechsten Ziffer von selbst los. Hat es geklappt, steht kurz ein Haken da,
+ * danach sind die Kästchen wieder leer; ein falscher Code bleibt rot stehen, bis man weitertippt.
+ */
+@Composable
+private fun QuickEnter(onQuick: (String) -> Unit, msg: Pair<Boolean, String>?) {
+    val c = Rs.colors
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var code by remember { mutableStateOf("") }
+    // was gerade abgeschickt ist (null = nichts): Meldungen von vorhin oder von „Als Benutzer anmelden“ gehören nicht hierher
+    var sent by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(msg, sent) {
+        if (sent == null || msg?.first != true) return@LaunchedEffect
+        focus.clearFocus(); code = ""; done = true
+        kotlinx.coroutines.delay(2_600)
+        done = false; sent = null
+    }
+    val wrong = sent != null && msg?.first == false
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        RsText("Code vom anderen Gerät", Rs.type.body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), c.text)
+        RsText(
+            "Dort „Quick Connect“ öffnen, Ziffern hier eintippen.",
+            Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 4.dp, bottom = 18.dp), maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        androidx.compose.animation.AnimatedContent(
+            done, label = "code", contentAlignment = Alignment.Center,
+            transitionSpec = { (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(tween(260), initialScale = 0.9f)) togetherWith androidx.compose.animation.fadeOut(tween(140)) },
+        ) { ok ->
+            // gleich hoch wie die Kästchen: darunter rückt nichts
+            Box(Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+                if (ok) Box(Modifier.size(54.dp).clip(CircleShape).background(Status.good.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, null, tint = Status.good, modifier = Modifier.size(30.dp))
+                } else at.romeserver.nativ.design.CodeField(
+                    code, wrong = wrong,
+                    onChange = change@{ v ->
+                        // während geprüft wird, nichts annehmen; sperren ginge nicht, das Feld verlöre die Tastatur
+                        if (sent != null && !wrong) return@change
+                        sent = null
+                        code = v
+                        if (v.length == at.romeserver.nativ.design.CODE_LEN) { sent = v; onQuick(v) }
+                    },
+                )
+            }
+        }
+        // die Zeile ist immer da, damit die Karte nicht wächst und schrumpft
+        Box(Modifier.padding(top = 12.dp).height(22.dp), contentAlignment = Alignment.Center) {
+            when {
+                done -> RsText("Gerät angemeldet", Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), Status.good)
+                wrong -> RsText(msg?.second.orEmpty(), Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.danger)
+                sent != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material.CircularProgressIndicator(Modifier.size(14.dp), color = c.accent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(9.dp))
+                    RsText("Wird geprüft …", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim)
+                }
+            }
+        }
     }
 }
 

@@ -81,13 +81,14 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
     suspend fun findServer(input: String): ServerProbe = withContext(Dispatchers.IO) {
         val cands = Addr.candidates(input)
         if (cands.isEmpty()) return@withContext ServerProbe(null, listOf("Bitte eine Adresse eingeben"))
-        val results = coroutineScope { cands.map { url -> async { url to probe(url) } }.map { it.await() } }
+        val names = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val results = coroutineScope { cands.map { url -> async { url to probe(url, names) } }.map { it.await() } }
         val ok = results.firstOrNull { it.second == null }?.first
-        ServerProbe(ok, results.mapNotNull { (u, err) -> err?.let { "$u: $it" } })
+        ServerProbe(ok, results.mapNotNull { (u, err) -> err?.let { "$u: $it" } }, ok?.let { names[it] })
     }
 
     /** null = Jellyfin antwortet; sonst der Grund in Worten */
-    private fun probe(base: String): String? = try {
+    private fun probe(base: String, names: MutableMap<String, String>): String? = try {
         val c = URL("$base/System/Info/Public").openConnection() as HttpURLConnection
         c.connectTimeout = 5_000
         c.readTimeout = 5_000
@@ -97,7 +98,9 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
             if (code != 200) {
                 "Antwort $code (kein Jellyfin unter dieser Adresse?)"
             } else {
-                val id = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optString("Id")
+                val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                val id = o.optString("Id")
+                o.optString("ServerName").ifBlank { null }?.let { names[base] = it }
                 if (id.isEmpty()) "antwortet, ist aber kein Jellyfin" else null
             }
         } finally {
@@ -129,6 +132,11 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
         if (!on) throw LoginException("Quick Connect ist auf diesem Server ausgeschaltet. Melde dich mit Benutzername und Passwort an.")
         val r = try { api.quickConnectApi.initiateQuickConnect().content } catch (e: Exception) { throw LoginException("Quick Connect: " + reason(e.cause ?: e)) }
         r.secret to r.code
+    }
+
+    /** Bietet der Server Quick Connect an? Im Zweifel ja – beim Anfordern des Codes steht dann, woran es liegt */
+    suspend fun quickEnabled(server: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching { jellyfin.createApi(baseUrl = server).quickConnectApi.getQuickConnectEnabled().content }.getOrDefault(true)
     }
 
     /** schon bestätigt? */
@@ -1041,10 +1049,17 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 runCatching {
                     api.itemsApi.getItems(GetItemsRequest(userId = uid, recursive = true, personIds = listOf(pid), includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
                         sortBy = listOf(ItemSortBy.PRODUCTION_YEAR, ItemSortBy.SORT_NAME), sortOrder = listOf(SortOrder.DESCENDING),
-                        fields = listOf(ItemFields.PROVIDER_IDS),
-                        enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty()
-                        .let { l -> l.map { posterCard(api, it) } to l.flatMap { x -> listOfNotNull(x.id.toString().replace("-", ""), x.providerIds?.get("Tmdb")?.let { t -> (if (x.type == BaseItemKind.SERIES) "serie:" else "film:") + t }) }.toSet() }
-                }.getOrDefault(emptyList<MediaCard>() to emptySet())
+                        fields = listOf(ItemFields.PROVIDER_IDS, ItemFields.PEOPLE, ItemFields.GENRES),
+                        enableImageTypes = listOf(ImageType.PRIMARY, ImageType.BACKDROP, ImageType.LOGO), imageTypeLimit = 1)).content.items.orEmpty().map { x ->
+                        val me = x.people.orEmpty().filter { it.id == pid }
+                        PersonWork(
+                            posterCard(api, x), x.type == BaseItemKind.SERIES, pid(x, "Tmdb"),
+                            x.premiereDate?.toLocalDate()?.toString() ?: x.productionYear?.toString(),
+                            me.map { if (it.type == org.jellyfin.sdk.model.api.PersonKind.GUEST_STAR) "Actor" else it.type.serialName }.distinct(),
+                            me.firstNotNullOfOrNull { it.role?.ifBlank { null } }, x.genres.orEmpty().map(::genreDe).toSet(),
+                        )
+                    }
+                }.getOrDefault(emptyList())
             }
             val i = p.await()
             val fmt = java.time.format.DateTimeFormatter.ofPattern("d. MMMM yyyy", java.util.Locale.GERMAN)
@@ -1055,9 +1070,8 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
                 born = i?.premiereDate?.toLocalDate()?.format(fmt),
                 died = i?.endDate?.toLocalDate()?.format(fmt),
                 place = i?.productionLocations?.firstOrNull(),
-                items = items.await().first,
+                works = items.await(),
                 tmdb = i?.providerIds?.entries?.firstOrNull { it.key.equals("Tmdb", true) }?.value?.toIntOrNull(),
-                ids = items.await().second,
             )
         }
     }
@@ -1576,7 +1590,7 @@ class JellyfinRepo(private val platform: Platform, private val conn: Connection?
 
 class LoginException(message: String) : Exception(message)
 
-data class ServerProbe(val url: String?, val errors: List<String>)
+data class ServerProbe(val url: String?, val errors: List<String>, val name: String? = null)
 
 data class HomeData(val spotlight: List<SpotItem>, val sections: List<HomeSection>)
 
