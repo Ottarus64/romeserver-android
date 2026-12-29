@@ -2,6 +2,7 @@ package at.romeserver.desktop.player
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -233,6 +234,11 @@ class LinuxPlayer(
     }
 
     private var paused = false
+    override var videoAspect by mutableStateOf(16f / 9f); private set
+    override val filled get() = zoom
+    override val artKey get() = moodArt?.key
+    override val artImage get() = moodArt?.backdrop
+    override suspend fun ideas(key: String) = graph.repo.similar(session, key).filter { it.id != currentId && it.imageUrl != null }.sortedBy { it.played }
     private var cacheWait = false
     private var seeking = false
 
@@ -252,7 +258,7 @@ class LinuxPlayer(
                 "eof-reached" -> if (e.value == true) onEnded()
             }
             MpvEvent.FileLoaded -> ui.launch { onLoaded() }
-            MpvEvent.VideoReconfig -> tuner.onVideo()
+            MpvEvent.VideoReconfig -> { mpv.getDouble("video-params/aspect")?.toFloat()?.takeIf { it > 0.2f }?.let { videoAspect = it }; tuner.onVideo() }
             MpvEvent.PlaybackRestart -> { quiet = false; seeking = false; updatePlaying() }
             is MpvEvent.EndFile -> if (e.reason == LibMpv.END_ERROR) ui.launch { onError(e.error) }
             else -> Unit
@@ -566,8 +572,16 @@ class LinuxPlayer(
         if (shuffle > 0) shuffleBack.lastOrNull()?.let { id -> episodes.firstOrNull { it.id == id } }
         else currentIndex.takeIf { it > 0 }?.let { episodes.getOrNull(it - 1) }
 
+    private var rolls by mutableIntStateOf(0)
+    override fun reroll() {
+        val old = next?.id
+        val base = episodes.filter { it.id != currentId && it.id != old && it.number != "Special" && (shuffle == 1 || !it.played) }
+        val pick = base.filter { it.id !in shuffleBack }.ifEmpty { base }.randomOrNull() ?: return
+        shuffleMemo = currentId to pick
+        rolls++
+    }
     private fun shuffleNext(): EpisodeEntry? {
-        if (episodes.isEmpty()) return null
+        if (episodes.isEmpty() || rolls < 0) return null
         shuffleMemo?.let { (k, v) -> if (k == currentId) return v }
         val base = episodes.filter { it.id != currentId && it.number != "Special" && (shuffle == 1 || !it.played) }
         val pick = base.filter { it.id !in shuffleBack }.ifEmpty { base }.randomOrNull()

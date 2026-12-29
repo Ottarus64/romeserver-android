@@ -58,6 +58,17 @@ class WorksTest {
         assertEquals("Drama", Works.genres(all).first())
     }
 
+    @Test fun bekanntFuer() {
+        fun w(id: Int, votes: Int, vararg jobs: String) = SeerrRole("film", id, "T$id", "2010", poster = "p", jobs = jobs.toList(), stimmen = votes, datum = "2010-01-01")
+        val mine = listOf(3, 6).map { PersonWork(MediaCard("b$it", "B$it", imageUrl = "x"), false, it, "2010", listOf("Director")) }
+        val all = Works.merge(PersonInfo(works = mine), SeerrPersonInfo(werke = listOf(w(1, 900, "Director"), w(2, 800, "Director"), w(3, 10, "Director"), w(4, 700, "Actor"), w(5, 600, "Director"), w(6, 50, "Director"), w(7, 5, "Director"))))
+        assertEquals(Job.REGIE, Works.main(all, "Directing")); assertEquals(Job.REGIE, Works.main(all, null)); assertEquals(Job.SCHAUSPIEL, Works.main(all, "Acting"))
+        // Eigenes zuerst (das Bekanntere vorne), dann das Bekannteste, was fehlt; nur die Hauptaufgabe
+        assertEquals(listOf(6, 3, 1, 2, 5), Works.known(all, Job.REGIE, 5).map { it.item?.tmdb ?: it.card!!.id.drop(1).toInt() })
+        assertEquals(emptyList<Any>(), Works.known(all.take(5), Job.REGIE))
+        assertEquals("2010er", Works.decade(all.first())); assertEquals("Angekündigt", Works.decade(all.first { it.card == null }.copy(date = null)))
+    }
+
     @Test fun pause() {
         var t = 1_000L
         val i = Idle(limit = 100) { t }

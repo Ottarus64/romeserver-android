@@ -1,5 +1,15 @@
 package at.romeserver.desktop.player
 
+import at.romeserver.nativ.player.END_SECONDS
+import at.romeserver.nativ.player.EndContent
+import at.romeserver.nativ.player.EndGate
+import at.romeserver.nativ.player.EndGround
+import at.romeserver.nativ.player.EndNext
+import at.romeserver.nativ.player.SHUFFLE_SECONDS
+import at.romeserver.nativ.player.ShuffleIntro
+import at.romeserver.nativ.player.endShrink
+import at.romeserver.nativ.player.largeStill
+import at.romeserver.nativ.player.rememberCountdown
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -127,7 +137,6 @@ import kotlin.math.roundToInt
 
 private enum class Menu { AUDIO, SUBTITLES, SPEED, QUALITY, CHAPTERS }
 private enum class Panel { EPISODES, INFO }
-private const val NEXT_SECONDS = 30
 
 /** Intro ganz am Anfang (HBO-Logo davor …): Knopf frühestens nach 4 s */
 private fun showFrom(sg: Segment): Long =
@@ -139,7 +148,7 @@ private fun showFrom(sg: Segment): Long =
  * Zeitleiste mit Vorschaubild beim Darüberfahren, Lautstärke am Rad bzw. Regler.
  */
 @Composable
-fun LinuxPlayerRoute(graph: AppGraph, r: Route.Player, back: () -> Unit) {
+fun LinuxPlayerRoute(graph: AppGraph, r: Route.Player, open: (at.romeserver.nativ.data.MediaCard) -> Unit = {}, back: () -> Unit) {
     val session = graph.sessions.session.value ?: return
     val scope = rememberCoroutineScope()
     val ctl = remember(r.id) { LinuxPlayer(graph, session, r.id, scope, r.shuffle) }
@@ -169,7 +178,9 @@ fun LinuxPlayerRoute(graph: AppGraph, r: Route.Player, back: () -> Unit) {
     }
     val colors = if (look.mood == MoodMode.AUS || !pp.playerMood) base else base.withMood(titleMood ?: mood)
     androidx.compose.runtime.CompositionLocalProvider(LocalRsColors provides colors) {
-        PlayerScreen(graph, ctl, back)
+        // Vorschlag am Ende angeklickt: erst den Player verlassen, dann die Seite öffnen
+        var idea by remember { mutableStateOf<at.romeserver.nativ.data.MediaCard?>(null) }
+        PlayerScreen(graph, ctl, { back(); idea?.let(open) }, onIdea = { idea = it })
     }
 }
 
@@ -179,6 +190,7 @@ internal fun PlayerScreen(
     graph: AppGraph?, ctl: PlayerModel, back: () -> Unit, pp0: at.romeserver.nativ.data.PlaySettings = at.romeserver.nativ.data.PlaySettings(),
     /** nur für die Bildschirmfotos: gleich mit offenem Menü/Feld (Folgen, Info, Untertitel …) */
     shot: String? = null,
+    onIdea: (at.romeserver.nativ.data.MediaCard) -> Unit = {},
 ) {
     val pp = graph?.play?.state?.collectAsState()?.value ?: pp0
     var controls by remember { mutableStateOf(true) }
@@ -210,7 +222,6 @@ internal fun PlayerScreen(
     var dur by remember { mutableLongStateOf(0L) }
     var scrub by remember { mutableStateOf<Long?>(null) }
     var volHint by remember { mutableIntStateOf(0) }
-    var outroDismissed by remember(ctl.currentId) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val full = DesktopWindow.isFullscreen
 
@@ -242,7 +253,28 @@ internal fun PlayerScreen(
 
     val segment = ctl.segments.firstOrNull { pos >= showFrom(it) && pos < it.endMs - 1_000 }?.takeIf { !ctl.intro }
     val mode = when (segment?.type) { MediaSegmentType.INTRO -> pp.skipIntro; MediaSegmentType.OUTRO -> pp.skipOutro; else -> SkipMode.KNOPF }
-    val outroNext = ctl.settled && segment?.type == MediaSegmentType.OUTRO && ctl.next != null && !outroDismissed && mode != SkipMode.AUS
+    // Ende einer Folge oder eines Films: das Bild wird klein, daneben steht, was kommt (gemeinsam mit dem Handy)
+    val nx = ctl.next
+    val gate = remember(ctl) { EndGate() }
+    val inCredits = ctl.settled && segment?.type == MediaSegmentType.OUTRO && mode == SkipMode.KNOPF
+    LaunchedEffect(inCredits, ctl.currentId) { if (inCredits) gate.credits(ctl.currentId) }
+    var ideas by remember(ctl) { mutableStateOf<List<at.romeserver.nativ.data.MediaCard>>(emptyList()) }
+    val late = ctl.ended || dur > 0 && pos > dur * 7 / 10
+    LaunchedEffect(ctl.currentId, late, nx == null) {
+        ideas = emptyList()
+        val key = ctl.artKey ?: return@LaunchedEffect
+        if (late && nx == null && !ctl.intro) ideas = ctl.ideas(key)
+    }
+    val endOpen = !leaving && !ctl.intro && ctl.error == null && menu == null && panel == null &&
+        gate.open(ctl.currentId, inCredits, ctl.ended, nx != null, ideas.isNotEmpty())
+    val left = rememberCountdown(ctl.currentId to nx?.id, END_SECONDS, endOpen && nx != null && pp.autoNext && (ctl.isPlaying || ctl.ended)) { ctl.playNext() }
+    val shrink = remember { Animatable(0f) }
+    LaunchedEffect(endOpen) { shrink.animateTo(if (endOpen) 1f else 0f, tween(if (endOpen) 520 else 380, easing = at.romeserver.nativ.design.RsMotion.standard)) }
+    fun EpisodeEntry.ahead() = EndNext(id, title, listOfNotNull(ctl.title.ifEmpty { null }, number.ifEmpty { null }, runtime).joinToString(" · "), overview, largeStill(imageUrl) ?: ctl.artImage)
+    // Zufall: nur beim ersten Mal sagen, welche Folge es geworden ist. Danach steht das schon am Ende der vorigen.
+    var hint by remember(ctl) { mutableStateOf(ctl.shuffle > 0) }
+    val picked = ctl.episodes.firstOrNull { it.id == ctl.currentId }?.takeIf { hint && ctl.settled }
+    val hintLeft = rememberCountdown(picked?.id, SHUFFLE_SECONDS, picked != null && ctl.isPlaying) { if (picked != null) hint = false }
     var autoDone by remember { mutableStateOf(setOf<Long>()) }
     LaunchedEffect(segment?.startMs, mode) {
         val sg = segment ?: return@LaunchedEffect
@@ -252,7 +284,7 @@ internal fun PlayerScreen(
     }
 
     // unsichtbarer Zeiger, solange die Bedienung zu ist
-    val hideCursor = !leaving && !(controls || menu != null || panel != null || ctl.error != null)
+    val hideCursor = !leaving && !(controls || endOpen || menu != null || panel != null || ctl.error != null)
     LaunchedEffect(hideCursor) { at.romeserver.desktop.MouseCursor.hide(hideCursor) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { at.romeserver.desktop.MouseCursor.hide(false) } }
     Box(
@@ -296,7 +328,10 @@ internal fun PlayerScreen(
             }
             .pointerHoverIcon(PointerIcon.Default),
     ) {
-        VideoSurface(ctl, Modifier.fillMaxSize().pointerInput(Unit) {
+        var ground by remember { mutableStateOf<String?>(null) }
+        if (endOpen) { val g = if (nx != null) nx.ahead().image else ctl.artImage; if (g != ground) ground = g }
+        if (shrink.value > 0f) EndGround(ground) { shrink.value }
+        VideoSurface(ctl, Modifier.fillMaxSize().endShrink({ shrink.value }, ctl.videoAspect, ctl.filled).pointerInput(Unit) {
             detectTapGestures(
                 onTap = {
                     when {
@@ -312,7 +347,7 @@ internal fun PlayerScreen(
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(52.dp), color = Rs.colors.accent, strokeWidth = 3.dp)
         }
 
-        AnimatedVisibility(controls && !leaving && ctl.error == null && panel != Panel.INFO, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
+        AnimatedVisibility(controls && !endOpen && !leaving && ctl.error == null && panel != Panel.INFO, enter = fadeIn(tween(160)), exit = fadeOut(tween(260))) {
             Controls(
                 ctl, pos, buf, dur, scrub, full,
                 onScrub = { scrub = it; poke++ }, onScrubEnd = { v -> ctl.seek(v); pos = v; scrub = null; poke++ },
@@ -339,7 +374,7 @@ internal fun PlayerScreen(
         }
 
         // Abschnitt überspringen (Intro, Rückblick …)
-        val skip = segment?.takeIf { !outroNext && mode == SkipMode.KNOPF }
+        val skip = segment?.takeIf { !endOpen && mode == SkipMode.KNOPF }
         at.romeserver.nativ.player.SkipButton(
             skip?.let { it.startMs to it.label }, controls, low = 48.dp, high = 150.dp, Modifier.align(Alignment.BottomEnd), inner = Modifier.padding(end = 36.dp),
         ) { skip?.let { ctl.seek(it.endMs) } }
@@ -357,21 +392,20 @@ internal fun PlayerScreen(
         }
         AnimatedVisibility(panel == Panel.INFO, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) { InfoCard(ctl) { panel = null } }
 
-        // nächste Folge: beim Abspann (ersetzt „Abspann überspringen“), sonst am Ende der Folge
-        val nx = ctl.next
-        var nextFor by remember(ctl.currentId) { mutableStateOf<String?>(null) }
-        LaunchedEffect(outroNext, nx?.id) { if (nx != null && outroNext) nextFor = nx.id }
-        if (nx != null && ((nextFor == nx.id && !outroDismissed) || ctl.ended)) {
-            NextCard(nx, auto = pp.autoNext, running = ctl.isPlaying || ctl.ended, onPlay = { ctl.playNext() }, onCancel = { if (ctl.ended) leave() else outroDismissed = true })
+        // Ende: bleibt beim Ausblenden, was es war (die nächste Folge ist dann schon eine andere)
+        var ahead by remember { mutableStateOf<EndNext?>(null) }
+        if (endOpen) { val n = nx?.ahead(); if (n != ahead) ahead = n }
+        AnimatedVisibility(endOpen, Modifier.matchParentSize(), enter = fadeIn(tween(320, delayMillis = 160)), exit = fadeOut(tween(160))) {
+            EndContent(
+                ahead, ctl.shuffle > 0, left.takeIf { pp.autoNext }, ideas, ctl.videoAspect, ctl.filled,
+                onPlay = { ctl.playNext() }, onOther = if (ctl.shuffle > 0) ({ ctl.reroll() }) else null,
+                onCredits = if (ctl.ended) null else ({ gate.watchCredits(ctl.currentId) }), onIdea = { onIdea(it); leave() }, back = leave,
+            )
         }
-
-        // Zufall: am Anfang kurz zeigen, welche Folge es geworden ist
-        var shown by remember { mutableStateOf<String?>(null) }
-        val picked = ctl.episodes.firstOrNull { it.id == ctl.currentId }?.takeIf { ctl.shuffle > 0 && ctl.settled && shown != ctl.currentId }
-        LaunchedEffect(picked?.id) { val p = picked ?: return@LaunchedEffect; delay(9_000); shown = p.id }
-        AnimatedVisibility(picked != null && !controls && panel == null && menu == null, Modifier.matchParentSize(), enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
-            val e = picked ?: return@AnimatedVisibility
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) { ShuffleCard(e) { shown = e.id } }
+        AnimatedVisibility(picked != null && !controls && !endOpen && panel == null && menu == null, Modifier.matchParentSize(), enter = fadeIn(tween(420)), exit = fadeOut(tween(240))) {
+            var e by remember { mutableStateOf(picked) }
+            if (picked != null && e != picked) e = picked
+            ShuffleIntro(e?.ahead() ?: return@AnimatedVisibility, hintLeft / SHUFFLE_SECONDS, onOther = { ctl.playNext() }) { hint = false }
         }
 
         ctl.error?.let { msg ->
@@ -851,60 +885,6 @@ private fun InfoCard(ctl: PlayerModel, close: () -> Unit) {
                     Rs.type.cardSub.copy(fontSize = 12.5.sp, lineHeight = 17.sp), Color.White.copy(alpha = 0.45f), Modifier.padding(top = 12.dp), maxLines = 3,
                 )
             }
-        }
-    }
-}
-
-/** nächste Folge: 30 s Zeit, dann kommt sie von selbst; angehalten zählt es nicht weiter */
-@Composable
-private fun NextCard(n: EpisodeEntry, auto: Boolean, running: Boolean, onPlay: () -> Unit, onCancel: () -> Unit) {
-    var left by remember(n.id) { mutableIntStateOf(NEXT_SECONDS) }
-    LaunchedEffect(n.id, auto, running) {
-        if (!auto || !running) return@LaunchedEffect
-        while (left > 0) { delay(1_000); left-- }
-        onPlay()
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-        Row(
-            Modifier.padding(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp)).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(192.dp).height(108.dp).clip(RoundedCornerShape(10.dp))) { RsImage(n.imageUrl, Modifier.fillMaxSize()) }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.width(260.dp)) {
-                RsText(if (auto) "Nächste Folge in $left s" else "Nächste Folge", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
-                RsText(n.number, Rs.type.cardSub, Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp))
-                RsText(n.title, Rs.type.button, Color.White, maxLines = 2)
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Rs.colors.accentFill).rsPressable(onPlay).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        RsText("Jetzt abspielen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Rs.colors.onAccent)
-                    }
-                    Box(Modifier.clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f)).rsPressable(onCancel).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        RsText("Schließen", Rs.type.cardTitle.copy(fontWeight = FontWeight.SemiBold), Color.White)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** „Zufällig gewählt“: welche Folge der Zufall gezogen hat – Klick schließt */
-@Composable
-private fun ShuffleCard(e: EpisodeEntry, onClose: () -> Unit) {
-    Row(
-        Modifier.padding(36.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF2202125)).clickable(onClick = onClose).padding(16.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(Modifier.width(192.dp).height(108.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.06f))) { RsImage(e.imageUrl, Modifier.fillMaxSize()) }
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.width(340.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Shuffle, null, tint = Rs.colors.accentText, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                RsText("Zufällig gewählt · ${e.number}", Rs.type.cardSub.copy(fontWeight = FontWeight.SemiBold), Rs.colors.accentText)
-            }
-            RsText(e.title, Rs.type.button.copy(fontSize = 17.sp), Color.White, Modifier.padding(top = 4.dp), maxLines = 1)
-            e.overview?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), Color.White.copy(alpha = 0.7f), Modifier.padding(top = 4.dp), maxLines = 3) }
         }
     }
 }

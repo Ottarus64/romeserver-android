@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
@@ -339,14 +340,26 @@ class PlayerController(
     // schon in dieser Runde Gesehenes kommt nicht noch einmal, Specials bleiben draußen
     private val shuffleBack = mutableStateListOf<String>()
     private var shuffleMemo: Pair<String, EpisodeEntry?>? = null
+    private var rolls by mutableIntStateOf(0)
+    /** „Andere Folge“: neu würfeln, aber nicht dieselbe noch einmal */
+    fun reroll() {
+        val old = next?.id
+        val base = episodes.filter { it.id != currentId && it.id != old && it.number != "Special" && (shuffle == 1 || !it.played) }
+        val pick = base.filter { it.id !in shuffleBack }.ifEmpty { base }.randomOrNull() ?: return
+        shuffleMemo = currentId to pick
+        rolls++
+    }
     private fun shuffleNext(): EpisodeEntry? {
-        if (episodes.isEmpty()) return null
+        if (episodes.isEmpty() || rolls < 0) return null
         shuffleMemo?.let { (k, v) -> if (k == currentId) return v }
         val base = episodes.filter { it.id != currentId && it.number != "Special" && (shuffle == 1 || !it.played) }
         val pick = base.filter { it.id !in shuffleBack }.ifEmpty { base }.randomOrNull()
         shuffleMemo = currentId to pick
         return pick
     }
+
+    /** Vorschläge nach einem Film oder der letzten Folge: ähnliche Titel der Bibliothek, Ungesehenes zuerst */
+    suspend fun ideas(key: String) = graph.repo.similar(session, key).filter { it.id != currentId && it.imageUrl != null }.sortedBy { it.played }
 
     private var currentItem: BaseItemDto? = null
 

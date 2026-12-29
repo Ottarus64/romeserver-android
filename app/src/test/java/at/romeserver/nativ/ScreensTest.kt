@@ -1,6 +1,7 @@
 package at.romeserver.nativ
 
 import android.graphics.Bitmap
+import at.romeserver.nativ.player.endShrink
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
@@ -698,16 +699,28 @@ class ScreensTest {
         }
     }
 
-    // Zufall: am Anfang der Folge kurz, welche gezogen wurde
+    private val endNext = at.romeserver.nativ.player.EndNext("e7", "Woe’s Hollow", "Severance · S2:E4 · 50 min", "Mark und Helly folgen einer Spur durch die leeren Gänge, während oben jemand anfängt, die richtigen Fragen zu stellen.", "img://24")
+    /** wie im Player: Grund, kleines Bild, Inhalt */
+    @androidx.compose.runtime.Composable private fun ende(next: at.romeserver.nativ.player.EndNext?, shuffle: Boolean = false, done: Boolean = false) = Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+        val a = 16f / 9f
+        at.romeserver.nativ.player.EndGround(next?.image ?: "img://7") { 1f }
+        Box(Modifier.fillMaxSize().endShrink({ 1f }, a, false)) {
+            coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+        at.romeserver.nativ.player.EndContent(next, shuffle, if (next == null) null else 7.4f, (3..9).map { card(it, listOf("Arrival", "Sicario", "Blade Runner 2049", "Prisoners", "Tenet", "Dune", "Dark")[it - 3], "${2012 + it}") }, a,
+            onPlay = {}, onOther = if (shuffle) ({}) else null, onCredits = if (done) null else ({}), onIdea = {}) {}
+    }
+    @Test @Config(qualifiers = "w915dp-h412dp-xxhdpi") fun endNextEpisode() = shot("88-ende-folge") { ende(endNext) }
+    @Test @Config(qualifiers = "w915dp-h412dp-xxhdpi") fun endShuffle() = shot("88b-ende-zufall") { ende(endNext.copy(image = "img://9"), shuffle = true) }
+    @Test @Config(qualifiers = "w915dp-h412dp-xxhdpi") fun endMovie() = shot("88c-ende-film") { ende(null, done = true) }
+
+    // Zufall: einmal beim Start, welche Folge gezogen wurde
     @Test
     @Config(qualifiers = "w915dp-h412dp-xxhdpi")
     fun playerShuffle() = shot("87-player-zufall") {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+        Box(Modifier.fillMaxSize()) {
             coil3.compose.AsyncImage(model = "img://22", contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            at.romeserver.nativ.player.ShuffleCard(
-                at.romeserver.nativ.player.EpisodeEntry("e7", "s2", "Staffel 2", "S2:E7", "Die Wahl", "img://12", "44 min", null, false,
-                    overview = "Mark muss sich entscheiden, wem er noch trauen kann. Im Büro verschwindet eine Akte, und Helly stellt Fragen, die keiner beantworten will."),
-            ) {}
+            at.romeserver.nativ.player.ShuffleIntro(endNext, 0.6f, onOther = {}) {}
         }
     }
 

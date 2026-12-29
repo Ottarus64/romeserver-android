@@ -205,18 +205,25 @@ private fun UserScope(key: String, content: @Composable () -> Unit) {
     androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner provides owner, content = content)
 }
 
-/** Leiste unten fährt beim Hinunterscrollen weg und kommt beim Hinaufscrollen wieder (Schwelle gegen Zittern) */
-class BarScroll : NestedScrollConnection {
+/**
+ * Leiste unten: auf den vier Hauptseiten bleibt sie immer stehen (dort führt ihr Knopf nach oben). Auf Unterseiten fährt sie erst nach
+ * einem deutlichen Stück Hinunterscrollen weg und kommt beim Hinaufscrollen schnell wieder.
+ */
+class BarScroll(density: Float = 1f) : NestedScrollConnection {
+    private val away = 96f * density
+    private val back = 16f * density
     var visible by mutableStateOf(true)
+    /** Hauptseite: nicht ausblenden */
+    var fixed = true
     /** ein Fenster liegt darüber: sein Scrollen geht die Leiste nichts an */
     var held = false
     private var acc = 0f
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         val dy = consumed.y
-        if (held || dy == 0f) return Offset.Zero
+        if (held || fixed || dy == 0f) { if (fixed) acc = 0f; return Offset.Zero }
         acc = if ((acc < 0) == (dy < 0)) acc + dy else dy
-        if (acc < -24f && visible) visible = false
-        if (acc > 24f && !visible) visible = true
+        if (acc < -away && visible) visible = false
+        if (acc > back && !visible) visible = true
         return Offset.Zero
     }
 }
@@ -261,7 +268,8 @@ private data class Screen(val tab: Tab, val route: Route, val depth: Int)
 fun MainScaffold(graph: AppGraph) {
     // nach einem Profilwechsel gleich wieder in den Einstellungen stehen (ohne Übergang – der Vorhang deckt den Wechsel)
     val nav = remember { Navigator().also { n -> graph.landing?.let { n.push(it); graph.landing = null } } }
-    val bar = remember { BarScroll() }
+    val dens = androidx.compose.ui.platform.LocalDensity.current.density
+    val bar = remember(dens) { BarScroll(dens) }
     val holder = rememberSaveableStateHolder()
     var settingsHome by remember { mutableStateOf(0) }
     BackHandler(enabled = nav.depth > 1 || nav.tab != Tab.START) { nav.back(); bar.visible = true }
@@ -297,6 +305,8 @@ fun MainScaffold(graph: AppGraph) {
     val sheet = nav.top as? Route.Episode
     val baseIdx = if (sheet != null) stack.indexOfLast { it !is Route.Episode }.coerceAtLeast(0) else stack.lastIndex
     val screen = Screen(nav.tab, stack[baseIdx], baseIdx + 1)
+    // Hauptseite oder neue Seite: die Leiste ist da
+    androidx.compose.runtime.LaunchedEffect(bar, screen.depth, screen.route.key, screen.tab) { bar.fixed = screen.depth == 1; bar.visible = true }
     // Detail- und Folgenseiten erst zeigen, wenn sie fertig sind (Angaben, Bilder, Farben – höchstens 0,9 s warten);
     // ein zweites Antippen währenddessen wird ignoriert. Der Bereich lebt außerhalb der Seiten (überdauert den Wechsel).
     val rootScope = rememberCoroutineScope()
@@ -435,7 +445,7 @@ fun MainScaffold(graph: AppGraph) {
                 val open: (Route) -> Unit = openPrepared
                 when (val r = sc.route) {
                     is Route.Detail -> DetailRoute(graph, r, open = open, back = { nav.back() }, home = { nav.home() })
-                    is Route.Player -> platformUi.Player(graph, r, back = { nav.back() })
+                    is Route.Player -> platformUi.Player(graph, r, open = { open(Route.Detail(it.id, it.title, it.imageUrl, it.backdropUrl, it.logoUrl)) }, back = { nav.back() })
                     is Route.Episode -> EpisodeRoute(graph, r, open = open, replace = { nav.replace(it) }, back = { nav.back() }, home = { nav.home() })
                     is Route.Library -> LibraryRoute(graph, r, open = open, back = { nav.back() })
                     Route.Settings -> SettingsRoute(graph, home = settingsHome, open = open, back = { nav.back() }, onRights = { open(Route.Rights) }, onDevice = { open(Route.OnDevice) }, onAdmin = { open(Route.Admin) })

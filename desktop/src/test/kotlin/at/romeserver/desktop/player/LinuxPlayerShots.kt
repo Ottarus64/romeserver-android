@@ -21,6 +21,7 @@ class LinuxPlayerShots : DesktopShots() {
         override val currentId: String = "e3",
         override val positionMs: Long = 1_234_000,
         val zufall: Int = 0,
+        val vorschlaege: Boolean = false,
     ) : PlayerModel {
         override val title = "Severance"
         override val subtitle = "S2:E3 · Who Is Alive?"
@@ -47,6 +48,9 @@ class LinuxPlayerShots : DesktopShots() {
         override val bufferedMs = 1_600_000L
         override val fromDevice = false
         override val shuffle = zufall
+        override val artKey = "x"
+        override val artImage = "img://7"
+        override suspend fun ideas(key: String) = if (!vorschlaege) emptyList() else (1..7).map { at.romeserver.nativ.data.MediaCard("i$it", listOf("Arrival", "Sicario", "Blade Runner 2049", "Prisoners", "Tenet", "Dune", "Dark")[it - 1], "${2012 + it}", "img://${it + 4}") }
         override val next: EpisodeEntry? get() = episodes.getOrNull(episodes.indexOfFirst { it.id == currentId } + 1)
         override val previous: EpisodeEntry? get() = episodes.getOrNull(episodes.indexOfFirst { it.id == currentId } - 1)
         private var sent = false
@@ -148,5 +152,13 @@ class LinuxPlayerShots : DesktopShots() {
     @Test fun skipIntro() = shot("l11-player-intro-ueberspringen") {
         PlayerScreen(null, Fake(episodes = eps, segments = listOf(Segment(org.jellyfin.sdk.model.api.MediaSegmentType.INTRO, 60_000, 150_000)), positionMs = 70_000), {})
     }
-    @Test fun nextUp() = shot("l12-player-naechste-folge") { PlayerScreen(null, Fake(episodes = eps, ended = true), {}) }
+    // läuft noch: das Bild ist klein und die Bedienung weg, auch ohne Mausbewegung
+    @Test fun nextUp() = shot("l12-player-naechste-folge") {
+        PlayerScreen(null, Fake(episodes = eps, segments = listOf(Segment(org.jellyfin.sdk.model.api.MediaSegmentType.OUTRO, 2_900_000, 3_050_000)), positionMs = 2_950_000), {})
+    }
+    @Test fun nextUpSmall() = shot("l12b-player-naechste-folge-klein", w = 1366, h = 768) { PlayerScreen(null, Fake(episodes = eps, ended = true, zufall = 1), {}) }
+    @Test fun movieEnd() = shot("l12c-player-film-ende") { PlayerScreen(null, Fake(ended = true, vorschlaege = true), {}) }
+    @Test fun shuffleIntro() = shot("l14-player-zufall-start") {
+        androidx.compose.foundation.layout.Box { PlayerScreen(null, Fake(), {}); at.romeserver.nativ.player.ShuffleIntro(at.romeserver.nativ.player.EndNext("e", "Woe’s Hollow", "Severance · S2:E4 · 50 min", eps[3].overview, null), 0.6f, onOther = {}) {} }
+    }
 }

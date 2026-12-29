@@ -191,8 +191,10 @@ fun imageQuality(): androidx.compose.ui.graphics.FilterQuality =
 
 /** Bild mit ruhigem Platzhalter (Fläche in Kartenfarbe), weich eingeblendet */
 @Composable
-fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true, soft: Boolean = false, onReady: (() -> Unit)? = null) {
+fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true, soft: Boolean = false, top: Boolean = false, onReady: (() -> Unit)? = null) {
     val c = Rs.colors
+    // [top]: oben ansetzen (Gesichter im Hochformat)
+    val align = if (top) Alignment.TopCenter else Alignment.Center
     @Suppress("NAME_SHADOWING") val url = if (Rs.layout.wide) sharpUrl(url) else url
     // [soft]: kleine Originale (Standbilder) werden vergrößert – weiche Kurve statt sichtbarer Kästchen
     val quality = if (soft) androidx.compose.ui.graphics.FilterQuality.High else imageQuality()
@@ -210,7 +212,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true,
         url?.let { u -> runCatching { coil3.SingletonImageLoader.get(ctx).memoryCache?.get(coil3.memory.MemoryCache.Key(u))?.image?.asPainter(ctx, quality) }.getOrNull() }
     }
     Box(if (ground && cached == null) modifier.background(c.surface2) else modifier) {
-        if (cached != null) androidx.compose.foundation.Image(cached, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (cached != null) androidx.compose.foundation.Image(cached, null, Modifier.fillMaxSize(), align, ContentScale.Crop)
         if (url != null) {
             AsyncImage(
                 // schon da → ohne Überblenden (sonst würde es über dem gleichen Bild noch einmal einblenden)
@@ -222,6 +224,7 @@ fun RsImage(url: String?, modifier: Modifier = Modifier, ground: Boolean = true,
                 }.build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                alignment = align,
                 filterQuality = quality,
                 modifier = Modifier.fillMaxSize(),
                 onError = { failedAt = nowEpoch },

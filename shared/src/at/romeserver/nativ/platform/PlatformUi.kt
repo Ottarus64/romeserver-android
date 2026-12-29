@@ -14,8 +14,8 @@ interface PlatformUi {
     /** ein Video wählen – wird nicht eingelesen, sondern beim Hochladen gelesen (Intros sind schnell mehrere hundert MB) */
     @Composable fun rememberVideoPicker(onPicked: (PickedFile) -> Unit): () -> Unit = { }
 
-    /** der Player (füllt den ganzen Bildschirm) */
-    @Composable fun Player(graph: at.romeserver.nativ.AppGraph, r: at.romeserver.nativ.ui.Route.Player, back: () -> Unit)
+    /** der Player (füllt den ganzen Bildschirm); [open]: nach dem Verlassen einen vorgeschlagenen Titel öffnen */
+    @Composable fun Player(graph: at.romeserver.nativ.AppGraph, r: at.romeserver.nativ.ui.Route.Player, open: (at.romeserver.nativ.data.MediaCard) -> Unit, back: () -> Unit)
 
     /** einmal nach der Erlaubnis für Benachrichtigungen fragen (Android 13+; Linux: nichts) */
     @Composable fun rememberNotificationAsk(): () -> Unit = { }

@@ -793,7 +793,7 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
     Card {
         Pick("Romeserver-Intro", "Läuft davor, wenn du von Anfang an schaust", at.romeserver.nativ.data.IntroFor.entries.map { it to it.label }, play.introFor) { onPlay(play.copy(introFor = it)) }
         Divider()
-        ToggleRow("Nächste Folge automatisch", "Beim Abspann bleiben 30 Sekunden, dann geht es weiter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
+        ToggleRow("Nächste Folge automatisch", "Am Ende zählt es 15 Sekunden herunter", play.autoNext) { onPlay(play.copy(autoNext = !play.autoNext)) }
         Divider()
         ToggleRow("Zufällig nur Ungesehenes", "Der Zufallsknopf lässt gesehene Folgen aus", play.shuffleUnseen) { onPlay(play.copy(shuffleUnseen = !play.shuffleUnseen)) }
     }
@@ -802,7 +802,7 @@ private fun PlayPage(play: PlaySettings, onPlay: (PlaySettings) -> Unit) {
         val modes = SkipMode.entries.map { it to it.label }
         Pick("Intro", "Vorspann von Serien und Filmen", modes, play.skipIntro) { onPlay(play.copy(skipIntro = it)) }
         Divider()
-        Pick("Abspann", "Mit „Automatisch“ startet gleich die nächste Folge", modes, play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
+        Pick("Abspann", "Übersicht: das Bild wird klein, daneben steht, was kommt", listOf(SkipMode.KNOPF to "Übersicht", SkipMode.AUS to "Ganz ansehen", SkipMode.AUTO to "Überspringen"), play.skipOutro) { onPlay(play.copy(skipOutro = it)) }
         Divider()
         Pick(if (Rs.layout.wide) "Zurückspringen" else "Doppeltippen links", if (Rs.layout.wide) "Pfeiltaste links im Player" else null, listOf(5_000, 10_000, 15_000, 30_000).map { it to "${it / 1000} s" }, play.backMs) { onPlay(play.copy(backMs = it)) }
         Divider()

@@ -43,8 +43,8 @@ object AndroidUi : PlatformUi {
     }
 
     @Composable
-    override fun Player(graph: AppGraph, r: Route.Player, back: () -> Unit) =
-        at.romeserver.nativ.player.PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, r.shuffle, back = back)
+    override fun Player(graph: AppGraph, r: Route.Player, open: (at.romeserver.nativ.data.MediaCard) -> Unit, back: () -> Unit) =
+        at.romeserver.nativ.player.PlayerRoute(graph, r.id, r.fromStart, r.audio, r.sub, r.shuffle, open = open, back = back)
 
     @Composable
     override fun rememberNotificationAsk(): () -> Unit {

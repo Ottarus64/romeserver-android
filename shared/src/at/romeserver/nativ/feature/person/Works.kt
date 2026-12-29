@@ -124,6 +124,30 @@ object Works {
         }
     }
 
+    /** Hauptaufgabe: was TMDB als Fach angibt, sonst das Häufigste */
+    fun main(all: List<Work>, department: String?): Job? {
+        val said = when (department) {
+            "Acting" -> Job.SCHAUSPIEL; "Directing" -> Job.REGIE; "Writing" -> Job.DREHBUCH; "Creator" -> Job.IDEE; "Production" -> Job.PRODUKTION
+            "Sound" -> Job.MUSIK; "Camera" -> Job.KAMERA; "Editing" -> Job.SCHNITT; else -> null
+        }
+        if (said != null && all.any { said in it.jobs }) return said
+        return Job.entries.filter { it != Job.AUFTRITT && it != Job.ANDERES }.maxByOrNull { j -> all.count { j in it.jobs } }?.takeIf { j -> all.any { j in it.jobs } }
+    }
+
+    /**
+     * „Bekannt für“: zuerst, was in der Bibliothek liegt (das Bekannteste vorne), Fehlendes füllt nur auf. Bei wenigen Titeln null –
+     * dann stünde darunter dasselbe noch einmal.
+     */
+    fun known(all: List<Work>, main: Job?, max: Int = 10): List<Work> {
+        val l = all.filter { w -> (if (main == null) w.jobs.any { it != Job.AUFTRITT } else main in w.jobs) && (w.card?.imageUrl != null || w.item?.poster != null) }.sortedByDescending { it.votes }
+        if (l.size < 6) return emptyList()
+        val (mine, other) = l.partition { it.card != null }
+        return (mine.take(max) + other).take(max)
+    }
+
+    /** Überschrift in der Liste: Jahrzehnt; Angekündigtes für sich */
+    fun decade(w: Work): String = w.year?.let { "${it / 10 * 10}er" } ?: if (w.card != null) "Ohne Jahr" else "Angekündigt"
+
     /** Aufgaben, nach denen sich zu filtern lohnt: ab zwei verschiedenen */
     fun jobs(all: List<Work>): List<Job> = Job.entries.filter { j -> all.any { j in it.jobs } }.takeIf { it.size > 1 }.orEmpty()
 

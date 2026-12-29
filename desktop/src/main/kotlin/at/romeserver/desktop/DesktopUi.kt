@@ -41,7 +41,7 @@ object DesktopUi : PlatformUi {
     }
 
     @Composable
-    override fun Player(graph: AppGraph, r: Route.Player, back: () -> Unit) {
+    override fun Player(graph: AppGraph, r: Route.Player, open: (at.romeserver.nativ.data.MediaCard) -> Unit, back: () -> Unit) {
         // ohne libmpv (sollte im Flatpak nie vorkommen): ruhiger Hinweis statt Absturz
         if (at.romeserver.desktop.player.LibMpv.lib == null) {
             BackHandler { back() }
@@ -50,6 +50,6 @@ object DesktopUi : PlatformUi {
             }
             return
         }
-        at.romeserver.desktop.player.LinuxPlayerRoute(graph, r, back)
+        at.romeserver.desktop.player.LinuxPlayerRoute(graph, r, open, back)
     }
 }

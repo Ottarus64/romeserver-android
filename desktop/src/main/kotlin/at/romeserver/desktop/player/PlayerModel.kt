@@ -41,6 +41,16 @@ interface PlayerModel {
     val shuffle: Int
     val next: EpisodeEntry?
     val previous: EpisodeEntry?
+    /** Seitenverhältnis des Bildes und ob es die Fläche füllt (für das kleine Bild am Ende) */
+    val videoAspect: Float get() = 16f / 9f
+    val filled: Boolean get() = false
+    /** Kennung und Bild des Titels, bei Folgen der Serie */
+    val artKey: String? get() = null
+    val artImage: String? get() = null
+    /** Vorschläge nach einem Film oder der letzten Folge */
+    suspend fun ideas(key: String): List<at.romeserver.nativ.data.MediaCard> = emptyList()
+    /** Zufall: andere Folge ziehen */
+    fun reroll() = Unit
 
     /** neuestes Bild abholen (gehört danach dem Aufrufer); null = nichts Neues */
     fun takeFrame(): org.jetbrains.skia.Image?
