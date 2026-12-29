@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,7 +161,7 @@ internal fun RequestsPage(
             Underway(way, st, onWay, { r -> if (r.id in new) onArrived(r) else onRequest(r) }, onDismiss)
         }
         if (parts.fy.isNotEmpty()) item(key = "fy") {
-            WideShelf("Für dich", parts.fy, key = { it.spotId() }, arrowY = pw * 0.75f, caption = "Aus allem, was du gern schaust", onAll = onTaste, allLabel = if (wide) "Geschmack anpassen" else "Anpassen") { _, x -> SeerrCard(x, pw, note = x.line()) { onItem(x) } }
+            WideShelf("Für dich", parts.fy, key = { it.spotId() }, arrowY = pw * 0.75f, caption = "Aus allem, was du gern schaust", onAll = onTaste, allLabel = if (wide) "Geschmack anpassen" else "Anpassen") { _, x -> SeerrCard(x, pw, note = x.jahr.orEmpty()) { onItem(x) } }
         } else if (st.fy == null && !st.fyDone) item(key = "fy") { SkeletonRow(CardStyle.POSTER) }
         // noch nichts geschaut: ein paar Lieblingstitel genügen als Anfang
         else if (st.fy == null) item(key = "fy") { Box(if (wide) Modifier.widthIn(max = 640.dp) else Modifier) { TastePrompt(emptyList(), onTaste, Modifier.padding(bottom = 34.dp)) } }
@@ -210,9 +211,8 @@ internal fun underway(rq: at.romeserver.nativ.data.RsRequests?, arrived: List<Rs
     return arrived + rq?.eintraege.orEmpty().filter { it.id !in new && it.status !in setOf("verfuegbar", "teilweise", "abgelehnt", "geloescht") }.sortedWith(compareBy({ rank(it) }, { if (it.status == "demnaechst") it.erscheint ?: Long.MAX_VALUE else 0L }))
 }
 
-/** „2016 · ★ 7.9“ – das Genre nur, solange es keine Wertung gibt (für beides ist unter einem Poster kein Platz) */
-@Composable
-internal fun SeerrItem.line(): String = listOfNotNull(jahr, stars() ?: genres.firstNotNullOfOrNull { at.romeserver.nativ.data.TMDB_GENRES[it] }).joinToString(" · ")
+/** „2016 · Drama“ – die Wertung steht auf der Seite des Titels */
+internal fun SeerrItem.line(): String = listOfNotNull(jahr, genres.firstNotNullOfOrNull { at.romeserver.nativ.data.TMDB_GENRES[it] }).joinToString(" · ")
 
 /** [n] Kacheln über die ganze Breite, aber nie schmaler als [least] */
 @Composable
@@ -302,7 +302,10 @@ private fun SceneCard(x: SeerrItem, w: Dp, onClick: () -> Unit) {
     }
 }
 
-/** „Gerade angesagt“: am Rechner Filme und Serien nebeneinander, am Handy große Poster mit ihrem Platz, zum Wischen */
+/**
+ * „Gerade angesagt“: am Rechner Filme und Serien nebeneinander, am Handy etwas größere Poster zum Wischen.
+ * Ohne Zahlen: was im Spotlight steht oder schon da ist, fehlt hier – die „1“ wäre oft gar nicht der erste Platz.
+ */
 @Composable
 private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String, onKind: (String) -> Unit, onItem: (SeerrItem) -> Unit) {
     val pad = Rs.layout.pad
@@ -313,7 +316,7 @@ private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String,
                 listOf("Filme" to films, "Serien" to series).filter { it.second.isNotEmpty() }.forEach { (n, l) ->
                     Column(Modifier.weight(1f)) {
                         RsText(n, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), Rs.colors.textDim, Modifier.padding(bottom = 4.dp))
-                        l.forEachIndexed { i, x -> RankRow(i + 1, x, i < l.lastIndex) { onItem(x) } }
+                        l.forEachIndexed { i, x -> RankRow(x, i < l.lastIndex) { onItem(x) } }
                     }
                 }
             }
@@ -324,48 +327,25 @@ private fun Ranks(films: List<SeerrItem>, series: List<SeerrItem>, kind: String,
                 val l = if (k == "serie") series else films
                 val row = rowListState()
                 LazyRow(state = row, contentPadding = PaddingValues(horizontal = pad), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    itemsIndexed(l, key = { _, x -> x.spotId() }) { i, x -> RankCard(i + 1, x) { onItem(x) } }
+                    items(l, key = { it.spotId() }) { x -> SeerrCard(x, 156.dp) { onItem(x) } }
                 }
             }
         }
     }
 }
 
-/** ein Platz der Rangliste am Handy: großes Poster, darunter die Zahl und daneben Titel, Jahr, Wertung. Anfragen geht auf der Seite oder mit langem Drücken */
 @Composable
-private fun RankCard(n: Int, x: SeerrItem, onClick: () -> Unit) {
-    val c = Rs.colors
-    val warm = LocalSeerrWarm.current
-    val menu = LocalSeerrMenu.current
-    Column(Modifier.width(176.dp).rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
-            RsImage(x.poster, Modifier.fillMaxSize())
-            if (x.status.isNotEmpty()) StatusMark(x.status, Modifier.align(Alignment.TopStart).padding(8.dp))
-        }
-        Row(Modifier.padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            RsText("$n", Rs.type.pageTitle.copy(fontSize = 34.sp, lineHeight = 40.sp), c.text, maxLines = 1)
-            Column(Modifier.weight(1f).padding(start = 11.dp)) {
-                RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.92f), maxLines = 1)
-                RsText(listOfNotNull(x.jahr, x.stars()).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onClick: () -> Unit) {
+private fun RankRow(x: SeerrItem, line: Boolean, onClick: () -> Unit) {
     val c = Rs.colors
     val warm = LocalSeerrWarm.current
     val menu = LocalSeerrMenu.current
     Row(Modifier.fillMaxWidth().rsPressable({ warm(x.art, x.tmdb, x.hinter, x.poster) }, menu?.let { { it(x) } }, onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-        RsText("$n", Rs.type.cardTitle.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold), c.textDim, Modifier.width(30.dp), align = androidx.compose.ui.text.style.TextAlign.Center)
-        RsImage(x.poster, Modifier.padding(start = 6.dp).size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(c.surface))
+        RsImage(x.poster, Modifier.size(MINI_W, MINI_H).clip(RoundedCornerShape(7.dp)).background(c.surface))
         Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
             RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
             RsText(listOfNotNull(x.jahr, x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, maxLines = 1)
         }
         if (x.status.isNotEmpty()) StatusPill(x.status)
-        else x.stars()?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim) }
     }
     if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
 }

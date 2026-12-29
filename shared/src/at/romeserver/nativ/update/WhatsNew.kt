@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarViewDay
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -68,17 +69,18 @@ object WhatsNew {
     const val ID = "3.5"
     const val INTRO = "Das Wichtigste aus 3.5"
 
-    private val marks = Feature(Icons.Rounded.Star, 45, "Überall die IMDb-Wertung", "Karten, Seiten und Folgen zeigen dieselbe Zahl, und Bestbewertet richtet sich danach. Dafür braucht der Server den neuen Zusatz, sonst gelten die Wertungen von TMDB.")
-    private val seasons = Feature(Icons.Rounded.VideoLibrary, 210, "Staffeln auf einen Blick", "Bei Serien, die du anfragen kannst: Staffel wählen, darunter die Folgen mit Bild, Datum und Wertung.")
-    private val ranks = Feature(Icons.Rounded.Widgets, 272, "Angesagt und Stöbern", "Große Poster mit ihrem Platz und neue Kacheln für Bestbewertet, Genres, Studios und Sender.")
+    private val marks = Feature(Icons.Rounded.Star, 45, "Wertungen von IMDb", "Seiten und Folgen zeigen die Zahl von IMDb, und Bestbewertet richtet sich danach. Unter den übrigen Postern steht nur noch das Jahr. Dafür braucht der Server den neuen Zusatz, sonst gelten die Wertungen von TMDB.")
+    private val seasons = Feature(Icons.Rounded.CalendarViewDay, 210, "Staffeln auf einen Blick", "Bei Serien, die du anfragen kannst: Staffel wählen, darunter die Folgen mit Bild, Datum und Wertung.")
+    private val episodes = Feature(Icons.Rounded.VideoLibrary, 190, "Folgen neu gestaltet", "Freie Bilder, die Staffel als Überschrift zum Umschalten und die Folge, die dran ist, gleich vorn. Lieber eine Liste oder wie bisher? Einstellungen, Aussehen, Serien.")
+    private val ranks = Feature(Icons.Rounded.Widgets, 272, "Angesagt und Stöbern", "Größere Poster zum Wischen und neue Kacheln für Bestbewertet, Genres, Studios und Sender.")
     private val taste = Feature(Icons.Rounded.Favorite, 345, "Ruhigere Empfehlungen", "Deine Auswahl bleibt einen Tag lang gleich, danach rückt Neues nach. Titel in fremder Schrift kommen nicht mehr vor.")
     private val settings = Feature(Icons.Rounded.Tune, 155, "Einstellungen, die man findet", "Eine Zeile je Einstellung, rechts steht, was gilt. Oben kannst du suchen.")
     private val person = Feature(Icons.Rounded.Movie, 20, "Neue Seite für Regie und Schauspiel", "Bekanntes zuerst, auch aus deiner Bibliothek, darunter alle Filme und Serien.")
     private val end = Feature(Icons.Rounded.SkipNext, 235, "Am Ende einer Folge", "Das Bild wird klein, daneben steht, was als Nächstes kommt. Den Abspann kannst du trotzdem ganz ansehen.")
     private val calendar = Feature(Icons.Rounded.DateRange, 32, "Kalender mit Tagesleiste", "Oben die Tage zum Wischen, darunter, was an dem Tag kommt.")
 
-    val android = listOf(marks, seasons, ranks, taste, settings, person, end, calendar)
-    val linux = android
+    val android = listOf(episodes, marks, seasons, ranks, taste, settings, person, end, calendar)
+    val linux = android - episodes
 
     private val fixesBoth = listOf(
         "Downloads zeigen alle Folgen einer Serie in einer ruhigen Liste",

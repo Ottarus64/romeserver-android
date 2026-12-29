@@ -27,7 +27,7 @@ enum class ReqSpot(val label: String, val hint: String) {
     ERST("Erst das Beliebteste der Woche", "Danach Empfehlungen für dich"),
 }
 
-data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: List<String> = SPOT, /** „Weiter ansehen“ laufend mit den anderen Geräten abgleichen (nur dieses Gerät) */ val live: Boolean = true, /** Einstellungen mit dem Konto abgleichen (nur dieses Gerät) */ val share: Boolean = true, val reqSpot: ReqSpot = ReqSpot.MIX) {
+data class LookPrefs(val accent: String = "Terrakotta", val ground: String = "grau", val mood: MoodMode = MoodMode.ADAPTIV, val spotAuto: Boolean = true, /** Größe der Oberfläche in Prozent (nur Rechner) */ val zoom: Int = 100, /** woraus das Spotlight wählt */ val spotFrom: List<String> = SPOT, /** „Weiter ansehen“ laufend mit den anderen Geräten abgleichen (nur dieses Gerät) */ val live: Boolean = true, /** Einstellungen mit dem Konto abgleichen (nur dieses Gerät) */ val share: Boolean = true, val reqSpot: ReqSpot = ReqSpot.MIX, /** Folgen einer Serie am Handy untereinander statt zum Wischen (nur dieses Gerät) */ val epList: Boolean = false, /** Staffeln und Folgen am Handy wie bis 3.4 */ val epOld: Boolean = false) {
     companion object {
         /** Quellen des Spotlights in der Reihenfolge der Vorgabe */
         val SPOT = listOf("resume", "fresh", "liked", "rated")
@@ -55,6 +55,9 @@ class Look(private val platform: Platform) {
             live = prefs.getBoolean("live", true),
             share = prefs.getBoolean("share", true),
             reqSpot = runCatching { ReqSpot.valueOf(prefs.getString("req-spot", null) ?: "MIX") }.getOrDefault(ReqSpot.MIX),
+            // bis 3.4 stand die Wahl bei den Folgen selbst
+            epList = prefs.getBoolean("ep-list", platform.prefs("rs-app").getString("rs-ep-view", null) == "liste"),
+            epOld = prefs.getBoolean("ep-old", false),
         ),
     )
     val look: StateFlow<LookPrefs> = _prefs
@@ -66,7 +69,7 @@ class Look(private val platform: Platform) {
     fun set(p: LookPrefs) {
         val old = _prefs.value
         _prefs.value = p
-        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); p.spotFrom.joinToString(",").let { putString("spot-from", it); putString("spot-order", it) }; putBoolean("live", p.live); putBoolean("share", p.share); putString("req-spot", p.reqSpot.name) }
+        prefs.edit { putString("accent", p.accent); putString("ground", p.ground); putString("mood", p.mood.name); putBoolean("spot-auto", p.spotAuto); putInt("zoom", p.zoom); p.spotFrom.joinToString(",").let { putString("spot-from", it); putString("spot-order", it) }; putBoolean("live", p.live); putBoolean("share", p.share); putBoolean("ep-list", p.epList); putBoolean("ep-old", p.epOld); putString("req-spot", p.reqSpot.name) }
         // neue Akzentfarbe gewählt: die gemerkte Titelfarbe weicht (wie im Web – erst der nächste Titel färbt wieder um)
         if (p.accent != old.accent || p.mood != MoodMode.UEBERALL) setGlobal(null)
     }

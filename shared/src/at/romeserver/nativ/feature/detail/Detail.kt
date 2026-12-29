@@ -120,6 +120,8 @@ data class DetailState(
     val similar: List<MediaCard> = emptyList(),
     /** Folgen als Reihe (wie bisher) oder Liste – gemerkt */
     val view: EpView = EpView.REIHE,
+    /** Staffeln und Folgen am Handy wie bis 3.4 */
+    val oldEpisodes: Boolean = false,
     /** Zufall dieser Serie nur aus ungesehenen Folgen (je Serie gemerkt, sonst die allgemeine Einstellung) */
     val shuffleUnseen: Boolean = false,
     /** „Radarr“/„Sonarr“, wenn man den Titel dort entfernen darf und er dort ist – sonst null (kein Menüpunkt) */
@@ -152,7 +154,7 @@ internal fun DetailState.owned(): List<MediaCard> {
 }
 
 class DetailViewModel(private val graph: AppGraph, private val id: String) : ViewModel() {
-    private val _state = MutableStateFlow(DetailState(view = if (graph.prefs.getString("rs-ep-view", "reihe") == "liste") EpView.LISTE else EpView.REIHE))
+    private val _state = MutableStateFlow(DetailState())
     val state: StateFlow<DetailState> = _state
     // vor dem ersten Laden anlegen – sonst setzte die spätere Zuweisung die Zeit des schon vorbereiteten Ladens zurück
     private var loadedAt = 0L
@@ -172,11 +174,7 @@ class DetailViewModel(private val graph: AppGraph, private val id: String) : Vie
         toast(at.romeserver.nativ.design.Toast(if (v) "Zufall aus ungesehenen" else "Zufall aus allen Folgen"))
     }
 
-    fun toggleView() {
-        val v = if (_state.value.view == EpView.REIHE) EpView.LISTE else EpView.REIHE
-        _state.value = _state.value.copy(view = v)
-        graph.prefs.edit().putString("rs-ep-view", if (v == EpView.LISTE) "liste" else "reihe").apply()
-    }
+    fun toggleView() = graph.look.set(graph.look.look.value.let { it.copy(epList = !it.epList) })
 
     init {
         // wieder verbunden: stand die Seite mit Fehler da, jetzt still laden – sonst nur auffrischen
@@ -515,6 +513,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     val epLong: (EpisodeCard) -> Unit = { e ->
         cardMenu(at.romeserver.nativ.design.CardMenu(
             e.title, e.label.ifEmpty { null }, e.imageUrl,
+            listOf(at.romeserver.nativ.design.MenuAction("Abspielen", Icons.Rounded.PlayArrow) { open(Route.Player(e.id)) }) +
             at.romeserver.nativ.design.seenActions(e.played, e.progress != null) { vm.markEpisode(e, it) } + listOf(
                 at.romeserver.nativ.design.MenuAction("Bis hierher als gesehen markieren", Icons.Rounded.DoneAll) { vm.markUpTo(e, toast) },
             ),
@@ -524,7 +523,7 @@ fun DetailRoute(graph: AppGraph, route: Route.Detail, open: (Route) -> Unit, bac
     var identify by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.CompositionLocalProvider(at.romeserver.nativ.design.LocalRsColors provides colors, LocalEpisodeLong provides epLong) {
     DetailContent(
-        st, route.title, route.imageUrl, hintBackdrop = route.backdrop,
+        st.copy(view = if (look.epList) EpView.LISTE else EpView.REIHE, oldEpisodes = look.epOld), route.title, route.imageUrl, hintBackdrop = route.backdrop,
         onBack = back,
         // Sammlung: der angefangene oder erste ungesehene Teil (die Sammlung selbst lässt sich nicht abspielen)
         onPlay = {
@@ -705,27 +704,38 @@ fun DetailContent(
                     Column {
                         Box(Modifier.padding(horizontal = if (wide) pad else pad + 7.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
                         Spacer(Modifier.height(22.dp))
-                        SeasonHead(
+                        if (wide) SeasonHead(
+                            season, many = d.seasons.size > 1, count = seasonCount(season, eps),
+                            onPick = { sheet = true }, onShuffle = { eps?.let(onSeasonShuffle) }, onLink = onLink,
+                            onPlayed = onSeasonPlayed,
+                            shuffleUnseen = shuffleUnseen, onShuffleMode = onShuffleMode,
+                        ) else if (st.oldEpisodes) ClassicSeasonHead(
                             season, many = d.seasons.size > 1, episodes = eps?.size, view = st.view,
                             onPick = { sheet = true }, onView = onView, onShuffle = { eps?.let(onSeasonShuffle) }, onLink = onLink,
                             onPlayed = onSeasonPlayed,
                             shuffleUnseen = shuffleUnseen, onShuffleMode = onShuffleMode,
+                        ) else PhoneSeasons(
+                            d.seasons, st.season, eps, st.view, onPick = onSeason, onView = onView, onShuffle = { eps?.let(onSeasonShuffle) },
+                            onLink = onLink, onPlayed = onSeasonPlayed, shuffleUnseen = shuffleUnseen, onShuffleMode = onShuffleMode,
                         )
                         Spacer(Modifier.height(18.dp))
                     }
                                     }
 }
-                // am Rechner immer als Liste: untereinander, mit großem Bild und Beschreibung
-                if (st.view == EpView.REIHE && !wide) {
-                    item(key = "shelf:${season.id}") {
+                // die Folge, die dran ist – erst wenn man die Staffel angefangen hat
+                val next = if (eps != null && eps.any { it.played || it.progress != null }) eps.getOrNull(startIndex(eps))?.takeIf { !it.played }?.id else null
+                if (wide) {
+                    // am Rechner immer untereinander, mit großem Bild und Beschreibung
+                    if (eps == null) items(3, key = { "eps$it" }) { EpisodeSkeleton() }
+                    else items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }, next = e.id == next) }
+                } else if (st.oldEpisodes) {
+                    if (st.view == EpView.REIHE) item(key = "alt:${season.id}") {
                         if (eps == null) EpisodeShelfSkeleton() else EpisodeShelf(eps, startIndex(eps), null, onEpisode, onEpisodePlay)
-                    }
-                } else if (eps == null) {
-                    items(3, key = { "eps$it" }) { EpisodeSkeleton() }
-                } else {
-                    val next = if (wide && eps.any { it.played || it.progress != null }) eps.getOrNull(startIndex(eps))?.takeIf { !it.played }?.id else null
-                    items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }, next = e.id == next) }
-                }
+                    } else if (eps == null) item(key = "wait:${season.id}") { PhoneWait(st.view) }
+                    else items(eps, key = { it.id }) { e -> EpisodeListRow(e, false, { onEpisode(e) }, { onEpisodePlay(e) }) }
+                } else if (eps == null) item(key = "wait:${season.id}") { PhoneWait(st.view) }
+                else if (st.view == EpView.REIHE) item(key = "shelf:${season.id}") { PhoneShelf(eps, startIndex(eps), next, onEpisode, onEpisodePlay) }
+                else items(eps, key = { it.id }) { e -> PhoneRow(e, e.id == next, { onEpisode(e) }, { onEpisodePlay(e) }) }
                 item(key = "sp") { Spacer(Modifier.height(30.dp)) }
             }
             // Sammlung: was da ist, darunter was noch fehlt
@@ -756,9 +766,9 @@ fun DetailContent(
         }
 
         DetailTopBar(list, posterTop, onBack, onHome, avatarUrl, userInitial, onAvatar, minimal = wide)
-        if (d != null && d.seasons.size > 1) {
+        if ((wide || st.oldEpisodes) && d != null && d.seasons.size > 1) {
             at.romeserver.nativ.platform.BackHandler(enabled = sheet) { sheet = false }
-            SeasonSheet(sheet, d.seasons, st.season, onPick = { onSeason(it); sheet = false }, onDismiss = { sheet = false })
+            SeasonSheet(sheet, d.seasons, st.season, onPick = { onSeason(it); sheet = false }, onDismiss = { sheet = false }, covers = !wide)
         }
     }
 }
@@ -1293,16 +1303,6 @@ private fun EpisodeSkeleton() {
                 Box(Modifier.width(160.dp).height(13.dp).clip(RsShapes.small).background(c.surface))
                 Box(Modifier.width(560.dp).height(13.dp).clip(RsShapes.small).background(c.surface))
             }
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
-        Box(Modifier.width(148.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.width(70.dp).height(10.dp).clip(RsShapes.small).background(c.surface))
-            Box(Modifier.fillMaxWidth(0.8f).height(13.dp).clip(RsShapes.small).background(c.surface))
-            Box(Modifier.fillMaxWidth(0.6f).height(10.dp).clip(RsShapes.small).background(c.surface))
         }
     }
 }

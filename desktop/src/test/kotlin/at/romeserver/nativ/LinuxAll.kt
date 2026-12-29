@@ -151,16 +151,13 @@ class LinuxAll : DesktopShots() {
 
     @Test fun seenRepair() = shot("m80-staffel-gesehen-zufall") {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Rs.colors.bg).padding(top = 40.dp)) {
-            at.romeserver.nativ.feature.detail.SeasonHead(
+            val two = listOf(
                 at.romeserver.nativ.data.SeasonRef("s1", "Staffel 1", played = true, unplayed = 0, year = 1997, count = 13),
-                many = true, episodes = 13, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
-            )
-            Box(Modifier.padding(top = 24.dp))
-            at.romeserver.nativ.feature.detail.SeasonHead(
                 at.romeserver.nativ.data.SeasonRef("s2", "Staffel 2", unplayed = 18, year = 1998, count = 18),
-                many = true, episodes = 18, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
-                shuffleUnseen = true, onShuffleMode = {},
             )
+            at.romeserver.nativ.feature.detail.PhoneSeasons(two, 0, null, EpView.REIHE, {}, {}, {}, {}, {}, false, {})
+            Box(Modifier.padding(top = 24.dp))
+            at.romeserver.nativ.feature.detail.PhoneSeasons(two, 1, null, EpView.REIHE, {}, {}, {}, {}, {}, true, {})
         }
     }
 
@@ -342,6 +339,15 @@ class LinuxAll : DesktopShots() {
     }
 
     /** Staffeln der Seerr-Seite: Auswahl, Stand, Folgen mit Wertung */
+    /** Staffeln und Folgen am Handy: zum Wischen und als Liste */
+    private fun phoneSeries(v: EpView) = DetailState(
+        detail = series.copy(seasons = series.seasons + at.romeserver.nativ.data.SeasonRef("se3", "Staffel 3", unplayed = 8, count = 8)), season = 1, view = v, similar = sections[2].cards,
+        episodes = mapOf("se2" to eps + eps[2].copy(id = "e4", title = "Woe’s Hollow", label = "Folge 4", index = 4, rating = 9.1f, overview = "Ein Ausflug in die Kälte bringt das Team an seine Grenzen, und einer von ihnen ahnt längst, warum.")),
+    )
+    @Test fun phoneEpisodes() = shot("04b-serie-handy", w = 824, h = 3300, scale = 2f) { DetailContent(phoneSeries(EpView.REIHE), "", null, {}, {}, {}, {}, {}, {}, {}) }
+    /** „Wie bisher“: Staffelposter und die alten Folgenkarten */
+    @Test fun phoneEpisodesOld() = shot("04d-serie-handy-bisher", w = 824, h = 3300, scale = 2f) { DetailContent(phoneSeries(EpView.REIHE).copy(oldEpisodes = true), "", null, {}, {}, {}, {}, {}, {}, {}) }
+    @Test fun phoneEpisodesList() = shot("04c-serie-handy-liste", w = 824, h = 3700, scale = 2f) { DetailContent(phoneSeries(EpView.LISTE), "", null, {}, {}, {}, {}, {}, {}, {}) }
     @Test fun seerrSeasons() = shot("m61b-staffeln", h = 620) {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(top = 40.dp)) { at.romeserver.nativ.feature.requests.SeasonsPart(seriesUi, seriesD.staffeln!!, {}, {}) }
     }

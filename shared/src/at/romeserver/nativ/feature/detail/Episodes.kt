@@ -275,7 +275,7 @@ fun episodeCardWidth(): Dp {
     return min(w * 0.7f, 320.dp)
 }
 
-/** Reihe der Folgen; beginnt bei der gewünschten Folge (nächste ungesehene bzw. diese Folge) */
+/** Reihe der Folgen auf der Seite einer Folge; beginnt bei der gewünschten Folge (nächste ungesehene bzw. diese Folge) */
 @Composable
 fun EpisodeShelf(eps: List<EpisodeCard>, start: Int, currentId: String?, onEpisode: (EpisodeCard) -> Unit, onPlay: (EpisodeCard) -> Unit) {
     val w = episodeCardWidth()
@@ -305,11 +305,92 @@ fun EpisodeShelfSkeleton() {
 }
 
 /**
- * Staffelkopf: Cover (offene Folgen als Zahl, fertig = Haken), „Staffel 1 ⌄“ (öffnet die Staffelwahl), rechts Ansicht
- * (Reihe/Liste) und Zufall; darunter „★ 8.7 · 2006 · 12 Folgen · IMDb“ und die Beschreibung der Staffel.
+ * Staffelkopf am Rechner: „Staffel 1 ⌄“ (öffnet die Staffelwahl), rechts Zufall und Gesehen; darunter
+ * „★ 8.7 · 2006 · 12 Folgen · 5 gesehen · IMDb“ und die Beschreibung der Staffel. Am Handy: PhoneSeasons.
  */
 @Composable
 fun SeasonHead(
+    season: SeasonRef,
+    many: Boolean,
+    /** „12 Folgen · 5 gesehen“ */
+    count: String?,
+    onPick: () -> Unit,
+    onShuffle: () -> Unit,
+    onLink: (String) -> Unit,
+    /** Staffel als gesehen/ungesehen markieren; null = kein Knopf */
+    onPlayed: (() -> Unit)? = null,
+    /** Zufall nur aus ungesehenen (Punkt am Zeichen); gedrückt halten wechselt den Modus */
+    shuffleUnseen: Boolean = false,
+    onShuffleMode: ((Boolean) -> Unit)? = null,
+) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad)) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Titel nimmt den Platz, Ansicht und Zufall sitzen am rechten Rand (wie bisher Zufall/Anfragen)
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).then(if (many) Modifier.clickable(onClick = onPick) else Modifier).padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BasicText(
+                        season.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, color = c.text),
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (many) Icon(Icons.Rounded.KeyboardArrowDown, "Staffel wählen", tint = c.accentText, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    SmallRound(Icons.Rounded.Shuffle, if (shuffleUnseen) "Zufällige ungesehene Folge der Staffel" else "Zufällige Folge der Staffel", onShuffle, dot = shuffleUnseen,
+                        onLong = onShuffleMode?.let { { menu = true } })
+                    if (onShuffleMode != null) ShuffleMenu(menu, shuffleUnseen, { menu = false; onShuffleMode(it) }) { menu = false }
+                }
+                if (onPlayed != null) {
+                    Spacer(Modifier.width(8.dp))
+                    // Staffel gesehen: grüner Haken auf grüner Fläche; sonst wie die anderen Knöpfe
+                    val done = season.played || season.unplayed == 0
+                    val bg = androidx.compose.animation.animateColorAsState(if (done) Played.copy(alpha = 0.24f) else c.button, androidx.compose.animation.core.tween(200), label = "staffel").value
+                    Box(Modifier.size(if (Rs.layout.wide) 44.dp else 34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Check, if (done) "Staffel ungesehen machen" else "Staffel als gesehen markieren", tint = if (done) at.romeserver.nativ.design.WatchedTint else c.accentText, modifier = Modifier.size(19.dp))
+                    }
+                }
+            }
+            val parts = buildList {
+                season.year?.let { add(it.toString()) }
+                count?.let { add(it) }
+            }
+            val meta = buildAnnotatedString {
+                season.rating?.let { withStyle(SpanStyle(color = Color(0xFFF5C518))) { append("★ ") }; append(fmt1(it)); if (parts.isNotEmpty() || season.imdbUrl != null) append(" · ") }
+                append(parts.joinToString(" · "))
+                if (season.imdbUrl != null) {
+                    if (parts.isNotEmpty()) append(" · ")
+                    withStyle(SpanStyle(color = c.accentText, fontWeight = FontWeight.SemiBold)) { append("IMDb") }
+                }
+            }
+            if (meta.isNotEmpty()) {
+                BasicText(
+                    meta, maxLines = 2, style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
+                    modifier = Modifier.padding(top = 12.dp).then(if (season.imdbUrl != null) Modifier.clickable { onLink(season.imdbUrl) } else Modifier),
+                )
+            }
+            season.overview?.let {
+                ExpandableText(
+                    it, Modifier.padding(top = 6.dp).widthIn(max = 900.dp), lines = 3,
+                    style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
+                    linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Staffelkopf wie bis 3.4 („Wie bisher“ in den Einstellungen, nur Handy): Cover mit offenen Folgen, „Staffel 1 ⌄“,
+ * rechts Ansicht (Reihe/Liste), Zufall und Gesehen; darunter „★ 8.7 · 2006 · 12 Folgen · IMDb“ und die Beschreibung.
+ */
+@Composable
+fun ClassicSeasonHead(
     season: SeasonRef,
     many: Boolean,
     episodes: Int?,
@@ -325,10 +406,9 @@ fun SeasonHead(
     onShuffleMode: ((Boolean) -> Unit)? = null,
 ) {
     val c = Rs.colors
-    val wide = Rs.layout.wide
-    Row(Modifier.fillMaxWidth().padding(horizontal = if (wide) Rs.layout.pad else Rs.layout.pad + 7.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Rs.layout.pad + 7.dp)) {
         Box(
-            Modifier.width(if (wide) 140.dp else 108.dp).aspectRatio(2f / 3f).shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            Modifier.width(108.dp).aspectRatio(2f / 3f).shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = Color.Black, spotColor = Color.Black)
                 .clip(RoundedCornerShape(10.dp)).background(c.surface2),
         ) {
             RsImage(season.posterUrl, Modifier.fillMaxSize())
@@ -343,8 +423,8 @@ fun SeasonHead(
                 ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Rs.colors.onAccent)) }
             }
         }
-        Spacer(Modifier.width(if (wide) 28.dp else 15.dp))
-        Column(Modifier.weight(1f).padding(top = if (wide) 8.dp else 0.dp)) {
+        Spacer(Modifier.width(15.dp))
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Titel nimmt den Platz, Ansicht und Zufall sitzen am rechten Rand (wie bisher Zufall/Anfragen)
                 Row(
@@ -353,16 +433,14 @@ fun SeasonHead(
                 ) {
                     BasicText(
                         season.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(fontFamily = RsFont.family, fontSize = if (wide) 26.sp else 20.5.sp, lineHeight = if (wide) 32.sp else 26.sp, fontWeight = FontWeight.Bold, color = c.text),
+                        style = TextStyle(fontFamily = RsFont.family, fontSize = 20.5.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = c.text),
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (many) Icon(Icons.Rounded.KeyboardArrowDown, "Staffel wählen", tint = c.accentText, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                if (!wide) {
-                    SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
-                    Spacer(Modifier.width(8.dp))
-                }
+                SmallRound(if (view == EpView.REIHE) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.ViewCarousel, if (view == EpView.REIHE) "Als Liste" else "Als Reihe", onView)
+                Spacer(Modifier.width(8.dp))
                 Box {
                     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
                     SmallRound(Icons.Rounded.Shuffle, if (shuffleUnseen) "Zufällige ungesehene Folge der Staffel" else "Zufällige Folge der Staffel", onShuffle, dot = shuffleUnseen,
@@ -374,7 +452,7 @@ fun SeasonHead(
                     // Staffel gesehen: grüner Haken auf grüner Fläche; sonst wie die anderen Knöpfe
                     val done = season.played || season.unplayed == 0
                     val bg = androidx.compose.animation.animateColorAsState(if (done) Played.copy(alpha = 0.24f) else c.button, androidx.compose.animation.core.tween(200), label = "staffel").value
-                    Box(Modifier.size(if (Rs.layout.wide) 44.dp else 34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(bg).rsPressable(onPlayed), contentAlignment = Alignment.Center) {
                         Icon(Icons.Rounded.Check, if (done) "Staffel ungesehen machen" else "Staffel als gesehen markieren", tint = if (done) at.romeserver.nativ.design.WatchedTint else c.accentText, modifier = Modifier.size(19.dp))
                     }
                 }
@@ -399,7 +477,7 @@ fun SeasonHead(
             }
             season.overview?.let {
                 ExpandableText(
-                    it, Modifier.padding(top = 6.dp).widthIn(max = if (wide) 900.dp else Dp.Infinity), lines = 3,
+                    it, Modifier.padding(top = 6.dp), lines = 3,
                     style = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, lineHeight = 20.sp, color = c.textDim),
                     linkStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = c.accentText),
                 )
@@ -419,9 +497,9 @@ private fun SmallRound(icon: ImageVector, label: String, onClick: () -> Unit, do
     }
 }
 
-/** Staffelwahl als Blatt von unten (wie bisher): Cover, Name, Folgen, offene Folgen; die aktuelle in der Akzentfarbe */
+/** Staffelwahl als Blatt von unten: Name, Folgen, offene Folgen; die aktuelle in der Akzentfarbe */
 @Composable
-fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit, covers: Boolean = false) {
     val c = Rs.colors
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize()) {
@@ -445,13 +523,15 @@ fun SeasonSheet(visible: Boolean, seasons: List<SeasonRef>, current: Int, onPick
                 LazyColumn(contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = bottom + 10.dp)) {
                     itemsIndexed(seasons, key = { _, s -> s.id }) { i, s ->
                         Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onPick(i) }.padding(horizontal = 10.dp, vertical = 8.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).rsPressable { onPick(i) }.padding(horizontal = if (covers) 10.dp else 12.dp, vertical = if (covers) 8.dp else 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.width(40.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(c.surface2)) {
-                                RsImage(s.posterUrl, Modifier.fillMaxSize())
+                            if (covers) {
+                                Box(Modifier.width(40.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(5.dp)).background(c.surface2)) {
+                                    RsImage(s.posterUrl, Modifier.fillMaxSize())
+                                }
+                                Spacer(Modifier.width(12.dp))
                             }
-                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 BasicText(s.name, style = TextStyle(fontFamily = RsFont.family, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (i == current) c.accentText else c.text), maxLines = 1)
                                 val sub = listOfNotNull(s.count?.let { if (it == 1) "1 Folge" else "$it Folgen" }, s.unplayed?.takeIf { it > 0 }?.let { "$it offen" }, if (s.played) "gesehen" else null)

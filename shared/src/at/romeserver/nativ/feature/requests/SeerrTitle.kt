@@ -758,13 +758,12 @@ private fun SeasonChip(s: at.romeserver.nativ.data.SeerrSeason, on: Boolean, onC
 private fun SeasonEpisode(e: at.romeserver.nativ.data.SeerrEpisode, w: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     val c = Rs.colors
     Column(Modifier.width(w).rsPressable(onClick)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(c.surface), contentAlignment = Alignment.Center) {
             RsText(e.nr.toString(), Rs.type.pageTitle, c.textDim.copy(alpha = 0.35f))
             if (e.bild != null) RsImage(e.bild, Modifier.fillMaxSize())
-            e.wert?.let { at.romeserver.nativ.feature.detail.RatingBadge(it.toFloat(), Modifier.align(Alignment.TopEnd).padding(8.dp)) }
         }
-        RsText(e.name.ifBlank { "Folge ${e.nr}" }, Rs.type.cardTitle.copy(fontSize = 16.4.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.9f), Modifier.padding(top = 11.dp), maxLines = 1)
-        RsText(listOfNotNull("Folge ${e.nr}", e.laenge?.let { at.romeserver.nativ.data.dauer(it) }, e.datum?.let(::dayMid)).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 1.dp), maxLines = 1)
+        RsText(if (e.name.isBlank()) "Folge ${e.nr}" else "${e.nr}. ${e.name}", Rs.type.cardTitle.copy(fontSize = 16.4.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), c.text.copy(alpha = 0.9f), Modifier.padding(top = 11.dp), maxLines = 1)
+        RsText(listOfNotNull(e.laenge?.let { at.romeserver.nativ.data.dauer(it) }, e.datum?.let(::dayMid), e.wert?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 1.dp), maxLines = 1)
     }
 }
 
@@ -772,7 +771,7 @@ private fun SeasonEpisode(e: at.romeserver.nativ.data.SeerrEpisode, w: androidx.
 private fun SeasonWait(w: androidx.compose.ui.unit.Dp) {
     val c = Rs.colors
     Column(Modifier.width(w)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface))
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(c.surface))
         Box(Modifier.padding(top = 11.dp).height(21.dp), contentAlignment = Alignment.CenterStart) { Box(Modifier.width(w * 0.6f).height(13.dp).clip(RoundedCornerShape(4.dp)).background(c.surface)) }
         Box(Modifier.padding(top = 1.dp).height(20.dp), contentAlignment = Alignment.CenterStart) { Box(Modifier.width(w * 0.4f).height(10.dp).clip(RoundedCornerShape(4.dp)).background(c.surface)) }
     }

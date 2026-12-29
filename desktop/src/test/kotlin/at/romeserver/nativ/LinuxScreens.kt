@@ -55,7 +55,7 @@ class LinuxScreens : DesktopShots() {
     @Test fun folgenliste() = shot("l04c-folgenliste", w = 2560, h = 1440, scale = 1.25f) {
         withRail {
             androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(top = 30.dp)) {
-                at.romeserver.nativ.feature.detail.SeasonHead(series.seasons[1], many = true, episodes = 6, view = at.romeserver.nativ.feature.detail.EpView.LISTE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {})
+                at.romeserver.nativ.feature.detail.SeasonHead(series.seasons[1], many = true, count = "6 Folgen · 1 gesehen", onPick = {}, onShuffle = {}, onLink = {}, onPlayed = {})
                 (eps + eps).forEachIndexed { i, e -> at.romeserver.nativ.feature.detail.EpisodeListRow(e, false, {}, {}, next = i == 1) }
             }
         }

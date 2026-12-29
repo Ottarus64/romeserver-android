@@ -543,7 +543,7 @@ internal val FINDS = listOf(
     Find("Fehlerbericht senden", SettingsPage.APP, "hilfe protokoll absturz problem"),
 ) + if (at.romeserver.nativ.platform.AppInfo.desktop) listOf(
     Find("Größe der Oberfläche", SettingsPage.LOOK, "zoom kleiner größer prozent"), Find("Fenster und Vollbild", SettingsPage.LOOK, "maximiert f11"), Find("Bildberechnung", SettingsPage.PLAY, "ruckelt grafik"),
-) else listOf(Find("Wischgesten im Player", SettingsPage.PLAY, "helligkeit lautstärke halten tempo schneller"), Find("Widget", SettingsPage.LOOK, "startbildschirm weiter ansehen"))
+) else listOf(Find("Wischgesten im Player", SettingsPage.PLAY, "helligkeit lautstärke halten tempo schneller"), Find("Widget", SettingsPage.LOOK, "startbildschirm weiter ansehen"), Find("Folgen als Liste", SettingsPage.LOOK, "serien staffel ansicht reihe wischen bisher alt"))
 
 /** Treffer: jedes Wort muss vorkommen; steht es im Namen, zuerst */
 internal fun findSettings(q: String): List<Find> {
@@ -1104,6 +1104,16 @@ private fun LookPage(look: LookPrefs, onLook: (LookPrefs) -> Unit, rows: List<St
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 RsText("Widget „Weiter ansehen“", Rs.type.body.copy(fontSize = 17.sp, lineHeight = 23.sp), c.text, Modifier.weight(1f).padding(end = 12.dp))
                 at.romeserver.nativ.feature.requests.SmallButton("Hinzufügen", onClick = onWidget)
+            }
+        }
+    }
+    // am Rechner immer untereinander: dort ist Platz für Bild und Text nebeneinander
+    if (!Rs.layout.wide) {
+        Section("Serien")
+        Card(tight = true) {
+            ValueRow("Folgen", listOf(Opt("wischen", "Zum Wischen", "Große Bilder nebeneinander"), Opt("liste", "Als Liste", "Untereinander, mit Beschreibung"), Opt("alt", "Wie bisher", "Mit Staffelposter, wie bis 3.4")), if (look.epOld) "alt" else if (look.epList) "liste" else "wischen") {
+                // „Wie bisher“ behält, ob dort Reihe oder Liste gewählt war – umschalten geht dort am Staffelkopf
+                onLook(if (it == "alt") look.copy(epOld = true) else look.copy(epOld = false, epList = it == "liste"))
             }
         }
     }

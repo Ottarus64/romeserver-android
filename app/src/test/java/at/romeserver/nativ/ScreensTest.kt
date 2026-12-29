@@ -223,10 +223,6 @@ class ScreensTest {
         DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps), similar = sections[2].cards), "", null, {}, {}, {}, {}, {}, {}, {})
     }
 
-    @Test fun seasonSheet() = shot("22-staffelwahl") {
-        DetailContent(DetailState(detail = series, season = 1, episodes = mapOf("se2" to eps)), "", null, {}, {}, {}, {}, {}, {}, {}, seasonSheet = true)
-    }
-
     @Test fun episodePage() = shot("23-folge", moodOf(0x1E3A5A, 0x2E5A84, 0x0E1620, 0x6A8AA8)) {
         overSeries { EpisodeContent(EpisodeState(detail = episode, all = eps), "", "img://24", {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
     }
@@ -263,16 +259,13 @@ class ScreensTest {
     // Staffelkopf mit Gesehen-Knopf (gesehen = grün) und Zufall nur aus Ungesehenem (Punkt)
     @Test fun seenRepair() = shot("80-staffel-gesehen-zufall") {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Rs.colors.bg).padding(top = 40.dp)) {
-            at.romeserver.nativ.feature.detail.SeasonHead(
+            val two = listOf(
                 at.romeserver.nativ.data.SeasonRef("s1", "Staffel 1", played = true, unplayed = 0, year = 1997, count = 13),
-                many = true, episodes = 13, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
-            )
-            Box(Modifier.padding(top = 24.dp))
-            at.romeserver.nativ.feature.detail.SeasonHead(
                 at.romeserver.nativ.data.SeasonRef("s2", "Staffel 2", unplayed = 18, year = 1998, count = 18),
-                many = true, episodes = 18, view = at.romeserver.nativ.feature.detail.EpView.REIHE, onPick = {}, onView = {}, onShuffle = {}, onLink = {}, onPlayed = {},
-                shuffleUnseen = true, onShuffleMode = {},
             )
+            at.romeserver.nativ.feature.detail.PhoneSeasons(two, 0, null, EpView.REIHE, {}, {}, {}, {}, {}, false, {})
+            Box(Modifier.padding(top = 24.dp))
+            at.romeserver.nativ.feature.detail.PhoneSeasons(two, 1, null, EpView.REIHE, {}, {}, {}, {}, {}, true, {})
         }
     }
 

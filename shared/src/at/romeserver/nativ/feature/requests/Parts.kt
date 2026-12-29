@@ -107,7 +107,7 @@ val LocalScores = androidx.compose.runtime.compositionLocalOf<Map<String, at.rom
 /** dieselbe Zahl wie auf der Seite des Titels: IMDb, sonst TMDB (erst ab ein paar Stimmen aussagekräftig) */
 fun SeerrItem.score(scores: Map<String, at.romeserver.nativ.data.Score>): Double? = scores[art + tmdb]?.w ?: bewertung?.takeIf { it > 0 && stimmen >= 15 }
 
-/** kurz: „★ 7.3“ */
+/** kurz: „★ 7.3“ – nur wo die Wertung zählt (Bestbewertet); unter den übrigen Postern steht bloß das Jahr */
 @Composable
 fun SeerrItem.stars(): String? = score(LocalScores.current)?.let { "★ " + String.format(java.util.Locale.US, "%.1f", it) }
 
@@ -129,7 +129,7 @@ fun SeerrCard(x: SeerrItem, width: Dp, showKind: Boolean = false, note: String? 
         Spacer(Modifier.height(9.dp))
         RsText(x.titel, Rs.type.cardTitle.copy(fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text.copy(alpha = 0.86f), align = TextAlign.Center)
         // Begründung („wie Severance“) statt Jahr – sie sagt mehr, warum die Karte hier steht
-        val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr, x.stars()).joinToString(" · ")
+        val sub = note ?: listOfNotNull(if (showKind) (if (x.art == "serie") "Serie" else "Film") else null, x.jahr).joinToString(" · ")
         if (sub.isNotEmpty()) RsText(sub, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 18.sp), c.textDim, align = TextAlign.Center)
     }
 }
