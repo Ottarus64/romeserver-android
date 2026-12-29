@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
@@ -331,8 +333,8 @@ fun WayContent(
     val list = pageListState()
     val nearEnd by remember { derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > list.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(nearEnd, r.doneOpen, r.done.size) { if (nearEnd && r.doneOpen) onMore() }
-    val side = at.romeserver.nativ.design.readSide() + if (Rs.layout.wide) 0.dp else 15.dp
-    LazyColumn(Modifier.fillMaxSize().wheel(list), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = side, end = side)) {
+    val cols = at.romeserver.nativ.design.readCols()
+    LazyColumn(Modifier.fillMaxSize().wheel(list), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = 15.dp + at.romeserver.nativ.design.readSide(), end = 15.dp + at.romeserver.nativ.design.readEnd())) {
         item(key = "head") {
             Column {
                 PageHead(WAY, state, back) { if (tools.isNotEmpty()) ToolPill(Icons.Rounded.MoreHoriz, null) { menu(CardMenu(WAY, x?.frei?.takeIf { d.me?.admin == true }?.let { "${sizeText(it)} frei auf dem Server" }, null, tools)) } }
@@ -349,31 +351,42 @@ fun WayContent(
             else item(key = "empty") { EmptyNote(icon = Icons.Rounded.CloudDone, title = "Gerade ist nichts unterwegs", text = "Was du anfragst, siehst du hier, bis es da ist.") }
             return@LazyColumn
         }
-        fun rows(p: WayPart, l: List<WayItem>) = itemsIndexed(l, key = { _, i -> i.key }) { i, w ->
-            WayRow(w, first = i == 0, last = i == l.lastIndex, busy = busy(w), mine = w.req?.eigen != false,
-                onMenu = { menu(wayMenu(w, r.manage, steer, menu, onOpen, onRequest, onDownload, onLink)) }, onRequest = onRequest) { if (w.tmdb != null || w.req != null) onOpen(w) else menu(wayMenu(w, r.manage, steer, menu, onOpen, onRequest, onDownload, onLink)) }
+        val row: @Composable (WayItem, Boolean, Boolean) -> Unit = { w, first, last ->
+            val more = { menu(wayMenu(w, r.manage, steer, menu, onOpen, onRequest, onDownload, onLink)) }
+            WayRow(w, first, last, busy = busy(w), onMenu = more, onRequest = onRequest) { if (w.tmdb != null || w.req != null) onOpen(w) else more() }
+        }
+        // schmal: ein Abschnitt ist ein Block aus Zeilen; breit: Karten zu zweit, sonst stünden Titel und Knopf weit auseinander
+        fun rows(l: List<WayItem>) {
+            if (cols == 1) itemsIndexed(l, key = { _, i -> i.key }) { i, w -> row(w, i == 0, i == l.lastIndex) }
+            else items(l.chunked(cols), key = { it.first().key }) { pair ->
+                Row(Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { w -> Box(Modifier.weight(1f)) { row(w, true, true) } }
+                    repeat(cols - pair.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
         listOf(WayPart.NEED, WayPart.LOAD, WayPart.SOON).forEach { p ->
             val l = parts[p] ?: return@forEach
             item(key = "k$p") { WayHeader(p.label, null, null) {} }
-            rows(p, l)
+            rows(l)
         }
         parts[WayPart.DONE]?.let { l ->
             item(key = "kdone") { WayHeader(WayPart.DONE.label, null, r.doneOpen, onDone) }
-            if (r.doneOpen) rows(WayPart.DONE, l)
+            if (r.doneOpen) rows(l)
         }
         if (items.none { it.part != WayPart.DONE }) item(key = "ruhe") { RsText("Gerade ist nichts unterwegs. Was du anfragst, siehst du hier, bis es da ist.", Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, Modifier.padding(top = 18.dp, start = 4.dp), maxLines = 3) }
     }
+    at.romeserver.nativ.design.StatusFade()
 }
 
 @Composable
 private fun WayHeader(title: String, count: Int?, open: Boolean?, onClick: () -> Unit) {
     val c = Rs.colors
     Row(
-        Modifier.padding(top = 26.dp, bottom = 6.dp).fillMaxWidth().then(if (open != null) Modifier.clip(RoundedCornerShape(10.dp)).rsPressable(onClick) else Modifier).padding(horizontal = 4.dp, vertical = 6.dp),
+        Modifier.padding(top = 26.dp, bottom = 6.dp).fillMaxWidth().then(if (open != null) Modifier.clip(RoundedCornerShape(10.dp)).rsPressable(onClick) else Modifier).padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RsText(title, Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+        RsText(title, Rs.type.groupTitle, c.text)
         if (count != null) RsText("$count", Rs.type.body, c.textDim, Modifier.padding(start = 8.dp))
         if (open != null) {
             val rot by animateFloatAsState(if (open) 180f else 0f, tween(220), label = "pfeil")
@@ -384,7 +397,7 @@ private fun WayHeader(title: String, count: Int?, open: Boolean?, onClick: () ->
 
 /** eine Zeile: Poster, Titel, ein Satz; beim Laden ein dünner Balken. Die Zeilen eines Abschnitts sind ein Block */
 @Composable
-private fun WayRow(w: WayItem, first: Boolean, last: Boolean, busy: Boolean, mine: Boolean, onMenu: () -> Unit, onRequest: (Int, String) -> Unit, onClick: () -> Unit) {
+private fun WayRow(w: WayItem, first: Boolean, last: Boolean, busy: Boolean, onMenu: () -> Unit, onRequest: (Int, String) -> Unit, onClick: () -> Unit) {
     val c = Rs.colors
     val wide = Rs.layout.wide
     val warm = LocalSeerrWarm.current
@@ -405,7 +418,7 @@ private fun WayRow(w: WayItem, first: Boolean, last: Boolean, busy: Boolean, min
             Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
                 RsText(listOfNotNull(w.title, w.sub).joinToString(" · "), Rs.type.cardTitle.copy(fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 1)
                 val col = when (w.tone) { WayTone.WARN -> Status.warn; WayTone.BAD -> Status.bad; else -> c.textDim }
-                RsText(w.text, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), col, Modifier.padding(top = 1.dp), maxLines = 2)
+                RsText(w.text, Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), col, Modifier.padding(top = 1.dp), maxLines = if (wide) 1 else 2)
                 if (w.progress != null) {
                     val f by animateFloatAsState(w.progress.coerceIn(0f, 1f), tween(600), label = "fortschritt")
                     Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f))) { Box(Modifier.fillMaxWidth(f).height(4.dp).clip(CircleShape).background(c.accentFill)) }

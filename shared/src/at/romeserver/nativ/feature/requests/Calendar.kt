@@ -26,7 +26,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.runtime.Composable
@@ -182,33 +186,15 @@ private val MONTH_ONLY = DateTimeFormatter.ofPattern("LLLL", java.util.Locale.GE
 private val SHORT = DateTimeFormatter.ofPattern("EEE, d. MMM", java.util.Locale.GERMAN)
 private val MONTH = DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.GERMAN)
 
-/**
- * Monatsansicht über der Liste: Tage mit Terminen tragen einen Punkt, heute ist umrandet. Immer sechs Zeilen hoch,
- * damit beim Blättern nichts springt; Tage ohne Termin sind ruhig und nicht antippbar.
- */
+/** Monat zum Aufklappen: Tage mit Terminen tragen einen Punkt, immer sechs Zeilen, damit beim Blättern nichts springt */
 @Composable
-fun MonthGrid(
-    month: java.time.YearMonth, marked: Set<LocalDate>, today: LocalDate, modifier: Modifier = Modifier,
-    canPrev: Boolean = true, onPrev: () -> Unit = {}, onNext: () -> Unit = {}, onDay: (LocalDate) -> Unit = {},
-) {
+fun MonthGrid(month: java.time.YearMonth, marked: Set<LocalDate>, today: LocalDate, modifier: Modifier = Modifier, onDay: (LocalDate) -> Unit = {}) {
     val c = Rs.colors
-    Column(modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).padding(horizontal = 10.dp, vertical = 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RsText(month.format(MONTH).replaceFirstChar { it.uppercase() }, Rs.type.button.copy(fontSize = 17.sp), c.text, Modifier.weight(1f))
-            Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).then(if (canPrev) Modifier.rsPressable(onPrev) else Modifier), contentAlignment = Alignment.Center) {
-                androidx.compose.material.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "Voriger Monat", tint = if (canPrev) c.accentText else c.textDim.copy(alpha = 0.35f))
-            }
-            Box(Modifier.size(34.dp).clip(androidx.compose.foundation.shape.CircleShape).rsPressable(onNext), contentAlignment = Alignment.Center) {
-                androidx.compose.material.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Nächster Monat", tint = c.accentText)
-            }
-        }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).padding(horizontal = 10.dp, vertical = 12.dp)) {
         Row(Modifier.fillMaxWidth()) {
-            listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So").forEach {
-                RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), c.textDim, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center)
-            }
+            WEEK.forEach { RsText(it, Rs.type.cardSub.copy(fontSize = 12.sp), c.textDim, Modifier.weight(1f), align = androidx.compose.ui.text.style.TextAlign.Center) }
         }
-        val first = month.atDay(1)
-        val lead = first.dayOfWeek.value - 1
+        val lead = month.atDay(1).dayOfWeek.value - 1
         for (row in 0 until 6) {
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                 for (col in 0 until 7) {
@@ -219,16 +205,14 @@ fun MonthGrid(
                         if (d != null) {
                             val isToday = d == today
                             Box(
-                                Modifier.size(36.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                    .then(if (isToday) Modifier.background(c.accent.copy(alpha = 0.22f)) else Modifier)
-                                    .then(if (has) Modifier.rsPressable { onDay(d) } else Modifier),
+                                Modifier.size(36.dp).clip(CircleShape).then(if (isToday) Modifier.background(c.accentFill) else Modifier).then(if (has) Modifier.rsPressable { onDay(d) } else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 RsText(
-                                    "$n", Rs.type.body.copy(fontSize = 15.sp, fontWeight = if (has || isToday) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal),
-                                    when { isToday -> c.accentText; has -> c.text; d.isBefore(today) -> c.textDim.copy(alpha = 0.4f); else -> c.textDim },
+                                    "$n", Rs.type.body.copy(fontSize = 15.sp, fontWeight = if (has || isToday) FontWeight.SemiBold else FontWeight.Normal),
+                                    when { isToday -> c.onAccent; has -> c.text; d.isBefore(today) -> c.textDim.copy(alpha = 0.4f); else -> c.textDim },
                                 )
-                                if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.accentFill))
+                                if (has) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).size(5.dp).clip(CircleShape).background(if (isToday) c.onAccent else c.accentFill))
                             }
                         }
                     }
@@ -238,6 +222,54 @@ fun MonthGrid(
     }
 }
 
+private val WEEK = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+/** die nächsten Tage nebeneinander, ab heute zum Weiterwischen; Tage mit Terminen tragen einen Punkt und springen dorthin */
+@Composable
+private fun DayStrip(state: androidx.compose.foundation.lazy.LazyListState, days: Int, marked: Set<LocalDate>, today: LocalDate, side: androidx.compose.ui.unit.Dp, onDay: (LocalDate) -> Unit) {
+    val c = Rs.colors
+    val wide = Rs.layout.wide
+    val gap = if (wide) 10.dp else 7.dp
+    at.romeserver.nativ.design.HoverRow(state) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val inner = maxWidth - side * 2
+            // am Handy genau eine Woche, am Rechner so viele Tage, wie bequem nebeneinander passen
+            val w = at.romeserver.nativ.design.colDp(inner, gap, if (wide) ((inner + gap) / (68.dp + gap)).toInt().coerceAtLeast(7) else 7)
+            androidx.compose.foundation.lazy.LazyRow(state = state, contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                items(days, key = { it }) { i ->
+                    val d = today.plusDays(i.toLong())
+                    val on = i == 0
+                    val has = d in marked
+                    Column(
+                        Modifier.width(w).clip(RoundedCornerShape(16.dp)).background(if (on) c.accentFill else c.surface).then(if (has) Modifier.rsPressable { onDay(d) } else Modifier).padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        RsText(WEEK[d.dayOfWeek.value - 1], Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), if (on) c.onAccent.copy(alpha = 0.85f) else c.textDim)
+                        RsText("${d.dayOfMonth}", Rs.type.body.copy(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold), if (on) c.onAccent else if (has) c.text else c.textDim)
+                        Box(Modifier.padding(top = 4.dp).size(5.dp).clip(CircleShape).background(if (!has) androidx.compose.ui.graphics.Color.Transparent else if (on) c.onAccent else c.accentFill))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tage auf Zeilen verteilt (Rechner): kleine Tage teilen sich eine Zeile, damit rechts nichts leer bleibt; ein Tag, der
+ * nicht mehr passt, beginnt eine neue, und einer mit mehr Terminen als Spalten läuft über mehrere.
+ */
+internal fun calRows(days: Map<LocalDate, List<CalEntry>>, cols: Int): List<List<Pair<LocalDate, List<CalEntry>>>> {
+    val out = ArrayList<ArrayList<Pair<LocalDate, List<CalEntry>>>>()
+    var left = 0
+    days.forEach { (d, l) ->
+        l.chunked(cols).forEach { part ->
+            if (part.size > left) { out.add(ArrayList()); left = cols }
+            out.last().add(d to part); left -= part.size
+        }
+    }
+    return out
+}
+
 fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()): String = when (d) {
     today -> "Heute"
     today.plusDays(1) -> "Morgen"
@@ -245,83 +277,96 @@ fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()): String = when (d
 }
 
 @Composable
-fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (CalEntry) -> Unit, back: () -> Unit, today: LocalDate = LocalDate.now(), onItem: (at.romeserver.nativ.data.SeerrItem) -> Unit = {}) {
+fun CalendarContent(st: CalendarState, onFilter: (String) -> Unit, onEntry: (CalEntry) -> Unit, back: () -> Unit, today: LocalDate = LocalDate.now(), onItem: (at.romeserver.nativ.data.SeerrItem) -> Unit = {}, startMonth: Boolean = false) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val shown = remember(st.entries, st.filter) { calView(st.entries, st.filter) }
-    val days = shown.groupBy { it.date }
-    // Platz jedes Tages in der Liste (Kopf = 0) – ein Tipp auf einen Tag im Monat springt dorthin
+    val days = remember(shown) { shown.groupBy { it.date } }
     val wide = Rs.layout.wide
-    val full = at.romeserver.nativ.platform.screenDp().width - Rs.layout.rail
-    val cols = if (wide && full > 1300.dp) 2 else 1
-    val at = remember(days, cols) { var i = 1; days.mapValues { (_, l) -> i.also { i += 1 + (l.size + cols - 1) / cols } } }
-    val list = androidx.compose.foundation.lazy.rememberLazyListState()
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var month by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
+    val side = Rs.layout.pad
     val filters: @Composable (Modifier) -> Unit = { m ->
         Row(m.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CAL_VIEWS.forEach { (k, l) -> Chip(l, st.filter == k) { onFilter(k) } }
-        }
-    }
-    val grid: @Composable (Modifier) -> Unit = { m ->
-        MonthGrid(
-            month, days.keys, today, m,
-            canPrev = month > java.time.YearMonth.from(today),
-            onPrev = { month = month.minusMonths(1) }, onNext = { month = month.plusMonths(1) },
-            onDay = { d -> at[d]?.let { i -> scope.launch { list.animateScrollToItem(i) } } },
-        )
-    }
-    fun androidx.compose.foundation.lazy.LazyListScope.entries() {
-        if (st.loading) items(5, key = { "sk$it" }) { Box(Modifier.padding(horizontal = 15.dp, vertical = 8.dp).fillMaxWidth().height(76.dp).clip(RsShapes.card).background(c.surface)) }
-        else if (shown.isEmpty()) item(key = "empty") {
-            EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.")
-        }
-        days.forEach { (d, l) ->
-            item(key = "d$d") {
-                RsText(dayLabel(d, today), Rs.type.sectionTitle.copy(fontSize = 19.sp), if (d == today) c.accentText else c.text, Modifier.padding(start = 15.dp, end = 15.dp, top = 22.dp, bottom = 6.dp))
-            }
-            items(l.chunked(cols), key = { it.first().id }) { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { e -> Box(Modifier.weight(1f)) { EntryRow(e) { onEntry(e) } } }
-                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
         }
     }
     if (st.filter == "kino" || st.filter == "neu") {
         ReleaseWall(shown, st.loading, today, filters, onItem, back)
         return
     }
-    // breit: links der Monat (bleibt stehen), rechts die Termine zum Scrollen
-    if (wide) {
-        val pad = Rs.layout.pad
-        Column(Modifier.fillMaxSize().padding(top = top + 16.dp)) {
-            Column(Modifier.padding(horizontal = pad)) { PageHead("Kalender", null, back); filters(Modifier.padding(top = 16.dp)) }
-            Row(Modifier.padding(top = 18.dp).fillMaxSize()) {
-                Column(Modifier.padding(start = pad).width(if (full > 1300.dp) 480.dp else 380.dp)) {
-                    grid(Modifier.padding(top = 4.dp))
-                }
-                LazyColumn(Modifier.weight(1f).fillMaxSize(), state = list, contentPadding = PaddingValues(start = 25.dp, end = pad - 15.dp, bottom = bottom + 24.dp)) {
-                    // Platzhalter statt des Kopfs, damit die Zählung der Tage dieselbe bleibt
-                    item(key = "head") { Spacer(Modifier.height(1.dp)) }
-                    entries()
-                }
-            }
-        }
-        return
+    val cols = if (wide) at.romeserver.nativ.design.gridCols(Rs.layout.inner) else 1
+    val rows = remember(days, cols, wide) { if (wide) calRows(days, cols) else emptyList() }
+    // Platz jedes Tages in der Liste (Kopf = 0) – ein Tipp auf einen Tag springt dorthin
+    val place = remember(days, rows) {
+        if (wide) HashMap<LocalDate, Int>().apply { rows.forEachIndexed { i, r -> r.forEach { (d, _) -> putIfAbsent(d, i + 1) } } }
+        else { var i = 1; days.mapValues { (_, l) -> i.also { i += 1 + l.size } } }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
+    val list = at.romeserver.nativ.design.pageListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val jump: (LocalDate) -> Unit = { d -> place[d]?.let { i -> scope.launch { list.animateScrollToItem(i) } } }
+    var month by remember { androidx.compose.runtime.mutableStateOf(java.time.YearMonth.from(today)) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(startMonth) }
+    val strip = at.romeserver.nativ.design.rowListState()
+    // bis zum letzten Termin, mindestens vier Wochen
+    val span = remember(days) { ((days.keys.maxOrNull()?.toEpochDay() ?: 0L) - today.toEpochDay() + 1).toInt().coerceIn(28, 120) }
+    val stripMonth by remember { androidx.compose.runtime.derivedStateOf { java.time.YearMonth.from(today.plusDays(strip.firstVisibleItemIndex.toLong())) } }
+
+    LazyColumn(Modifier.fillMaxSize().wheel(list), state = list, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 24.dp)) {
         item(key = "head") {
-            Column(Modifier.padding(horizontal = 15.dp)) {
-                PageHead("Kalender", null, back)
-                filters(Modifier.padding(top = 16.dp, bottom = 6.dp))
-                grid(Modifier.padding(top = 12.dp, bottom = 4.dp))
+            Column {
+                Column(Modifier.padding(horizontal = side)) { PageHead("Kalender", null, back); filters(Modifier.padding(top = 16.dp)) }
+                Row(Modifier.fillMaxWidth().padding(start = side, end = side - 8.dp, top = 18.dp, bottom = 8.dp).height(38.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val m = if (open) month else stripMonth
+                    RsText(m.format(if (m.year == today.year) MONTH_ONLY else MONTH).replaceFirstChar { it.uppercase() }, Rs.type.groupTitle, c.text, Modifier.weight(1f))
+                    if (open) {
+                        val canPrev = month > java.time.YearMonth.from(today)
+                        MonthArrow(true, canPrev) { month = month.minusMonths(1) }
+                        MonthArrow(false, true) { month = month.plusMonths(1) }
+                    }
+                    RsText(if (open) "Zuklappen" else "Monat zeigen", Rs.type.button.copy(fontSize = 14.5.sp), c.accentText, Modifier.clip(RoundedCornerShape(10.dp)).rsPressable { if (!open) month = stripMonth; open = !open }.padding(horizontal = 8.dp, vertical = 7.dp))
+                }
+                androidx.compose.animation.AnimatedContent(open, label = "monat", transitionSpec = {
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, delayMillis = 80)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(100)) using
+                        androidx.compose.animation.SizeTransform(clip = true) { _, _ -> androidx.compose.animation.core.tween(260, easing = at.romeserver.nativ.design.RsMotion.standard) }
+                }) { o ->
+                    if (o) MonthGrid(month, days.keys, today, Modifier.padding(horizontal = side).then(if (wide) Modifier.widthIn(max = 520.dp) else Modifier), jump)
+                    else DayStrip(strip, span, days.keys, today, side, jump)
+                }
             }
         }
-        entries()
+        if (st.loading && shown.isEmpty()) items(5, key = { "sk$it" }) { Box(Modifier.padding(horizontal = side, vertical = 8.dp).padding(top = if (it == 0) 16.dp else 0.dp).fillMaxWidth().height(76.dp).clip(RsShapes.card).background(c.surface)) }
+        else if (shown.isEmpty()) item(key = "empty") { EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.") }
+        if (wide) items(rows, key = { r -> r.first().second.first().id }) { r ->
+            val gap = at.romeserver.nativ.design.gridGap(12.dp)
+            val w = at.romeserver.nativ.design.colDp(Rs.layout.inner, gap, cols)
+            Row(Modifier.padding(start = side, end = side, top = 28.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                r.forEach { (d, l) ->
+                    Column {
+                        // läuft ein Tag über mehrere Zeilen, steht er nur einmal da
+                        RsText(if (place[d] == rows.indexOf(r) + 1) shortDay(d, today) else "", Rs.type.groupTitle, c.text, Modifier.padding(bottom = 11.dp), maxLines = 1)
+                        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                            l.forEach { e -> PosterMark(e.title, e.sub, e.poster ?: e.imageUrl, w, status = e.status, mark = null, dim = false) { onEntry(e) } }
+                        }
+                    }
+                }
+            }
+        } else days.forEach { (d, l) ->
+            item(key = "d$d") { RsText(dayLabel(d, today), Rs.type.groupTitle, c.text, Modifier.padding(start = side, end = side, top = 24.dp, bottom = 6.dp)) }
+            items(l.size, key = { l[it].id }) { i -> if (i == 0 && d == today) TodayCard(l[i], side) { onEntry(l[i]) } else EntryRow(l[i], side) { onEntry(l[i]) } }
+        }
+    }
+    at.romeserver.nativ.design.StatusFade()
+}
+
+@Composable
+private fun MonthArrow(left: Boolean, on: Boolean, onClick: () -> Unit) {
+    val c = Rs.colors
+    Box(Modifier.size(36.dp).clip(CircleShape).then(if (on) Modifier.rsPressable(onClick) else Modifier), contentAlignment = Alignment.Center) {
+        androidx.compose.material.Icon(if (left) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight, if (left) "Voriger Monat" else "Nächster Monat", tint = if (on) c.accentText else c.textDim.copy(alpha = 0.35f))
     }
 }
+
+private fun shortDay(d: LocalDate, today: LocalDate): String = when (d) { today -> "Heute"; today.plusDays(1) -> "Morgen"; else -> d.format(SHORT) }
 
 /** alles, was kommt, als Poster nach Monaten; unter jedem Titel der Tag */
 @Composable
@@ -341,7 +386,7 @@ private fun ReleaseWall(l: List<CalEntry>, loading: Boolean, today: LocalDate, f
         if (loading && l.isEmpty()) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(Rs.colors.surface)) }
         else if (l.isEmpty()) item(key = "empty", span = full) { EmptyNote(icon = Icons.Rounded.EventBusy, title = "Gerade nichts angekündigt", text = "Keine Termine.") }
         months.forEach { (m, xs) ->
-            item(key = "m$m", span = full) { RsText(m.format(if (m.year == today.year) MONTH_ONLY else MONTH), Rs.type.sectionTitle.copy(fontSize = 21.sp), Rs.colors.text, Modifier.padding(top = 10.dp)) }
+            item(key = "m$m", span = full) { RsText(m.format(if (m.year == today.year) MONTH_ONLY else MONTH), Rs.type.groupTitle, Rs.colors.text, Modifier.padding(top = 10.dp)) }
             items(xs.size, key = { xs[it].id }) { i ->
                 val e = xs[i]
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) { SeerrCard(e.item!!, maxWidth, note = when (e.date) { today -> "Heute"; today.plusDays(1) -> "Morgen"; else -> e.date.format(SHORT) }) { onItem(e.item) } }
@@ -350,19 +395,31 @@ private fun ReleaseWall(l: List<CalEntry>, loading: Boolean, today: LocalDate, f
     }
 }
 
-/** ein Termin: Bild, Titel, was es ist */
+/** was heute kommt, groß mit Bild */
 @Composable
-private fun EntryRow(e: CalEntry, onClick: () -> Unit) {
-    val c = Rs.colors
-    Row(Modifier.fillMaxWidth().rsPressable(onClick).padding(horizontal = 15.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(if (Rs.layout.wide) 168.dp else 118.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surface)) {
-            RsImage(e.imageUrl, Modifier.fillMaxSize())
+private fun TodayCard(e: CalEntry, side: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val white = androidx.compose.ui.graphics.Color.White
+    Box(Modifier.padding(horizontal = side, vertical = 6.dp).fillMaxWidth().aspectRatio(2f).clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface).rsPressable(onClick)) {
+        RsImage(e.imageUrl ?: e.poster, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.35f to androidx.compose.ui.graphics.Color.Transparent, 1f to androidx.compose.ui.graphics.Color(0xE60D0E10))))
+        Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            RsText(e.title, Rs.type.groupTitle, white, maxLines = 1)
+            if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 19.sp), white.copy(alpha = 0.8f), Modifier.padding(top = 1.dp), maxLines = 1)
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            RsText(e.title, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
-            if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 17.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 2)
-            if (e.kind != Kind.EPISODE && e.status.isNotEmpty()) StatusPill(e.status, Modifier.padding(top = 6.dp))
+    }
+}
+
+/** ein Termin: Poster, Titel, was es ist */
+@Composable
+private fun EntryRow(e: CalEntry, side: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val c = Rs.colors
+    Row(Modifier.fillMaxWidth().rsPressable(onClick).padding(horizontal = side, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(52.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).background(c.surface)) { RsImage(e.poster ?: e.imageUrl, Modifier.fillMaxSize()) }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            RsText(e.title, Rs.type.body.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), c.text, maxLines = 2)
+            if (e.sub.isNotBlank()) RsText(e.sub, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 1.dp), maxLines = 2)
+            // dass es „demnächst“ kommt, sagt schon der Kalender
+            if (e.kind != Kind.EPISODE && e.status.isNotEmpty() && e.status != "demnaechst") StatusPill(e.status, Modifier.padding(top = 6.dp))
         }
     }
 }

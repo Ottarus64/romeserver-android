@@ -248,7 +248,7 @@ private fun CreateLibDialog(
     val ready = name.isNotBlank() && paths.isNotEmpty()
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(24.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText("Neue Bibliothek", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText("Neue Bibliothek", Rs.type.groupTitle, c.text)
             Box(Modifier.padding(top = 14.dp)) { Field(name, onName, "Name (z. B. Filme)") }
             RsText("Art", Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 14.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,7 +287,7 @@ private fun FolderPicker(f: FolderListing?, err: String?, busy: Boolean, onBrows
                     Spacer(Modifier.width(10.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    RsText("Ordner wählen", Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text)
+                    RsText("Ordner wählen", Rs.type.groupTitle, c.text)
                     RsText(f?.path ?: "Laufwerke am Server", Rs.type.cardSub.copy(fontSize = 13.sp, fontFamily = FontFamily.Monospace), c.textDim, maxLines = 1)
                 }
             }

@@ -924,7 +924,7 @@ fun ColumnScope.RequestSheetBody(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     RsText(if (r.art == "serie") "Serie anfragen" else "Film anfragen", Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText)
-                    RsText(d.titel, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp), c.text, maxLines = 2)
+                    RsText(d.titel, Rs.type.groupTitle, c.text, maxLines = 2)
                     d.jahr?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
                 }
             }
@@ -932,7 +932,7 @@ fun ColumnScope.RequestSheetBody(
             d.staffeln?.takeIf { it.isNotEmpty() }?.let { ss ->
                 val free = ss.filter { (if (ui.k4) it.st4k else it.st).isEmpty() }
                 Row(Modifier.padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RsText("Staffeln", Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text, Modifier.weight(1f))
+                    RsText("Staffeln", Rs.type.groupTitle, c.text, Modifier.weight(1f))
                     if (free.size > 1 && ui.done == null) {
                         val all = ui.sel.containsAll(free.map { it.nr })
                         RsText(if (all) "Keine" else "Alle", Rs.type.button, c.accentText, Modifier.clip(RoundedCornerShape(8.dp)).rsPressable(onToggleAll).padding(horizontal = 8.dp, vertical = 4.dp))
@@ -1008,7 +1008,7 @@ fun ColumnScope.SeasonSheetBody(s: SeasonUi, scroll: androidx.compose.foundation
             Box(Modifier.width(if (wide) 84.dp else 54.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(c.surface)) { RsImage(info?.poster ?: s.poster, Modifier.fillMaxSize()) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                RsText(info?.name?.ifBlank { null } ?: s.name, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 24.sp), c.text, maxLines = 2)
+                RsText(info?.name?.ifBlank { null } ?: s.name, Rs.type.groupTitle, c.text, maxLines = 2)
                 info?.let { RsText("${it.folgen.size} Folgen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }
             }
         }
@@ -1071,7 +1071,7 @@ fun ConfirmDialog(title: String, text: String, ok: String, danger: Boolean, onDi
     val c = Rs.colors
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText(title, Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText(title, Rs.type.groupTitle, c.text)
             RsText(text, Rs.type.body.copy(fontSize = 14.5.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 8.dp), maxLines = 5)
             Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 SmallButton("Abbrechen", onClick = onDismiss)

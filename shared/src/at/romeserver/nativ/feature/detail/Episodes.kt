@@ -166,7 +166,7 @@ private fun EpisodeImage(e: EpisodeCard, radius: Dp, playSize: Dp, onPlay: () ->
             }
         }
         if (e.played) {
-            Box(Modifier.align(Alignment.TopStart).padding(7.dp).size(21.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Check, "Gesehen", tint = Color.White, modifier = Modifier.size(15.dp))
             }
         }
@@ -334,14 +334,13 @@ fun SeasonHead(
             RsImage(season.posterUrl, Modifier.fillMaxSize())
             val open = season.unplayed
             when {
-                season.played || open == 0 -> Box(Modifier.align(Alignment.TopStart).padding(5.dp).size(26.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Check, "Gesehen", tint = Color.White, modifier = Modifier.size(17.dp))
+                season.played || open == 0 -> Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp).clip(CircleShape).background(Played), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, "Gesehen", tint = Color.White, modifier = Modifier.size(15.dp))
                 }
                 open != null -> Box(
-                    Modifier.align(Alignment.TopStart).padding(top = 3.dp, start = 5.dp).heightIn(min = 28.dp).shadow(4.dp, CircleShape).clip(CircleShape)
-                        .background(c.accentFill).padding(horizontal = 8.dp),
+                    Modifier.align(Alignment.TopStart).padding(6.dp).height(22.dp).clip(CircleShape).background(c.accentFill).padding(horizontal = 7.dp),
                     contentAlignment = Alignment.Center,
-                ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Rs.colors.onAccent)) }
+                ) { BasicText("$open", style = TextStyle(fontFamily = RsFont.family, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Rs.colors.onAccent)) }
             }
         }
         Spacer(Modifier.width(if (wide) 28.dp else 15.dp))

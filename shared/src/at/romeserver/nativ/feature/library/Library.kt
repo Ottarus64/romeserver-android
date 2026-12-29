@@ -145,7 +145,7 @@ fun LibraryContent(title: String, st: LibraryState, onSort: (String) -> Unit, on
         if (st.loading) items(12, key = { "sk$it" }) { Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) }
         else if (shown.isEmpty() && st.items.isNotEmpty()) item(key = "leer", span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                RsText("Nichts dabei", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+                RsText("Nichts dabei", Rs.type.groupTitle, c.text)
                 RsText("Filter zurücksetzen", Rs.type.button, c.accentText, Modifier.padding(top = 6.dp).clip(RsShapes.small).rsPressable { unseen = false; genre = null }.padding(8.dp))
             }
         } else items(shown, key = { it.id }) { card -> BoxWithConstraints(Modifier.fillMaxWidth()) { PosterCard(card, maxWidth) { onCard(card) } } }

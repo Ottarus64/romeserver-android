@@ -108,16 +108,17 @@ private fun category(c: String) = when (c.lowercase()) {
 @Composable
 fun AdminTasksContent(st: TasksState, back: () -> Unit, retry: () -> Unit = {}, onStart: (TaskUi) -> Unit = {}, onStop: (TaskUi) -> Unit = {}, onPlan: (TaskUi, String) -> Unit = { _, _ -> }) {
     val running = st.tasks?.count { it.running } ?: 0
+    val cols = at.romeserver.nativ.design.readCols()
     AdminPage("Aufgaben", if (st.tasks == null) null else if (running == 0) "Gerade läuft nichts" else if (running == 1) "1 Aufgabe läuft" else "$running Aufgaben laufen", back) {
         if (!loadingOr(st.err, st.tasks != null, retry, 6)) return@AdminPage
         // laufende zuerst, dann die Gruppen
         val groups = st.tasks!!.groupBy { category(it.category) }.toSortedMap(compareBy<String> { g -> st.tasks.none { it.running && category(it.category) == g } }.thenBy { it })
-        groups.forEach { (g, list) ->
-            item(key = "g:$g") {
+        sections(cols, *groups.map { (g, list) ->
+            "g:$g" to @Composable {
                 Label(g)
                 Panel { list.sortedWith(compareByDescending<TaskUi> { it.running }.thenBy { it.name }).forEachIndexed { i, t -> TaskRow(t, i == list.lastIndex, onStart, onStop) { onPlan(t, it) } } }
             }
-        }
+        }.toTypedArray())
     }
 }
 

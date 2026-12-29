@@ -215,7 +215,7 @@ fun PersonContent(
             Column {
                 // nach Jahrzehnten; nach Bekanntheit geordnet ergäbe das keinen Sinn
                 if (f.sort != WorkSort.BEKANNT && (i == 0 || Works.decade(works[i - 1]) != Works.decade(w)))
-                    RsText(Works.decade(w), Rs.type.sectionTitle.copy(fontSize = 19.sp, lineHeight = 24.sp), c.text, Modifier.padding(top = if (i == 0) 16.dp else 24.dp, bottom = 6.dp))
+                    RsText(Works.decade(w), Rs.type.groupTitle, c.text, Modifier.padding(top = if (i == 0) 16.dp else 24.dp, bottom = 6.dp))
                 WorkRow(w, f, onCard, onSeerr, onPlay)
             }
         }
@@ -223,8 +223,7 @@ fun PersonContent(
             RsText(if (st.works.isEmpty()) "Zu dieser Person gibt es keine Titel." else "Nichts in dieser Auswahl.", Rs.type.body, c.textDim, Modifier.padding(top = 24.dp).height(40.dp))
         }
     }
-    // unter der Uhrzeit: die Liste läuft weich aus statt durch sie hindurch
-    if (top > 0.dp) Box(Modifier.fillMaxWidth().height(top + 14.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to c.bg, 1f to c.bg.copy(alpha = 0f))))
+    at.romeserver.nativ.design.StatusFade()
 }
 
 /** Handy: Reihe zum Wischen bis an den Rand; am Rechner so viele, wie nebeneinander passen */
@@ -253,10 +252,7 @@ private fun WorkPoster(w: Work, width: Dp, sub: String, onPlay: ((MediaCard) -> 
         else if (w.item != null) SeerrCard(w.item, width, note = sub) { onSeerr(w.item) }
         val play = onPlay != null && w.card != null
         if (play || w.card == null && w.item?.status.isNullOrEmpty()) Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f), contentAlignment = Alignment.BottomEnd) {
-            Box(
-                Modifier.padding(8.dp).size(34.dp).clip(CircleShape).background(Color(0xD9202125)).rsPressable { if (play) onPlay!!(w.card!!) else w.item?.let(onSeerr) },
-                contentAlignment = Alignment.Center,
-            ) { Icon(if (play) Icons.Rounded.PlayArrow else Icons.Rounded.Add, if (play) "Abspielen" else "Anfragen", tint = Color.White, modifier = Modifier.size(if (play) 21.dp else 19.dp)) }
+            at.romeserver.nativ.design.ImageBadge(if (play) Icons.Rounded.PlayArrow else Icons.Rounded.Add, if (play) "Abspielen" else "Anfragen", Modifier.padding(8.dp)) { if (play) onPlay!!(w.card!!) else w.item?.let(onSeerr) }
         }
     }
 }
@@ -278,15 +274,11 @@ private fun WorkRow(w: Work, f: WorkFilter, onCard: (MediaCard) -> Unit, onSeerr
             if (sub.isNotEmpty()) RsText(sub, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 2.dp), maxLines = 1)
         }
         val status = w.item?.status.orEmpty()
-        if (w.card != null) Round(Icons.Rounded.PlayArrow, "Abspielen", c.accentText, 24.dp) { onPlay(w.card) }
+        if (w.card != null) at.romeserver.nativ.design.RowButton(Icons.Rounded.PlayArrow, "Abspielen", c.accentText) { onPlay(w.card) }
         else if (status.isNotEmpty()) at.romeserver.nativ.feature.requests.StatusPill(status)
-        else Round(Icons.Rounded.Add, "Anfragen", c.text, 21.dp) { w.item?.let(onSeerr) }
+        else at.romeserver.nativ.design.RowButton(Icons.Rounded.Add, "Anfragen") { w.item?.let(onSeerr) }
     }
 }
-
-@Composable
-private fun Round(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color, size: Dp, onClick: () -> Unit) =
-    Box(Modifier.size(42.dp).clip(CircleShape).background(Rs.colors.surface).rsPressable(onClick), contentAlignment = Alignment.Center) { Icon(icon, label, tint = tint, modifier = Modifier.size(size)) }
 
 private val FilterSaver = androidx.compose.runtime.saveable.listSaver<WorkFilter?, Any?>(
     { if (it == null) emptyList() else listOf(it.series, it.job?.name, it.mine, it.genre, it.sort.name) },

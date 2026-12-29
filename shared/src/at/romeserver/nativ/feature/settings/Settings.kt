@@ -1458,7 +1458,7 @@ private fun Columns(cols: Int, content: @Composable () -> Unit) {
         }
         val h = groups.map { g -> g.sumOf { it.height } }
         // Anfang jeder Spalte: die Aufteilung, bei der die höchste Spalte am niedrigsten ist
-        val starts = kept[0]?.takeIf { it.last() == h.size && it.size == n + 1 } ?: splitEven(h, n).also { kept[0] = it }
+        val starts = kept[0]?.takeIf { it.last() == h.size && it.size == n + 1 } ?: at.romeserver.nativ.design.splitEven(h, n).also { kept[0] = it }
         val height = (0 until n).maxOfOrNull { c -> (starts[c] until starts[c + 1]).sumOf { h[it] } } ?: 0
         layout(cs.maxWidth, height) {
             for (c in 0 until n) {
@@ -1467,23 +1467,6 @@ private fun Columns(cols: Int, content: @Composable () -> Unit) {
             }
         }
     }
-}
-
-/** [h] der Reihe nach auf [n] Spalten: Anfänge der Spalten und am Ende die Anzahl */
-internal fun splitEven(h: List<Int>, n: Int): IntArray {
-    fun fit(max: Int): IntArray? {
-        val out = IntArray(n + 1); var c = 0; var sum = 0
-        h.forEachIndexed { i, v ->
-            if (v > max) return null
-            if (sum + v > max) { c++; if (c >= n) return null; out[c] = i; sum = 0 }
-            sum += v
-        }
-        for (k in c + 1..n) out[k] = h.size
-        return out
-    }
-    var lo = 0; var hi = h.sum()
-    while (lo < hi) { val m = (lo + hi) / 2; if (fit(m) != null) hi = m else lo = m + 1 }
-    return fit(lo) ?: IntArray(n + 1) { if (it == 0) 0 else h.size }
 }
 
 @Composable

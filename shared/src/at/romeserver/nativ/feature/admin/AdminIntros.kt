@@ -245,7 +245,7 @@ private fun RuleDialog(v: IntroUi, genres: List<String>, onDismiss: () -> Unit, 
     val ok = { if (ready) onOk(if (art == "zeit") IntroRule(art, from = a, to = b) else IntroRule(art, value.trim())) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(24.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText("Wann läuft „${v.name}“?", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text, maxLines = 2)
+            RsText("Wann läuft „${v.name}“?", Rs.type.groupTitle, c.text, maxLines = 2)
             FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("genre" to "Genre", "zeit" to "Zeitraum", "studio" to "Studio", "tag" to "Stichwort").forEach { (k, l) -> Chip(l, art == k, onCard = true) { art = k; value = "" } }
             }

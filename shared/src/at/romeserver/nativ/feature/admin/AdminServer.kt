@@ -112,6 +112,7 @@ private val HW = listOf("none" to "Aus (Prozessor)", "qsv" to "Intel Quick Sync"
 fun AdminServerContent(st: ServerSetState, back: () -> Unit, retry: () -> Unit = {}, onSet: (String, String, JsonPrimitive) -> Unit = { _, _, _ -> }) {
     var rename by remember { mutableStateOf(false) }
     val g = st.g; val e = st.e
+    val cols = at.romeserver.nativ.design.readCols()
     val gen = ServerRepo.GENERAL; val enc = ServerRepo.ENCODING
     Box(Modifier.fillMaxSize()) {
         AdminPage("Server-Einstellungen", "Gilt für alle, sofort gespeichert", back) {
@@ -120,7 +121,8 @@ fun AdminServerContent(st: ServerSetState, back: () -> Unit, retry: () -> Unit =
             @Composable fun sw(p: String, o: JsonObject, k: String, title: String, sub: String?, last: Boolean = false) {
                 if (k in o) SwitchRow(title, sub, o.flag(k), last = last) { onSet(p, k, JsonPrimitive(!o.flag(k))) }
             }
-            item(key = "gen") {
+            sections(cols,
+            "gen" to @Composable {
                 Label("Allgemein")
                 Panel {
                     Column {
@@ -136,15 +138,15 @@ fun AdminServerContent(st: ServerSetState, back: () -> Unit, retry: () -> Unit =
                         g.num("RemoteClientBitrateLimit") / 1_000_000, last = true,
                     ) { onSet(gen, "RemoteClientBitrateLimit", JsonPrimitive(it * 1_000_000)) }
                 }
-            }
-            item(key = "resume") {
+            },
+            "resume" to @Composable {
                 Label("Weiter ansehen")
                 Panel {
                     PickRow("Ab wann merken", "Vorher gilt ein Titel als nicht angefangen", options(listOf(1, 2, 3, 5, 10).map { it to "$it %" }, g.num("MinResumePct")) { "$it %" }, g.num("MinResumePct")) { onSet(gen, "MinResumePct", JsonPrimitive(it)) }
                     PickRow("Ab wann gesehen", "Danach gilt ein Titel als fertig", options(listOf(80, 85, 90, 93, 95).map { it to "$it %" }, g.num("MaxResumePct")) { "$it %" }, g.num("MaxResumePct"), last = true) { onSet(gen, "MaxResumePct", JsonPrimitive(it)) }
                 }
-            }
-            item(key = "enc") {
+            },
+            "enc" to @Composable {
                 Label("Umwandeln")
                 Panel {
                     PickRow("Hardware-Beschleunigung", "Muss zur Grafik im Server passen", options(HW.take(5), e.str("HardwareAccelerationType").lowercase()) { v -> HW.firstOrNull { it.first == v }?.second ?: v }, e.str("HardwareAccelerationType").lowercase()) { onSet(enc, "HardwareAccelerationType", JsonPrimitive(it)) }
@@ -154,14 +156,15 @@ fun AdminServerContent(st: ServerSetState, back: () -> Unit, retry: () -> Unit =
                     sw(enc, e, "EnableThrottling", "Nicht weiter als nötig voraus", "Schont den Server beim Umwandeln")
                     sw(enc, e, "EnableSegmentDeletion", "Gesehene Teile gleich löschen", "Spart Platz im Zwischenspeicher", last = true)
                 }
-            }
-            item(key = "logs") {
+            },
+            "logs" to @Composable {
                 Label("Aufräumen")
                 Panel {
                     PickRow("Aktivität aufheben", null, options(listOf(7 to "7 Tage", 30 to "30 Tage", 90 to "90 Tage", 365 to "1 Jahr"), g.num("ActivityLogRetentionDays")) { "$it Tage" }, g.num("ActivityLogRetentionDays")) { onSet(gen, "ActivityLogRetentionDays", JsonPrimitive(it)) }
                     PickRow("Protokolle aufheben", null, options(listOf(3 to "3 Tage", 7 to "7 Tage", 14 to "14 Tage", 30 to "30 Tage"), g.num("LogFileRetentionDays")) { "$it Tage" }, g.num("LogFileRetentionDays"), last = true) { onSet(gen, "LogFileRetentionDays", JsonPrimitive(it)) }
                 }
-            }
+            },
+            )
         }
         if (rename) TextDialog("Name des Servers", "So erscheint er in allen Apps.", "Name", "Speichern", initial = g?.str("ServerName").orEmpty(), onDismiss = { rename = false }) { rename = false; onSet(gen, "ServerName", JsonPrimitive(it.trim())) }
     }

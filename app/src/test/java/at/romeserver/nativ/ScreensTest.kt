@@ -575,6 +575,7 @@ class ScreensTest {
     }
 
     @Test fun calendar() = shot("51-kalender") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay) }
+    @Test fun calendarMonth() = shot("51c-kalender-monat") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay, startMonth = true) }
     @Test fun calendarCinema() = shot("51b-kalender-kino") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false, filter = "kino"), {}, {}, {}, today = calDay) }
 
 
@@ -778,7 +779,10 @@ class ScreensTest {
     }
 
 
-    @Test fun deviceDownloads() = shot("74-downloads") {
+    @Test fun deviceDownloads() = shot("74-downloads") { downloads(emptySet()) }
+    @Test fun deviceDownloadsOpen() = shot("74b-downloads-folgen") { downloads(setOf("s:Severance")) }
+
+    @androidx.compose.runtime.Composable private fun downloads(open: Set<String>) {
         at.romeserver.nativ.feature.offline.DownloadsContent(
             listOf(
                 dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
@@ -788,7 +792,7 @@ class ScreensTest {
                 dl("5", "folge", "Das magische Xylophon", "laedt", "original", 1, 1, "Bluey"),
                 dl("6", "folge", "Who Is Alive?", "fertig", "mittel", 2, 7, "Severance", pos = 1_200_000),
             ),
-            5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, {},
+            5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, {}, startOpen = open,
         )
     }
 

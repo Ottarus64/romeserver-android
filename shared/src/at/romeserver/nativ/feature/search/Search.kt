@@ -520,7 +520,7 @@ fun SearchContent(
                 }
                 Pane.NICHTS -> Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Rounded.Search, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(44.dp))
-                    RsText("Nichts gefunden", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text, Modifier.padding(top = 14.dp))
+                    RsText("Nichts gefunden", Rs.type.groupTitle, c.text, Modifier.padding(top = 14.dp))
                     RsText("Weder in deiner Bibliothek noch zum Anfragen.", Rs.type.body.copy(fontSize = 15.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 2, align = TextAlign.Center)
                 }
                 Pane.TREFFER -> Results(st, bottom + BarSpace + 16.dp, away, onFilter, onRow, onAdd)
@@ -688,10 +688,10 @@ private fun TopHit(r: SRow, onClick: () -> Unit, onAdd: () -> Unit, modifier: Mo
             r.seerr?.let { x ->
                 val free = x.status.isEmpty()
                 Box(
-                    Modifier.size(46.dp).clip(CircleShape).background(if (free) c.accentFill else Color.Black.copy(alpha = 0.45f)).rsPressable(if (free) onAdd else onClick),
+                    Modifier.size(46.dp).clip(CircleShape).background(at.romeserver.nativ.design.OnImage).rsPressable(if (free) onAdd else onClick),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(if (free) Icons.Rounded.Add else Icons.Rounded.Schedule, if (free) "Anfragen" else "Angefragt", tint = if (free) c.onAccent else Color.White, modifier = Modifier.size(if (free) 26.dp else 21.dp))
+                    Icon(if (free) Icons.Rounded.Add else Icons.Rounded.Schedule, if (free) "Anfragen" else "Angefragt", tint = Color.White, modifier = Modifier.size(if (free) 26.dp else 21.dp))
                 }
             }
         }
@@ -713,7 +713,7 @@ private fun PersonBubble(r: SRow, modifier: Modifier, onClick: () -> Unit) {
 
 /** Überschrift auf der Stöber-Seite */
 @Composable
-private fun Head(title: String, modifier: Modifier = Modifier) = RsText(title, Rs.type.sectionTitle.copy(fontSize = 20.sp, lineHeight = 25.sp), Rs.colors.text, modifier)
+private fun Head(title: String, modifier: Modifier = Modifier) = RsText(title, Rs.type.groupTitle, Rs.colors.text, modifier)
 
 /** Treffer als Poster: wie in der Bibliothek; zum Anfragen rechts unten das +, Angefragtes mit Uhr */
 @Composable
@@ -729,12 +729,12 @@ private fun HitCard(r: SRow, width: Dp, modifier: Modifier = Modifier, onClick: 
             r.seerr?.let { x ->
                 val free = x.status.isEmpty()
                 Box(
-                    Modifier.align(Alignment.BottomEnd).padding(if (big) 10.dp else 7.dp).size(if (big) 42.dp else 36.dp).clip(CircleShape).background(if (free) c.accentFill else Color.Black.copy(alpha = 0.6f)).rsPressable(if (free) onAdd else onClick),
+                    Modifier.align(Alignment.BottomEnd).padding(if (big) 10.dp else 7.dp).size(if (big) 42.dp else 36.dp).clip(CircleShape).background(at.romeserver.nativ.design.OnImage).rsPressable(if (free) onAdd else onClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         if (free) Icons.Rounded.Add else if (x.status == "gesperrt") Icons.Rounded.Block else Icons.Rounded.Schedule,
-                        if (free) "${x.titel} anfragen" else "Angefragt", tint = if (free) c.onAccent else Color.White, modifier = Modifier.size(if (free) (if (big) 25.dp else 22.dp) else 18.dp),
+                        if (free) "${x.titel} anfragen" else "Angefragt", tint = Color.White, modifier = Modifier.size(if (free) (if (big) 25.dp else 22.dp) else 18.dp),
                     )
                 }
             }

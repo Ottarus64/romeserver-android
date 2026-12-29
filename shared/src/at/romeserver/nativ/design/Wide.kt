@@ -95,21 +95,25 @@ fun rowPadding(): PaddingValues = PaddingValues(horizontal = Rs.layout.pad)
 @Composable
 fun cardDp(phone: Dp): Dp = phone * Rs.layout.cards
 
-/**
- * Lese-Seiten (Einstellungen, Listen) breit in einer ruhigen Spalte: Rand so, dass der Inhalt höchstens
- * [RsLayout.column] breit ist – die ganze Fläche scrollt trotzdem (Mausrad überall). Handy: 0.
- */
 /** Breite des Bereichs, in dem eine Lese-Seite steckt (Downloads in den Einstellungen); null = das ganze Fenster */
 val LocalPane = androidx.compose.runtime.compositionLocalOf<Dp?> { null }
 
+/**
+ * Lese-Seiten (Meine Anfragen, Downloads, Verwaltung) am Rechner: links bündig mit allen anderen Seiten und über die ganze
+ * Breite; nur auf sehr breiten Bildschirmen bleibt rechts Platz ([readEnd]). Die Seiten selbst geben 15 dp dazu. Handy: 0.
+ */
 @Composable
 fun readSide(): Dp {
     LocalPane.current?.let { return max(0.dp, (it - 1760.dp) / 2) + 7.dp }
-    val l = Rs.layout
-    if (!l.wide) return 0.dp
-    val w = at.romeserver.nativ.platform.screenDp().width - l.rail
-    return max(0.dp, (w - l.column) / 2)
+    return if (Rs.layout.wide) Rs.layout.pad - 15.dp else 0.dp
 }
+
+@Composable
+fun readEnd(): Dp = if (LocalPane.current != null || !Rs.layout.wide) readSide() else readSide() + max(0.dp, Rs.layout.inner - 1760.dp)
+
+/** Spalten für Zeilen und Abschnitte solcher Seiten: zwei, sobald jede bequem breit ist */
+@Composable
+fun readCols(): Int = if (Rs.layout.wide && (LocalPane.current ?: Rs.layout.inner) >= 1000.dp) 2 else 1
 
 /**
  * Blätter: am Handy randlos von unten; breit als Fenster in der Mitte (alle Ecken rund) – am Rechner schaut man in die

@@ -39,6 +39,9 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -159,7 +162,7 @@ fun DownloadSheet(
             Box(Modifier.fillMaxWidth().height(26.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.width(40.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(at.romeserver.nativ.design.gripTint(0.26f)))
             }
-            RsText("Herunterladen", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 27.sp), c.text, Modifier.padding(horizontal = 22.dp))
+            RsText("Herunterladen", Rs.type.groupTitle, c.text, Modifier.padding(horizontal = 22.dp))
             RsText(
                 offer?.let { o -> listOfNotNull(o.title, if (o.count > 1) "${o.count} Folgen" else null, durationDe(o.runMs)).joinToString(" · ") } ?: " ",
                 Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(start = 22.dp, end = 22.dp, top = 2.dp, bottom = 10.dp), maxLines = 1,
@@ -255,33 +258,72 @@ fun DownloadsRoute(graph: AppGraph, open: (Route) -> Unit, back: (() -> Unit)?) 
     )
 }
 
+/** Restzeit aus der Angabe des Servers („12× Echtzeit · noch 4 min · QSV“) */
+internal fun restOf(speed: String?): String? = speed?.split(" · ")?.firstOrNull { it.startsWith("noch ") }
+
+/** ein Satz zum Stand: „38 % · noch 4 min“ – alles Technische steht im Menü der Zeile */
+internal fun busyText(e: OfflineEntry): String = when {
+    e.state == "fehler" -> e.note ?: "Fehlgeschlagen"
+    e.note != null -> e.note
+    e.progress > 0f -> listOfNotNull("${(e.progress * 100).toInt()} %", restOf(e.speed)).joinToString(" · ")
+    else -> "Startet …"
+}
+
+/** die Einzelheiten für das Menü: Format, wie viel schon da ist, wie schnell der Server rechnet */
+internal fun downloadInfo(e: OfflineEntry): String = listOfNotNull(
+    episodeOf(e),
+    if (e.done) "${e.shown} · ${bytesDe(e.total)}" else e.shown,
+    if (e.done || e.bytes <= 0) null else if (e.total > 0) "${bytesDe(e.bytes)} von ${bytesDe(e.total)}" else "${bytesDe(e.bytes)} von ≈ ${bytesDe(e.estimate)}",
+    if (e.done) null else e.speed?.let { "Server: $it" },
+    if (e.state == "fehler") e.note else null,
+).joinToString("\n")
+
+private fun episodeOf(e: OfflineEntry): String? = if (e.kind == "folge") listOfNotNull(e.series?.ifBlank { null }, codeOf(e)).joinToString(" · ").ifBlank { null } else null
+private fun codeOf(e: OfflineEntry): String? = if (e.season != null && e.episode != null) "S${e.season}:E${e.episode}" else null
+
 /**
- * Downloads (zustandslos): oben Platz und „nur im WLAN“, dann was gerade lädt (mit Grund, wenn es steht), dann Filme und je
- * Serie eine Karte mit ihren Folgen. Antippen spielt ab.
+ * Downloads (zustandslos): was gerade lädt, dann was da ist – Filme einzeln, Serien als eine Zeile, die ihre Folgen
+ * aufklappt. Jede Zeile sagt nur das Nötige; Antippen zeigt Einzelheiten und Löschen, der runde Knopf spielt ab.
  */
 @Composable
 fun DownloadsContent(
     list: List<OfflineEntry>, used: Long, free: Long, wifiOnly: Boolean,
     onWifi: () -> Unit, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit, back: (() -> Unit)?,
-    onSettings: () -> Unit = {},
+    onSettings: () -> Unit = {}, startOpen: Set<String> = emptySet(),
 ) {
     val c = Rs.colors
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val menu = at.romeserver.nativ.design.LocalCardMenu.current
+    val device = at.romeserver.nativ.platform.AppInfo.device
+    val cols = at.romeserver.nativ.design.readCols()
     val busy = list.filter { !it.done }.sortedBy { it.added }
-    val films = list.filter { it.done && it.kind == "film" }.sortedByDescending { it.added }
-    val shows = list.filter { it.done && it.kind == "folge" }.groupBy { it.series.orEmpty() }.toSortedMap()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = at.romeserver.nativ.design.readSide(), end = at.romeserver.nativ.design.readSide())) {
+    val here = list.filter { it.done }
+    // ein Film oder eine Serie = ein Eintrag; das zuletzt Geladene zuerst
+    val titles = here.groupBy { if (it.kind == "folge") "s:${it.series.orEmpty()}" else "f:${it.id}" }.entries.sortedByDescending { (_, l) -> l.maxOf { it.added } }
+    var open by remember { mutableStateOf(startOpen) }
+    fun more(e: OfflineEntry) = menu(
+        at.romeserver.nativ.design.CardMenu(e.title, downloadInfo(e), e.poster?.let { "file://$it" }, buildList {
+            if (e.done) add(at.romeserver.nativ.design.MenuAction("Abspielen", Icons.Rounded.PlayArrow) { onPlay(e) })
+            if (e.state == "fehler") add(at.romeserver.nativ.design.MenuAction("Nochmal versuchen", Icons.Rounded.Refresh) { onRetry(e) })
+            add(at.romeserver.nativ.design.MenuAction(if (e.done) "Vom $device löschen" else "Abbrechen", Icons.Rounded.Delete, danger = true) { onDelete(e) })
+        }),
+    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = 15.dp + at.romeserver.nativ.design.readSide(), end = 15.dp + at.romeserver.nativ.design.readEnd())) {
         item(key = "kopf") {
-            at.romeserver.nativ.feature.requests.PageHead("Downloads", "Auf diesem ${at.romeserver.nativ.platform.AppInfo.device} · auch ohne Netz", back, Modifier.padding(start = 15.dp, end = 15.dp, bottom = 16.dp)) {
+            val caption = if (here.isEmpty()) "${bytesDe(free)} frei" else (if (here.size == 1) "1 Titel" else "${here.size} Titel") + " · ${bytesDe(used)}, noch ${bytesDe(free)} frei"
+            val tune: @Composable () -> Unit = {
                 Box(Modifier.size(42.dp).clip(CircleShape).background(c.surface).rsPressable(onSettings), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Tune, "Download-Einstellungen", tint = c.text, modifier = Modifier.size(21.dp))
                 }
             }
+            // in den Einstellungen am Rechner steht der Titel schon darüber
+            if (back == null && at.romeserver.nativ.design.LocalPane.current != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                RsText(caption, Rs.type.body, c.textDim, Modifier.weight(1f)); tune()
+            } else at.romeserver.nativ.feature.requests.PageHead("Downloads", caption, back) { tune() }
         }
-        item(key = "platz") { StorageCard(list.count { it.done }, used, free, wifiOnly, onWifi) }
         if (list.isEmpty()) item(key = "leer") {
-            Column(Modifier.fillMaxWidth().padding(top = 56.dp, start = 40.dp, end = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().padding(top = 56.dp, start = 25.dp, end = 25.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(84.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Download, null, tint = c.accentText, modifier = Modifier.size(38.dp))
                 }
@@ -293,151 +335,119 @@ fun DownloadsContent(
             }
         }
         if (busy.isNotEmpty()) {
-            item(key = "h:b") { Label(if (busy.any { it.state == "laedt" }) "Wird geladen" else "Nicht fertig") }
-            item(key = "b") { Group { busy.forEachIndexed { i, e -> if (i > 0) Line(); BusyRow(e, onDelete, onRetry) } } }
-        }
-        if (films.isNotEmpty()) {
-            item(key = "h:f") { Label("Filme") }
-            item(key = "f") { Group { films.forEachIndexed { i, e -> if (i > 0) Line(); DoneRow(e, e.title, e.year?.toString(), true, onPlay, onDelete) } } }
-        }
-        shows.forEach { (name, eps) ->
-            item(key = "h:s:$name") {
-                val size = eps.sumOf { it.total }
-                Label(name.ifBlank { "Serien" }, "${eps.size} ${if (eps.size == 1) "Folge" else "Folgen"} · ${bytesDe(size)}")
-            }
-            item(key = "s:$name") {
-                Group {
-                    eps.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })).forEachIndexed { i, e ->
-                        if (i > 0) Line()
-                        DoneRow(e, e.title, if (e.season != null && e.episode != null) "S${e.season}:E${e.episode}" else null, i == 0, onPlay, onDelete)
+            item(key = "h:b") { Label(if (busy.any { it.state == "laedt" }) "Lädt gerade" else "Nicht fertig") }
+            item(key = "b") {
+                Stacks(busy, cols, { it.id }) { e ->
+                    val failed = e.state == "fehler"
+                    Row(Modifier.fillMaxWidth().rsPressable { more(e) }.rowPad(cols), verticalAlignment = Alignment.CenterVertically) {
+                        Poster(e)
+                        Texts(e.title, listOfNotNull(episodeOf(e), busyText(e)).joinToString(" · "), if (failed) c.danger else c.textDim)
+                        if (failed) at.romeserver.nativ.design.RowButton(Icons.Rounded.Refresh, "Nochmal versuchen") { onRetry(e) } else Ring(e.progress)
                     }
                 }
             }
         }
+        if (titles.isNotEmpty()) {
+            item(key = "h:d") { Label("Auf dem $device") }
+            item(key = "d") {
+                Stacks(titles, cols, { it.key }) { (key, eps) ->
+                    val first = eps.minWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }))
+                    if (eps.size == 1) Row(Modifier.fillMaxWidth().rsPressable { more(first) }.rowPad(cols), verticalAlignment = Alignment.CenterVertically) {
+                        Poster(first)
+                        val show = first.kind == "folge" && !first.series.isNullOrBlank()
+                        Texts(if (show) first.series!! else first.title, listOfNotNull(if (first.kind == "film") "Film" else codeOf(first), if (show) first.title else null, bytesDe(first.total), if (first.played) "gesehen" else null).joinToString(" · "))
+                        at.romeserver.nativ.design.RowButton(Icons.Rounded.PlayArrow, "Abspielen", c.accentText) { onPlay(first) }
+                    } else Column(Modifier.animateContentSize(tween(240, easing = at.romeserver.nativ.design.RsMotion.standard))) {
+                        val on = key in open
+                        val rot by animateFloatAsState(if (on) 180f else 0f, tween(220), label = "pfeil")
+                        Row(Modifier.fillMaxWidth().rsPressable { open = if (on) open - key else open + key }.rowPad(cols), verticalAlignment = Alignment.CenterVertically) {
+                            Poster(first)
+                            Texts(first.series.orEmpty().ifBlank { "Serie" }, "${eps.size} Folgen · ${bytesDe(eps.sumOf { it.total })}")
+                            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.ExpandMore, if (on) "Folgen zuklappen" else "Folgen zeigen", tint = c.textDim, modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = rot })
+                            }
+                        }
+                        if (on) Column(Modifier.padding(bottom = 6.dp)) {
+                            eps.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })).forEach { e ->
+                                Row(Modifier.fillMaxWidth().rsPressable { more(e) }.padding(start = if (cols > 1) 80.dp else 66.dp, end = if (cols > 1) 14.dp else 0.dp).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(end = 14.dp)) {
+                                        RsText(e.title, Rs.type.body.copy(fontSize = 15.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium), c.text, maxLines = 1)
+                                        RsText(listOfNotNull(codeOf(e), bytesDe(e.total), if (e.played) "gesehen" else null).joinToString(" · "), Rs.type.body.copy(fontSize = 13.5.sp, lineHeight = 18.sp), c.textDim, maxLines = 1)
+                                        Seen(e, Modifier.padding(top = 6.dp).fillMaxWidth(0.6f).clip(RoundedCornerShape(2.dp)))
+                                    }
+                                    at.romeserver.nativ.design.RowButton(Icons.Rounded.PlayArrow, "Abspielen", c.accentText) { onPlay(e) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // am Rechner gibt es kein mobiles Datenvolumen – dort kein Schalter
+        if (!at.romeserver.nativ.platform.AppInfo.desktop) item(key = "wlan") {
+            Row(Modifier.padding(top = 26.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).rsPressable(onWifi).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Wifi, null, tint = c.textDim, modifier = Modifier.size(23.dp))
+                RsText("Nur im WLAN laden", Rs.type.body.copy(fontSize = 16.sp), c.text, Modifier.weight(1f).padding(horizontal = 14.dp))
+                at.romeserver.nativ.design.RsSwitch(wifiOnly)
+            }
+        }
+    }
+    at.romeserver.nativ.design.StatusFade()
+}
+
+@Composable
+private fun Label(t: String) = RsText(t, Rs.type.groupTitle, Rs.colors.text, Modifier.padding(top = 26.dp, bottom = 8.dp))
+
+/** am Handy Zeilen untereinander; am Rechner Karten in zwei Stapeln – klappt eine auf, bleibt die andere Seite stehen */
+@Composable
+private fun <T> Stacks(l: List<T>, cols: Int, key: (T) -> Any, row: @Composable (T) -> Unit) {
+    if (!Rs.layout.wide) { Column { l.forEach { x -> androidx.compose.runtime.key(key(x)) { row(x) } } }; return }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (k in 0 until cols) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            l.filterIndexed { i, _ -> i % cols == k }.forEach { x -> androidx.compose.runtime.key(key(x)) { Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Rs.colors.surface)) { row(x) } } }
+        }
     }
 }
 
-/** Platz: groß, was belegt ist; Balken belegt/frei; darunter „Nur im WLAN“ */
 @Composable
-private fun StorageCard(count: Int, used: Long, free: Long, wifiOnly: Boolean, onWifi: () -> Unit) {
-    val c = Rs.colors
-    Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface)) {
-        Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.DownloadDone, null, tint = c.accentText, modifier = Modifier.size(24.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                RsText(if (used > 0) bytesDe(used) else "0 MB", Rs.type.sectionTitle.copy(fontSize = 22.sp, lineHeight = 26.sp), c.text)
-                RsText(
-                    (if (count == 1) "1 Titel" else "$count Titel") + " auf dem ${at.romeserver.nativ.platform.AppInfo.device} · ${bytesDe(free)} frei",
-                    Rs.type.cardSub.copy(fontSize = 14.sp), c.textDim, maxLines = 1,
-                )
-            }
-        }
-        val share = if (used + free > 0) used.toFloat() / (used + free) else 0f
-        Box(Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(share.coerceIn(0.012f, 1f)).background(c.accentFill))
-        }
-        // am Rechner gibt es kein mobiles Datenvolumen – dort kein Schalter, nur ein ruhiger Abschluss
-        if (at.romeserver.nativ.platform.AppInfo.desktop) { Spacer(Modifier.height(14.dp)); return@Column }
-        Box(Modifier.padding(top = 14.dp).fillMaxWidth().height(1.dp).background(c.border))
-        Row(Modifier.fillMaxWidth().rsPressable(onWifi).padding(horizontal = 18.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                RsText("Nur im WLAN laden", Rs.type.body.copy(fontSize = 16.sp), c.text)
-                RsText("Schont das mobile Datenvolumen", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim)
-            }
-            at.romeserver.nativ.design.RsSwitch(wifiOnly)
-        }
-    }
+private fun Modifier.rowPad(cols: Int) = if (Rs.layout.wide) this.padding(horizontal = 14.dp, vertical = 12.dp) else this.padding(vertical = 7.dp)
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.Texts(title: String, sub: String, tint: Color = Rs.colors.textDim) = Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+    RsText(title, Rs.type.body.copy(fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold), Rs.colors.text, maxLines = 1)
+    RsText(sub, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), tint, Modifier.padding(top = 1.dp), maxLines = 2)
+}
+
+/** angefangen: wie weit */
+@Composable
+private fun Seen(e: OfflineEntry, modifier: Modifier) {
+    if (e.posMs <= 0 || e.runMs <= 0 || e.played || !e.done) return
+    Box(modifier.height(3.dp).background(Color.White.copy(alpha = 0.14f))) { Box(Modifier.fillMaxHeight().fillMaxWidth((e.posMs.toFloat() / e.runMs).coerceIn(0.02f, 1f)).background(Rs.colors.accentFill)) }
 }
 
 @Composable
-private fun Label(t: String, sub: String? = null) = Row(Modifier.padding(start = 17.dp, end = 15.dp, top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
-    RsText(t, Rs.type.sectionTitle.copy(fontSize = 19.sp), Rs.colors.text, Modifier.weight(1f, fill = false), maxLines = 1)
-    sub?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), Rs.colors.textDim, Modifier.padding(start = 10.dp, bottom = 2.dp), maxLines = 1) }
-}
-
-@Composable
-private fun Group(content: @Composable () -> Unit) =
-    Column(Modifier.padding(horizontal = 15.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Rs.colors.surface).animateContentSize(tween(220))) { content() }
-
-@Composable
-private fun Line() = Box(Modifier.padding(start = 92.dp).fillMaxWidth().height(1.dp).background(Rs.colors.border))
-
-@Composable
-private fun Poster(e: OfflineEntry, show: Boolean) {
+private fun Poster(e: OfflineEntry) {
     val c = Rs.colors
-    Box(Modifier.width(62.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)).background(if (show) c.surface2 else Color.Transparent), contentAlignment = Alignment.Center) {
-        val img = e.poster?.takeIf { show && File(it).exists() }
+    Box(Modifier.width(52.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(9.dp)).background(c.surface2), contentAlignment = Alignment.Center) {
+        val img = e.poster?.takeIf { File(it).exists() }
         if (img != null) at.romeserver.nativ.design.RsImage("file://$img", Modifier.fillMaxSize())
-        else if (show) Icon(Icons.Rounded.Movie, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+        else Icon(Icons.Rounded.Movie, null, tint = c.textDim.copy(alpha = 0.5f), modifier = Modifier.size(22.dp))
+        if (e.kind == "film") Seen(e, Modifier.align(Alignment.BottomStart).fillMaxWidth())
     }
 }
 
-/** fertig: Bild (bei Folgen nur an der ersten), Titel, Stufe und Größe, gesehen bis …; rechts Abspielen */
+/** Fortschritt als Ring um den Pfeil – derselbe wie auf der Detailseite */
 @Composable
-private fun DoneRow(e: OfflineEntry, title: String, tag: String?, poster: Boolean, onPlay: (OfflineEntry) -> Unit, onDelete: (OfflineEntry) -> Unit) {
+private fun Ring(progress: Float) {
     val c = Rs.colors
-    Row(Modifier.fillMaxWidth().rsPressable { onPlay(e) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Poster(e, poster || e.kind == "film")
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            tag?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText) }
-            RsText(title, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
-            RsText(listOfNotNull(e.shown, bytesDe(e.total), if (e.played) "gesehen" else null).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 1)
-            if (e.posMs > 0 && e.runMs > 0 && !e.played) {
-                Box(Modifier.padding(top = 7.dp).fillMaxWidth(0.7f).height(3.dp).clip(RoundedCornerShape(2.dp)).background(c.button)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth((e.posMs.toFloat() / e.runMs).coerceIn(0.02f, 1f)).background(c.accent))
-                }
-            }
+    val p by animateFloatAsState(progress, tween(400), label = "ring")
+    val track = c.text.copy(alpha = 0.13f); val col = c.accentFill
+    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(38.dp)) {
+            val w = 3.dp.toPx()
+            drawArc(track, 0f, 360f, false, style = Stroke(w))
+            if (p > 0f) drawArc(col, -90f, 360f * p, false, style = Stroke(w, cap = StrokeCap.Round))
         }
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.size(36.dp).clip(CircleShape).rsPressable { onDelete(e) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Delete, "Löschen", tint = c.textDim.copy(alpha = 0.7f), modifier = Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(4.dp))
-        Box(Modifier.size(42.dp).clip(CircleShape).background(c.accentFill), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.PlayArrow, "Abspielen", tint = Rs.colors.onAccent, modifier = Modifier.size(24.dp))
-        }
+        Icon(Icons.Rounded.Download, "Lädt", tint = c.text, modifier = Modifier.size(19.dp))
     }
 }
-
-/** lädt oder gescheitert: Fortschritt mit Zahlen bzw. Grund; rechts Abbrechen/Erneut */
-@Composable
-private fun BusyRow(e: OfflineEntry, onDelete: (OfflineEntry) -> Unit, onRetry: (OfflineEntry) -> Unit) {
-    val c = Rs.colors
-    val failed = e.state == "fehler"
-    Row(Modifier.fillMaxWidth().rsPressable { if (failed) onRetry(e) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Poster(e, true)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            val head = if (e.kind == "folge" && e.season != null && e.episode != null) "${e.series.orEmpty()} · S${e.season}:E${e.episode}" else null
-            head?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold), c.accentText, maxLines = 1) }
-            RsText(e.title, Rs.type.body.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp), c.text, maxLines = 2)
-            if (failed) RsText(e.note ?: "Fehlgeschlagen · Tippen zum Wiederholen", Rs.type.cardSub.copy(fontSize = 13.sp), c.danger, maxLines = 1)
-            else {
-                val amount = when {
-                    e.total > 0 -> "${(e.progress * 100).toInt()} % · ${bytesDe(e.bytes)} von ${bytesDe(e.total)}"
-                    e.bytes > 0 -> "${bytesDe(e.bytes)} von ≈ ${bytesDe(e.estimate)}"
-                    else -> "startet …"
-                }
-                RsText(e.note ?: amount, Rs.type.cardSub.copy(fontSize = 13.sp), if (e.note != null) c.textDim else c.accentText, maxLines = 1)
-                val p by animateFloatAsState(e.progress, tween(400), label = "p")
-                Box(Modifier.padding(top = 7.dp).fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(c.button)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(p.coerceIn(0.02f, 1f)).clip(RoundedCornerShape(3.dp)).background(c.accentFill))
-                }
-                RsText(e.shown, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 1)
-                e.speed?.let { RsText("Server: $it", Rs.type.cardSub.copy(fontSize = 13.sp), if (it.contains("ohne Hardware")) c.danger else c.textDim, maxLines = 1) }
-            }
-        }
-        Spacer(Modifier.width(8.dp))
-        if (failed) Box(Modifier.size(40.dp).clip(CircleShape).background(c.button).rsPressable { onRetry(e) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Refresh, "Erneut", tint = c.text, modifier = Modifier.size(21.dp))
-        }
-        Box(Modifier.size(40.dp).clip(CircleShape).rsPressable { onDelete(e) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Delete, if (failed) "Löschen" else "Abbrechen", tint = c.textDim, modifier = Modifier.size(20.dp))
-        }
-    }
-}
-

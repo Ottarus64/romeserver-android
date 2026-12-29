@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -376,4 +378,62 @@ fun RsMenu(open: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, 
             modifier = Modifier.background(Rs.colors.surface2).widthIn(min = 200.dp).then(modifier), content = content,
         )
     }
+}
+
+/** Grund runder Zeichen auf Bildern (Plus, Abspielen, Uhr): überall gleich dunkel, damit das Bild die Farbe behält */
+val OnImage = Color(0xD9202125)
+
+/** rundes Zeichen auf einem Poster, z. B. Plus zum Anfragen */
+@Composable
+fun ImageBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 34.dp, onClick: () -> Unit) =
+    Box(modifier.size(size).clip(CircleShape).background(OnImage).rsPressable(onClick), contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(size * 0.6f)) }
+
+/** runder Knopf am Ende einer Zeile (Plus, Abspielen) */
+@Composable
+fun RowButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = Rs.colors.text, onClick: () -> Unit) =
+    Box(Modifier.size(42.dp).clip(CircleShape).background(Rs.colors.surface2).rsPressable(onClick), contentAlignment = Alignment.Center) { Icon(icon, label, tint = tint, modifier = Modifier.size(23.dp)) }
+
+/**
+ * Abschnitte einer Seite auf [cols] Spalten verteilt, der Reihe nach und möglichst gleich hoch (jedes Kind = ein Abschnitt).
+ * Die Aufteilung bleibt stehen, solange die Anzahl gleich ist – klappt etwas auf, springt nichts in die andere Spalte.
+ */
+@Composable
+fun SplitColumns(cols: Int, gap: Dp = 24.dp, content: @Composable () -> Unit) {
+    val kept = androidx.compose.runtime.remember(cols) { arrayOf<IntArray?>(null) }
+    androidx.compose.ui.layout.Layout(content, Modifier.fillMaxWidth()) { ms, cs ->
+        val n = cols.coerceIn(1, ms.size.coerceAtLeast(1))
+        val g = gap.roundToPx()
+        val w = (cs.maxWidth - g * (n - 1)) / n
+        val ps = ms.map { it.measure(androidx.compose.ui.unit.Constraints(minWidth = w, maxWidth = w)) }
+        val h = ps.map { it.height }
+        val starts = kept[0]?.takeIf { it.last() == h.size && it.size == n + 1 } ?: splitEven(h, n).also { kept[0] = it }
+        layout(cs.maxWidth, (0 until n).maxOf { c -> (starts[c] until starts[c + 1]).sumOf { h[it] } }) {
+            for (c in 0 until n) { var y = 0; for (i in starts[c] until starts[c + 1]) { ps[i].place(c * (w + g), y); y += ps[i].height } }
+        }
+    }
+}
+
+/** [h] der Reihe nach auf [n] Spalten: Anfänge der Spalten und am Ende die Anzahl */
+fun splitEven(h: List<Int>, n: Int): IntArray {
+    fun fit(max: Int): IntArray? {
+        val out = IntArray(n + 1); var c = 0; var sum = 0
+        h.forEachIndexed { i, v ->
+            if (v > max) return null
+            if (sum + v > max) { c++; if (c >= n) return null; out[c] = i; sum = 0 }
+            sum += v
+        }
+        for (k in c + 1..n) out[k] = h.size
+        return out
+    }
+    var lo = 0; var hi = h.sum()
+    while (lo < hi) { val m = (lo + hi) / 2; if (fit(m) != null) hi = m else lo = m + 1 }
+    return fit(lo) ?: IntArray(n + 1) { if (it == 0) 0 else h.size }
+}
+
+/** unter der Uhrzeit: Listen laufen weich aus statt durch sie hindurch (am Rechner gibt es dort nichts) */
+@Composable
+fun StatusFade() {
+    val top = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bg = Rs.colors.bg
+    if (top > 0.dp) Box(Modifier.fillMaxWidth().height(top + 14.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(0.55f to bg, 1f to bg.copy(alpha = 0f))))
 }

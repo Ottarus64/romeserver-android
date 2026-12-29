@@ -199,7 +199,7 @@ fun MetaEditContent(
     Box(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         // bewusst kein LazyColumn: herausgescrollte Felder verlören sonst Schreibmarke und Tastatur
         val scroll = rememberScrollState()
-        Column(Modifier.fillMaxSize().wheel(scroll).verticalScroll(scroll).padding(horizontal = 15.dp + readSide()).padding(top = top + 16.dp, bottom = bottom + 110.dp)) {
+        Column(Modifier.fillMaxSize().wheel(scroll).verticalScroll(scroll).padding(start = 15.dp + readSide(), end = 15.dp + at.romeserver.nativ.design.readEnd()).padding(top = top + 16.dp, bottom = bottom + 110.dp)) {
             PageHead("Metadaten bearbeiten", item?.edit?.title ?: title.ifBlank { null }, back, Modifier.padding(bottom = 18.dp))
             when {
                 st.err != null -> EmptyNote(title = "Nicht erreichbar", text = st.err, action = "Nochmal", onAction = onRetry)
@@ -382,7 +382,7 @@ private fun ImagePicker(p: PickState, item: MetaItem, onClose: () -> Unit, onUse
         Column(Modifier.sheetBox(1080.dp).fillMaxWidth().clip(sheetShape()).background(c.surface).rsPressable {}.padding(top = 18.dp, bottom = 14.dp)) {
             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    RsText("$name wählen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+                    RsText("$name wählen", Rs.type.groupTitle, c.text)
                     RsText("Ein Tipp übernimmt es sofort.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim)
                 }
                 // ein Titel ohne Poster sähe überall kaputt aus: dort nur tauschen

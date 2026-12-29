@@ -467,10 +467,10 @@ private fun Hint(ui: RandomUi, modifier: Modifier, onReset: () -> Unit) {
     val c = Rs.colors
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (ui.count == 0) {
-            RsText("Dazu passt gerade nichts", Rs.type.sectionTitle.copy(fontSize = 21.sp, lineHeight = 26.sp), c.text, Modifier.padding(top = 10.dp), align = TextAlign.Center)
+            RsText("Dazu passt gerade nichts", Rs.type.groupTitle, c.text, Modifier.padding(top = 10.dp), align = TextAlign.Center)
             RsText("Auswahl zurücksetzen", Rs.type.button, c.accentText, Modifier.padding(top = 8.dp).clip(RoundedCornerShape(10.dp)).rsPressable(onReset).padding(horizontal = 12.dp, vertical = 8.dp))
         } else {
-            RsText("Was läuft heute?", Rs.type.sectionTitle.copy(fontSize = 21.sp, lineHeight = 26.sp), c.text, Modifier.padding(top = 10.dp), align = TextAlign.Center)
+            RsText("Was läuft heute?", Rs.type.groupTitle, c.text, Modifier.padding(top = 10.dp), align = TextAlign.Center)
             RsText("Grenz ein, worauf du Lust hast, oder lass den Würfel ganz allein entscheiden.", Rs.type.body.copy(fontSize = 15.sp, lineHeight = 21.sp), c.textDim, Modifier.padding(top = 6.dp).widthIn(max = 360.dp), maxLines = 3, align = TextAlign.Center)
         }
     }

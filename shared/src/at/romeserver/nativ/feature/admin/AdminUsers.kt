@@ -135,7 +135,7 @@ private fun CreateDialog(onDismiss: () -> Unit, onOk: (String, String) -> Unit) 
     var pw by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText("Neue Person", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText("Neue Person", Rs.type.groupTitle, c.text)
             RsText("Bekommt zuerst die üblichen Rechte – danach lässt sich alles einstellen.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 3)
             Box(Modifier.padding(top = 14.dp)) { Field(name, { name = it }, "Name") }
             Box(Modifier.padding(top = 10.dp)) { Field(pw, { pw = it }, "Passwort (leer = keins)", secret = true) { if (name.isNotBlank()) onOk(name, pw) } }
@@ -246,6 +246,7 @@ fun AdminUserContent(
     val c = Rs.colors
     var dialog by remember { mutableStateOf<String?>(null) }
     val r = st.rights
+    val cols = at.romeserver.nativ.design.readCols()
     Box(Modifier.fillMaxSize()) {
         AdminPage(st.name.ifEmpty { "Person" }, if (st.me) "Das bist du" else ago(st.lastActive)?.let { "Zuletzt aktiv $it" }, back) {
             item(key = "who") {
@@ -271,7 +272,8 @@ fun AdminUserContent(
             }
             if (!loadingOr(st.err, r != null, retry, 4)) return@AdminPage
             r!!
-            item(key = "acc") {
+            sections(cols,
+            "acc" to @Composable {
                 Label("Zugang")
                 Panel {
                     SwitchRow("Admin", "Darf den Server verwalten – alles auf diesen Seiten", r.admin, enabled = !st.me) { onRights(r.copy(admin = !r.admin)) }
@@ -279,8 +281,8 @@ fun AdminUserContent(
                     SwitchRow("Beim Anmelden verbergen", "Steht nicht in der Liste auf dem Anmeldebildschirm", r.hidden) { onRights(r.copy(hidden = !r.hidden)) }
                     SwitchRow("Zugriff von unterwegs", "Auch außerhalb des Heimnetzes schauen", r.remote, last = true) { onRights(r.copy(remote = !r.remote)) }
                 }
-            }
-            item(key = "libs") {
+            },
+            "libs" to @Composable {
                 Label("Bibliotheken")
                 Panel {
                     SwitchRow("Alle Bibliotheken", "Auch solche, die später dazukommen", r.allLibraries, last = r.allLibraries || st.libs.isEmpty()) {
@@ -292,8 +294,8 @@ fun AdminUserContent(
                         SwitchRow(l.name, null, on, last = i == st.libs.lastIndex) { onRights(r.copy(libraries = if (on) r.libraries - l.id else r.libraries + l.id)) }
                     }
                 }
-            }
-            item(key = "play") {
+            },
+            "play" to @Composable {
                 Label("Wiedergabe")
                 Panel {
                     SwitchRow("Herunterladen", "Filme und Folgen aufs Gerät laden", r.download) { onRights(r.copy(download = !r.download)) }
@@ -303,15 +305,16 @@ fun AdminUserContent(
                     PickRow("Höchste Datenrate unterwegs", null, RATES, r.remoteBitrate) { onRights(r.copy(remoteBitrate = it)) }
                     PickRow("Gleichzeitige Wiedergaben", null, SESSIONS, r.maxSessions, last = true) { onRights(r.copy(maxSessions = it)) }
                 }
-            }
-            item(key = "content") {
+            },
+            "content" to @Composable {
                 Label("Inhalte")
                 Panel {
                     SwitchRow("Löschen", "Filme und Folgen am Server löschen", r.delete) { onRights(r.copy(delete = !r.delete)) }
                     SwitchRow("Sammlungen verwalten", null, r.manageCollections) { onRights(r.copy(manageCollections = !r.manageCollections)) }
                     SwitchRow("Untertitel verwalten", "Untertitel suchen und löschen", r.manageSubtitles, last = true) { onRights(r.copy(manageSubtitles = !r.manageSubtitles)) }
                 }
-            }
+            },
+            )
             if (!st.me) item(key = "del") {
                 Box(Modifier.padding(top = 26.dp)) {
                     Row(Modifier.fillMaxWidth().clip(RsShapes.card).background(c.surface).rsPressable { dialog = "del" }.padding(16.dp), horizontalArrangement = Arrangement.Center) {

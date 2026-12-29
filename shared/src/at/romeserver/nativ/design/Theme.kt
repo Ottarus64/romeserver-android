@@ -72,6 +72,8 @@ fun animated(c: RsColors): RsColors {
 data class RsType(
     val pageTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
     val sectionTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 21.5.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    /** Zwischenüberschrift in Listen, Titel von Blättern und Dialogen – überall gleich groß */
+    val groupTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
     val cardTitle: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium),
     val cardSub: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 11.5.sp, lineHeight = 15.sp),
     val body: TextStyle = TextStyle(fontFamily = RsFont.family, fontSize = 15.sp, lineHeight = 21.sp),

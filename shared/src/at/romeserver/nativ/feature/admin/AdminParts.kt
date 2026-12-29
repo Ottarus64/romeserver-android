@@ -71,11 +71,18 @@ internal fun AdminPage(
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val side = 15.dp + readSide()
-    LazyColumn(Modifier.fillMaxSize().background(Rs.colors.bg).wheel(state), state = state, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = side, end = side)) {
+    LazyColumn(Modifier.fillMaxSize().background(Rs.colors.bg).wheel(state), state = state, contentPadding = PaddingValues(top = top + 16.dp, bottom = bottom + 32.dp, start = 15.dp + readSide(), end = 15.dp + at.romeserver.nativ.design.readEnd())) {
         item(key = "head") { PageHead(title, caption, back, Modifier.padding(bottom = 18.dp), end) }
         content()
     }
+    at.romeserver.nativ.design.StatusFade()
+}
+
+/** Abschnitte einer Seite: am Handy untereinander, am Rechner auf zwei Spalten verteilt ([cols] aus readCols) */
+internal fun LazyListScope.sections(cols: Int, vararg l: Pair<String, @Composable () -> Unit>?) {
+    val all = l.filterNotNull()
+    if (cols == 1) all.forEach { (k, f) -> item(key = k) { f() } }
+    else item(key = "spalten") { at.romeserver.nativ.design.SplitColumns(cols) { all.forEach { (k, f) -> androidx.compose.runtime.key(k) { Column { f() } } } } }
 }
 
 /** Fehler/Leer der ganzen Seite: nichts springt, wenn die Daten dann doch kommen */

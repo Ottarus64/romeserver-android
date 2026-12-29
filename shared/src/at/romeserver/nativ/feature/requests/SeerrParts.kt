@@ -203,7 +203,7 @@ fun ReportDialog(title: String, onSend: (Int, String) -> Unit, onDismiss: () -> 
         contentAlignment = Alignment.Center,
     ) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText("Problem melden", Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText("Problem melden", Rs.type.groupTitle, c.text)
             RsText(title, Rs.type.body.copy(fontSize = 14.sp), c.textDim, Modifier.padding(top = 2.dp, bottom = 14.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(1 to "Bild", 2 to "Ton", 3 to "Untertitel", 4 to "Sonstiges").forEach { (k, l) -> MiniChip(l, typ == k) { typ = k } }

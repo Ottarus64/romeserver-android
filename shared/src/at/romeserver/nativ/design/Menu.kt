@@ -56,7 +56,7 @@ fun CardMenuSheet(m: CardMenu, onDismiss: () -> Unit) {
                 }
                 Column(Modifier.weight(1f)) {
                     RsText(m.title, Rs.type.button.copy(fontSize = 16.sp), c.text, maxLines = 2)
-                    m.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim, maxLines = 2) }
+                    m.subtitle?.let { RsText(it, Rs.type.cardSub.copy(fontSize = 13.sp, lineHeight = 18.sp), c.textDim, Modifier.padding(top = 1.dp), maxLines = 5) }
                 }
             }
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))

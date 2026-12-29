@@ -339,7 +339,7 @@ private fun RankRow(n: Int, x: SeerrItem, line: Boolean, onAdd: () -> Unit, onCl
             RsText(listOfNotNull(x.jahr, x.genres.mapNotNull { at.romeserver.nativ.data.TMDB_GENRES[it] }.take(2).joinToString(", ").ifEmpty { null }).joinToString(" · "), Rs.type.cardSub.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, maxLines = 1)
         }
         if (x.status.isNotEmpty()) StatusPill(x.status)
-        else Box(Modifier.size(40.dp).clip(CircleShape).background(c.surface).rsPressable(onAdd), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, "Anfragen", tint = c.text, modifier = Modifier.size(22.dp)) }
+        else at.romeserver.nativ.design.RowButton(Icons.Rounded.Add, "Anfragen", onClick = onAdd)
     }
     if (line) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
 }
@@ -361,7 +361,7 @@ private fun PhoneHead(list: androidx.compose.foundation.lazy.LazyListState, top:
         HeaderCircle(onClick = {}) {
             androidx.compose.foundation.Image(androidx.compose.ui.graphics.vector.rememberVectorPainter(at.romeserver.nativ.design.RsLogoMark), "Romeserver", modifier = Modifier.size(22.dp))
         }
-        if (!hero) RsText("Anfragen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text, Modifier.padding(start = 12.dp).graphicsLayer { alpha = 1f - a })
+        if (!hero) RsText("Anfragen", Rs.type.groupTitle, c.text, Modifier.padding(start = 12.dp).graphicsLayer { alpha = 1f - a })
         Spacer(Modifier.weight(1f))
         HeaderCircle(onClick = onCalendar) { Icon(Icons.Rounded.CalendarMonth, "Kalender", tint = Color.White, modifier = Modifier.size(21.dp)) }
         if (onWay != null) Box(Modifier.padding(start = 10.dp)) {

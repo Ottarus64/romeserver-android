@@ -264,7 +264,7 @@ fun EmptyNote(icon: ImageVector = Icons.Rounded.CloudOff, title: String, text: S
         Box(Modifier.size(56.dp).clip(CircleShape).background(c.surface), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = c.textDim, modifier = Modifier.size(28.dp))
         }
-        RsText(title, Rs.type.sectionTitle.copy(fontSize = 18.sp), c.text, Modifier.padding(top = 14.dp), maxLines = 2, align = TextAlign.Center)
+        RsText(title, Rs.type.groupTitle, c.text, Modifier.padding(top = 14.dp), maxLines = 2, align = TextAlign.Center)
         if (text != null) RsText(text, Rs.type.body.copy(fontSize = 14.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 5, align = TextAlign.Center)
         if (action != null && onAction != null) {
             Box(Modifier.padding(top = 16.dp).height(40.dp).clip(RoundedCornerShape(20.dp)).background(c.button).rsPressable(onAction).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
@@ -288,12 +288,12 @@ private fun androidx.compose.foundation.layout.BoxScope.LoadMark(part: Float) {
 
 /** Poster auf der Startseite, das sich noch nicht abspielen lässt: etwas zurückgenommen, mit Marke (Termin, Stand) und Ladebalken */
 @Composable
-fun PosterMark(title: String, sub: String?, poster: String?, width: Dp, status: String, mark: String?, progress: Float? = null, onClick: () -> Unit) {
+fun PosterMark(title: String, sub: String?, poster: String?, width: Dp, status: String, mark: String?, progress: Float? = null, dim: Boolean = true, onClick: () -> Unit) {
     val c = Rs.colors
     Column(Modifier.width(width).rsPressable(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RsShapes.card).background(c.surface)) {
             RsImage(poster, Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
+            if (dim) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)))
             if (mark != null) StatusMark(status, Modifier.align(Alignment.TopStart).padding(7.dp), text = mark)
             progress?.let { LoadMark(it) }
         }

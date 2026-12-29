@@ -68,7 +68,7 @@ class LinuxAll : DesktopShots() {
 
     /** Abschnitte der Einstellungen auf Spalten: der Reihe nach, die höchste Spalte so niedrig wie möglich */
     @Test fun columns() {
-        fun split(h: List<Int>, n: Int) = at.romeserver.nativ.feature.settings.splitEven(h, n).toList()
+        fun split(h: List<Int>, n: Int) = at.romeserver.nativ.design.splitEven(h, n).toList()
         org.junit.Assert.assertEquals(listOf(0, 2, 3), split(listOf(100, 100, 200), 2))
         org.junit.Assert.assertEquals(listOf(0, 1, 4), split(listOf(500, 100, 100, 100), 2))
         org.junit.Assert.assertEquals(listOf(0, 1, 2, 3), split(listOf(10, 10, 10), 3))
@@ -376,7 +376,8 @@ class LinuxAll : DesktopShots() {
         )
     }
 
-    @Test fun calendar() = shot("m51-kalender") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay) }
+    @Test fun calendar() = shot("m51-kalender") { withRail { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay) } }
+    @Test fun calendarMonth() = shot("m51c-kalender-monat") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false), {}, {}, {}, today = calDay, startMonth = true) }
     @Test fun calendarCinema() = shot("m51b-kalender-kino") { at.romeserver.nativ.feature.requests.CalendarContent(at.romeserver.nativ.feature.requests.CalendarState(calEntries, loading = false, filter = "kino"), {}, {}, {}, today = calDay) }
 
     @Test fun searchRecent() = shot("m52-suche") {
@@ -473,9 +474,10 @@ class LinuxAll : DesktopShots() {
         }
     }
 
-    @Test fun deviceDownloads() = shot("m74-downloads") { downloads {} }
+    @Test fun deviceDownloads() = shot("m74-downloads") { downloads({}) }
+    @Test fun deviceDownloadsOpen() = shot("m74c-downloads-folgen") { withRail(settings = true) { downloads({}, setOf("s:Severance")) } }
 
-    @Composable private fun downloads(back: (() -> Unit)?) {
+    @Composable private fun downloads(back: (() -> Unit)?, open: Set<String> = emptySet()) {
         at.romeserver.nativ.feature.offline.DownloadsContent(
             listOf(
                 dl("1", "film", "Dune: Part Two", "fertig", "mittel", pos = 2_400_000),
@@ -485,7 +487,7 @@ class LinuxAll : DesktopShots() {
                 dl("5", "folge", "Das magische Xylophon", "laedt", "original", 1, 1, "Bluey"),
                 dl("6", "folge", "Who Is Alive?", "fertig", "mittel", 2, 7, "Severance", pos = 1_200_000),
             ),
-            5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, back,
+            5_200_000_000, 38_000_000_000, true, {}, {}, {}, {}, back, startOpen = open,
         )
     }
 

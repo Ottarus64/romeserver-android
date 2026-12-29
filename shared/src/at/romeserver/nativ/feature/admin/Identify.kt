@@ -85,7 +85,7 @@ fun IdentifyContent(
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss), contentAlignment = Alignment.BottomCenter) {
         Column(Modifier.sheetBox(720.dp).fillMaxWidth().clip(sheetShape()).background(c.surface).rsPressable {}.padding(top = 18.dp, bottom = 18.dp)) {
             Column(Modifier.padding(horizontal = 18.dp)) {
-                RsText("Neu zuordnen", Rs.type.sectionTitle.copy(fontSize = 20.sp), c.text)
+                RsText("Neu zuordnen", Rs.type.groupTitle, c.text)
                 RsText(if (series) "Die richtige Serie wählen – Angaben, Bilder und Folgen werden neu geholt." else "Den richtigen Film wählen – Angaben und Bilder werden neu geholt.", Rs.type.body.copy(fontSize = 14.sp, lineHeight = 19.sp), c.textDim, Modifier.padding(top = 4.dp), maxLines = 3)
                 Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { Field(name, { name = it }, "Titel") { onSearch(name, year.toIntOrNull()) } }

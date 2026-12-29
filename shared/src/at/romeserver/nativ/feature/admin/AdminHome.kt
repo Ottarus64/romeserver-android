@@ -160,6 +160,7 @@ fun AdminHomeContent(
     var askAll by remember { mutableStateOf(false) }
     var messageTo by remember { mutableStateOf<NowPlaying?>(null) }
     val ov = st.ov
+    val cols = at.romeserver.nativ.design.readCols()
     Box(Modifier.fillMaxSize()) {
         AdminPage(
             "Server", ov?.info?.let { listOf(it.name, "Jellyfin ${it.version}").filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Verwaltung", back, listState,
@@ -175,8 +176,10 @@ fun AdminHomeContent(
                 ) { askRestart = true }
             }
 
-            item(key = "pl") { Label("Läuft gerade", end = { if (ov.connected > 0) RsText(if (ov.connected == 1) "1 Gerät verbunden" else "${ov.connected} Geräte verbunden", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) }) }
-            if (ov.playing.isEmpty()) item(key = "none") {
+            sections(cols,
+            "pl" to @Composable {
+                Label("Läuft gerade", end = { if (ov.connected > 0) RsText(if (ov.connected == 1) "1 Gerät verbunden" else "${ov.connected} Geräte verbunden", Rs.type.cardSub.copy(fontSize = 13.sp), c.textDim) })
+            if (ov.playing.isEmpty()) {
                 Panel(pad = 14.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.TvOff, null, tint = c.textDim, modifier = Modifier.size(22.dp))
@@ -185,19 +188,18 @@ fun AdminHomeContent(
                     }
                 }
             }
-            items(ov.playing, key = { "np:" + it.session }) { p -> PlayingCard(p, Modifier.padding(bottom = 10.dp), onStop = { onStop(p) }, onMessage = { messageTo = p }) }
+            ov.playing.forEach { p -> androidx.compose.runtime.key(p.session) { PlayingCard(p, Modifier.padding(bottom = 10.dp), onStop = { onStop(p) }, onMessage = { messageTo = p }) } }
 
             ov.counts?.let { n ->
-                item(key = "counts") {
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CountTile("Filme", n.movies, Modifier.weight(1f))
                         CountTile("Serien", n.series, Modifier.weight(1f))
                         CountTile("Folgen", n.episodes, Modifier.weight(1f))
                     }
-                }
             }
+            },
 
-            item(key = "areas") {
+            "areas" to @Composable {
                 Label("Verwalten")
                 Panel {
                     NavLine(Icons.Rounded.Group, at.romeserver.nativ.design.Palette.tile(295), "Benutzer", ov.users?.let { if (it == 1) "1 Person" else "$it Personen" } ?: "Konten, Passwörter, Rechte") { open(Route.AdminUsers) }
@@ -210,9 +212,9 @@ fun AdminHomeContent(
                     if (ov.intros) NavLine(Icons.Rounded.Movie, at.romeserver.nativ.design.Palette.tile(32), "Intros", "Videos vor dem Film, hochladen, Regeln") { open(Route.AdminIntros) }
                     NavLine(Icons.Rounded.Devices, at.romeserver.nativ.design.Palette.tile(272), "Geräte", ov.devices?.let { if (it == 1) "1 Gerät angemeldet" else "$it Geräte angemeldet" } ?: "Angemeldete Geräte", last = true) { open(Route.AdminDevices) }
                 }
-            }
+            },
 
-            item(key = "tech") {
+            "tech" to @Composable {
                 Label("Technik")
                 Panel {
                     NavLine(Icons.Rounded.Tune, at.romeserver.nativ.design.Palette.tile(215), "Server-Einstellungen", "Name, Weiter ansehen, Umwandeln") { open(Route.AdminServer) }
@@ -224,28 +226,27 @@ fun AdminHomeContent(
                     NavLine(Icons.Rounded.Inventory2, at.romeserver.nativ.design.Palette.tile(195), "Sicherungen", "Benutzer, Gesehen-Stände, Einstellungen") { open(Route.AdminBackups) }
                     NavLine(Icons.Rounded.ReceiptLong, at.romeserver.nativ.design.Palette.tile(235), "Protokolle", "Aktivität und Server-Protokolle", last = true) { open(Route.AdminLogs()) }
                 }
-            }
+            },
 
-            if (ov.disks.isNotEmpty()) {
-                item(key = "dl") { Label("Speicher") }
-                item(key = "disks") { Panel(pad = 14.dp) { ov.disks.forEachIndexed { i, d -> DiskLine(d, Modifier.padding(top = if (i == 0) 0.dp else 16.dp)) } } }
-            }
+            if (ov.disks.isEmpty()) null else "disks" to @Composable {
+                Label("Speicher")
+                Panel(pad = 14.dp) { ov.disks.forEachIndexed { i, d -> DiskLine(d, Modifier.padding(top = if (i == 0) 0.dp else 16.dp)) } }
+            },
 
-            if (ov.activity.isNotEmpty()) {
-                item(key = "al") {
+            if (ov.activity.isEmpty()) null else "act" to @Composable {
                     Label("Zuletzt", end = { RsText("Alle", Rs.type.cardSub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), c.accentText, Modifier.rsPressable { open(Route.AdminLogs()) }) })
-                }
-                item(key = "act") { Panel { ov.activity.forEachIndexed { i, a -> ActivityRow(a, last = i == ov.activity.lastIndex) } } }
-            }
+                    Panel { ov.activity.forEachIndexed { i, a -> ActivityRow(a, last = i == ov.activity.lastIndex) } }
+            },
 
-            item(key = "actions") {
+            "actions" to @Composable {
                 Label("Aktionen")
                 Panel {
                     NavLine(Icons.Rounded.Campaign, at.romeserver.nativ.design.Palette.tile(295), "Nachricht an alle", "Erscheint auf jedem verbundenen Bildschirm") { askAll = true }
                     NavLine(Icons.Rounded.Sync, at.romeserver.nativ.design.Palette.tile(195), "Alle Bibliotheken einlesen", "Neue und geänderte Dateien suchen", onClick = onScanAll)
                     if (info?.canRestart != false) NavLine(Icons.Rounded.RestartAlt, at.romeserver.nativ.design.Palette.tile(320), "Server neu starten", "Dauert meist unter einer Minute", last = true) { askRestart = true }
                 }
-            }
+            },
+            )
         }
         if (askRestart) ConfirmDialog(
             "Server neu starten?", "Laufende Wiedergaben brechen ab. Der Server ist meist nach weniger als einer Minute wieder da.",
@@ -371,7 +372,7 @@ internal fun TextDialog(title: String, text: String?, placeholder: String, ok: S
     var v by remember { mutableStateOf(initial) }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).rsPressable(onDismiss).padding(28.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.surface).rsPressable {}.padding(20.dp)) {
-            RsText(title, Rs.type.sectionTitle.copy(fontSize = 19.sp), c.text)
+            RsText(title, Rs.type.groupTitle, c.text)
             if (text != null) RsText(text, Rs.type.body.copy(fontSize = 15.sp, lineHeight = 20.sp), c.textDim, Modifier.padding(top = 6.dp), maxLines = 4)
             Box(Modifier.padding(top = 14.dp)) { Field(v, { v = it }, placeholder, secret = secret) { if (v.isNotBlank() || secret) onOk(v) } }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
